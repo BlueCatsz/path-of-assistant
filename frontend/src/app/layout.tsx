@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "PoE 2 Build & Mechanics Oracle",
   description:
-    "Live Path of Exile 2 build advisor powered by Claude, poe2wiki.net, and the PoE 2 Passive Skill Tree.",
+    "Live Path of Exile 2 build advisor powered by Gemini 4 Neon (via agy CLI), poe2wiki.net, and the PoE 2 Passive Skill Tree.",
 };
 
 export default function RootLayout({

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -61,7 +62,8 @@ async def health():
     tree = get_passive_tree()
     return {
         "status": "ok",
-        "anthropic_configured": bool(settings.anthropic_api_key),
+        "backend_engine": "agy-cli",
+        "agy_cli_found": bool(shutil.which(settings.agy_bin)),
         "tavily_configured": bool(settings.tavily_api_key),
         "firecrawl_configured": bool(settings.firecrawl_api_key),
         "redis_configured": bool(settings.redis_url),
@@ -70,8 +72,9 @@ async def health():
             "nodes": len(tree.nodes),
         },
         "models": {
-            "deep": settings.claude_deep_model,
-            "fast": settings.claude_fast_model,
+            "fast": settings.agy_fast_model,
+            "auto": settings.agy_auto_model,
+            "deep": settings.agy_deep_model,
         },
     }
 
