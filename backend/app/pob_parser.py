@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import logging
 import re
 import xml.etree.ElementTree as ET
 import zlib
@@ -12,6 +14,14 @@ import httpx
 from app.item_parser import parse_single_item
 from app.mobalytics_parser import SLOT_LABELS_TR
 from app.passive_tree import get_passive_tree
+
+logger = logging.getLogger(__name__)
+
+WIKI_API_URL = "https://www.poe2wiki.net/w/api.php"
+WIKI_HEADERS = {
+    "User-Agent": "PoE2BuildAssistant/1.0 (https://poe2wiki.net)",
+    "Accept": "application/json",
+}
 
 POB_SLOT_MAP: dict[str, str] = {
     "Weapon 1": "mainHand",
@@ -333,7 +343,181 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     }
 
 
+def _candidate_wiki_names(name: str) -> list[str]:
+    """Generate clean lookup variants for PoE 2 items/gems (strips tier prefixes & Roman numerals)."""
+    clean = " ".join(name.strip().split())
+    if not clean:
+        return []
+    out = [clean]
+    # Strip Advanced / Expert / Superior / Exceptional prefixes
+    stripped_prefix = re.sub(r"^(?:Advanced|Expert|Superior|Exceptional)\s+", "", clean, flags=re.I)
+    if stripped_prefix != clean:
+        out.append(stripped_prefix)
+    # Strip trailing Roman numeral tiers on PoE 2 support gems (e.g. "Rapid Attacks I" -> "Rapid Attacks")
+    stripped_roman = re.sub(r"\s+(?:I|II|III|IV|V)$", "", clean)
+    if stripped_roman != clean:
+        out.append(stripped_roman)
+    return list(dict.fromkeys(out))
+
+
+async def _enrich_pob_icons(build: dict[str, Any]) -> None:
+    """Batch-fetch real PoE 2 item, active skill, and support gem icons from poe2wiki.net."""
+    if not build.get("variants"):
+        return
+    v0 = build["variants"][0]
+    items = v0.get("items") or []
+    skills = v0.get("skills") or []
+
+    item_lookup_names: set[str] = set()
+    for it in items:
+        for field in ("name", "item_class"):
+            val = it.get(field) or ""
+            for cand in _candidate_wiki_names(val):
+                item_lookup_names.add(cand)
+    for sk in skills:
+        for cand in _candidate_wiki_names(sk.get("name") or ""):
+            item_lookup_names.add(cand)
+        for sub in sk.get("supports") or []:
+            for cand in _candidate_wiki_names(sub.get("name") or ""):
+                item_lookup_names.add(cand)
+
+    skill_lookup_names: set[str] = set()
+    for sk in skills:
+        for cand in _candidate_wiki_names(sk.get("name") or ""):
+            skill_lookup_names.add(cand)
+
+    def _sql_in(names: set[str]) -> str:
+        escaped = [n.replace("\\", "\\\\").replace("'", "\\'") for n in list(names)[:60]]
+        return ",".join(f"'{n}'" for n in escaped)
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0, headers=WIKI_HEADERS, follow_redirects=True) as client:
+            tasks = []
+            if item_lookup_names:
+                tasks.append(
+                    client.get(
+                        WIKI_API_URL,
+                        params={
+                            "action": "cargoquery",
+                            "tables": "items",
+                            "fields": "name,inventory_icon",
+                            "where": f"name IN ({_sql_in(item_lookup_names)})",
+                            "limit": 100,
+                            "format": "json",
+                        },
+                    )
+                )
+            else:
+                tasks.append(None)
+
+            if skill_lookup_names:
+                tasks.append(
+                    client.get(
+                        WIKI_API_URL,
+                        params={
+                            "action": "cargoquery",
+                            "tables": "skill",
+                            "fields": "active_skill_name,skill_icon",
+                            "where": f"active_skill_name IN ({_sql_in(skill_lookup_names)})",
+                            "limit": 60,
+                            "format": "json",
+                        },
+                    )
+                )
+            else:
+                tasks.append(None)
+
+            coros = [t for t in tasks if t is not None]
+            responses = await asyncio.gather(*coros, return_exceptions=True)
+
+            item_name_to_file: dict[str, str] = {}
+            skill_name_to_file: dict[str, str] = {}
+
+            resp_idx = 0
+            if tasks[0] is not None:
+                r = responses[resp_idx]
+                resp_idx += 1
+                if not isinstance(r, Exception) and r.status_code == 200:
+                    for row in r.json().get("cargoquery", []):
+                        t = row.get("title") or {}
+                        nm = (t.get("name") or "").lower()
+                        ic = t.get("inventory icon") or t.get("inventory_icon")
+                        if nm and ic:
+                            item_name_to_file[nm] = ic
+
+            if tasks[1] is not None:
+                r = responses[resp_idx]
+                if not isinstance(r, Exception) and r.status_code == 200:
+                    for row in r.json().get("cargoquery", []):
+                        t = row.get("title") or {}
+                        nm = (t.get("active skill name") or t.get("active_skill_name") or "").lower()
+                        ic = t.get("skill icon") or t.get("skill_icon")
+                        if nm and ic:
+                            skill_name_to_file[nm] = ic
+
+            all_files = list(
+                dict.fromkeys(
+                    list(item_name_to_file.values()) + list(skill_name_to_file.values())
+                )
+            )
+            if not all_files:
+                return
+
+            # Resolve all File:... titles to real PNG URLs in batches of 45
+            file_to_url: dict[str, str] = {}
+            for i in range(0, len(all_files), 45):
+                batch = all_files[i : i + 45]
+                r_img = await client.get(
+                    WIKI_API_URL,
+                    params={
+                        "action": "query",
+                        "titles": "|".join(batch),
+                        "prop": "imageinfo",
+                        "iiprop": "url",
+                        "format": "json",
+                    },
+                )
+                if r_img.status_code != 200:
+                    continue
+                for page in r_img.json().get("query", {}).get("pages", {}).values():
+                    title = page.get("title")
+                    infos = page.get("imageinfo") or []
+                    if title and infos and infos[0].get("url"):
+                        file_to_url[title] = infos[0]["url"]
+
+            def _resolve(name_list: list[str], mapping: dict[str, str]) -> str:
+                for raw_nm in name_list:
+                    for cand in _candidate_wiki_names(raw_nm):
+                        f = mapping.get(cand.lower())
+                        if f and f in file_to_url:
+                            return file_to_url[f]
+                return ""
+
+            for it in items:
+                # For Unique items match by name first; for Rare items match by base_type (item_class)
+                order = [it.get("name") or "", it.get("item_class") or ""]
+                if not it.get("is_unique"):
+                    order = [it.get("item_class") or "", it.get("name") or ""]
+                url = _resolve(order, item_name_to_file)
+                if url:
+                    it["icon_url"] = url
+
+            for sk in skills:
+                sname = sk.get("name") or ""
+                surl = _resolve([sname], skill_name_to_file) or _resolve([sname], item_name_to_file)
+                if surl:
+                    sk["icon_url"] = surl
+                for sub in sk.get("supports") or []:
+                    sub_url = _resolve([sub.get("name") or ""], item_name_to_file)
+                    if sub_url:
+                        sub["icon_url"] = sub_url
+    except Exception as exc:
+        logger.warning("PoB2 wiki icon enrichment failed (non-fatal): %s", exc)
+
+
 async def import_pob2_build(code_or_url: str) -> dict[str, Any]:
     raw_code, source_url = await _resolve_raw_code(code_or_url)
     xml_text = decode_pob_xml(raw_code)
-    return parse_pob_xml(xml_text, source_url=source_url)
+    parsed = parse_pob_xml(xml_text, source_url=source_url)
+    await _enrich_pob_icons(parsed)
+    return parsed
