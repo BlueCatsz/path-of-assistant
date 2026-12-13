@@ -1,0 +1,16 @@
+# PoE 2 Live Assistant — Accuracy Eval Report
+
+- **Cases:** 7
+- **Average Overall Score:** **3.67 / 5.0** (Accuracy: `3.71`, Grounding: `3.57`, Actionability: `3.71`)
+- **Expected Source Domain Hit Rate:** `7/7`
+- **Average Latency:** `30.71s`
+
+| Case | Model | Latency | Sources | Accuracy | Grounding | Actionability | Overall | Verdict |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `01_bow_dps_comparison` | `claude-sonnet-5-5` | 76.1s | 9 | 4/5 | 3/5 | 4/5 | **3.67** | Both bows' DPS figures match the expected values (255/195/60 and 364/140/224), and the answer weighs Tempest Reach's higher total against Storm Song's extra arrow, crit and conversion; however, it mislabels Tempest Reach's lightning share as 160 (it is 168), and its 2× extra-arrow estimate and 80% conversion claim are speculative, so the Storm Song recommendation rests on weaker evidence than the hedging suggests. |
+| `02_mobalytics_gap_analysis` | `claude-sonnet-5-5` | 48.87s | 8 | 3/5 | 4/5 | 4/5 | **3.67** | The answer correctly flags the 45% uncapped resistances as the biggest gap and openly states that the Shockchain page was blocked and gear details were unreadable, but it blends several different Mobalytics guides instead of one clear build. Some details are shaky, including the 80%/100% conversion figures, the 'Surpassing Arrow' bow claim, and the unverified Spirit verdict, and the Spirit comparison stays vague. |
+| `03_poe2_support_gem_rule` | `claude-sonnet-5-5` | 20.07s | 4 | 4/5 | 4/5 | 4/5 | **4.0** | The answer is well grounded in the wiki, giving a hedged yes with restrictions (spirit-reservation and lineage limits, attribute-based socket caps) and a clear breakdown of the three uncut gem types. It omits the Gemling Legionnaire nuances the rubric asks for, and its 'inferred, not stated' caveat on the main rule weakens the direct answer. |
+| `04_spirit_mechanics` | `claude-sonnet-5-5` | 10.16s | 1 | 4/5 | 4/5 | 5/5 | **4.33** | Spirit is correctly described as a reservation resource separate from Mana, with 0 base Spirit and the three campaign skulls (+30, +30, +40 for 100 total) matching what I recall of the wiki, but I could not fully confirm the boss and location details, and only the Spirit page is cited. |
+| `05_ailments_freeze_shock_electrocute` | `claude-sonnet-5-5` | 20.58s | 5 | 3/5 | 3/5 | 3/5 | **3.0** | Judge parse fallback:  |
+| `06_unique_item_widowhail` | `claude-sonnet-5-5` | 31.95s | 7 | 5/5 | 4/5 | 4/5 | **4.33** | It gives the correct signature mod, (150–250)% increased bonuses gained from Equipped Quiver, backed by poe2db and the wiki, and it labels its reasoning about why bow builds use it as inference; the main weaknesses are that this reasoning stays generic with no concrete quiver or build examples, and the runeforged and chance details are only loosely tied to the cited pages. |
+| `07_quick_lookup_culling_strike` | `claude-haiku-5-5` | 7.27s | 1 | 3/5 | 3/5 | 2/5 | **2.67** | The general mechanics are plausible and wiki-sourced, but the answer omits the PoE 2 rarity-specific cull thresholds (Normal/Magic/Rare/Unique) that the rubric centers on, and only illustrates the formula with generic 10% and 20% examples. It is honest about not having those numbers, but it is padded with tangential details and includes unverified claims such as the Runic Ward limitation. |

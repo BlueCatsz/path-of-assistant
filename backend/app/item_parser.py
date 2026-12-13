@@ -1,0 +1,252 @@
+from __future__ import annotations
+
+import re
+from typing import Any
+
+SECTION_SEP = "--------"
+
+RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)")
+NUMBER_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
+
+RES_PATTERNS = {
+    "fire": re.compile(r"\+(\d+)% to Fire Resistance", re.IGNORECASE),
+    "cold": re.compile(r"\+(\d+)% to Cold Resistance", re.IGNORECASE),
+    "lightning": re.compile(r"\+(\d+)% to Lightning Resistance", re.IGNORECASE),
+    "chaos": re.compile(r"\+(\d+)% to Chaos Resistance", re.IGNORECASE),
+    "all_elemental": re.compile(r"\+(\d+)% to all Elemental Resistances", re.IGNORECASE),
+}
+
+HIGHLIGHT_PATTERNS = {
+    "max_life": re.compile(r"\+(\d+) to maximum Life", re.IGNORECASE),
+    "max_mana": re.compile(r"\+(\d+) to maximum Mana", re.IGNORECASE),
+    "max_es": re.compile(r"\+(\d+) to maximum Energy Shield", re.IGNORECASE),
+    "spirit": re.compile(r"\+(\d+) to Spirit", re.IGNORECASE),
+    "movement_speed": re.compile(r"(\d+)% increased Movement Speed", re.IGNORECASE),
+}
+
+
+def _avg_ranges(text: str) -> float:
+    total = 0.0
+    for low, high in RANGE_RE.findall(text):
+        total += (float(low) + float(high)) / 2.0
+    return total
+
+
+def _extract_first_float(text: str) -> float | None:
+    match = NUMBER_RE.search(text)
+    return float(match.group(1)) if match else None
+
+
+def is_poe_item_text(text: str) -> bool:
+    """Quickly detect whether a string contains a PoE 2 Ctrl+C item block."""
+    return "Rarity:" in text and SECTION_SEP in text
+
+
+def parse_single_item(raw_text: str) -> dict[str, Any]:
+    """Deterministically parse a single PoE 2 Ctrl+C item block and compute exact DPS & key stats."""
+    cleaned = raw_text.strip().replace("\r\n", "\n")
+    sections = [
+        [line.strip() for line in part.strip().split("\n") if line.strip()]
+        for part in cleaned.split(SECTION_SEP)
+        if part.strip()
+    ]
+
+    if not sections:
+        return {"error": "Empty item text."}
+
+    result: dict[str, Any] = {
+        "item_class": None,
+        "rarity": None,
+        "name": None,
+        "base_type": None,
+        "item_level": None,
+        "quality": 0,
+        "properties": {},
+        "dps": {},
+        "defences": {},
+        "resistances": {},
+        "highlights": {},
+        "mods": [],
+    }
+
+    # Section 0: Header (Item Class, Rarity, Name, Base Type)
+    header = sections[0]
+    remaining_header: list[str] = []
+    for line in header:
+        if line.startswith("Item Class:"):
+            result["item_class"] = line.split(":", 1)[1].strip()
+        elif line.startswith("Rarity:"):
+            result["rarity"] = line.split(":", 1)[1].strip()
+        else:
+            remaining_header.append(line)
+
+    if len(remaining_header) >= 2:
+        result["name"] = remaining_header[0]
+        result["base_type"] = remaining_header[1]
+    elif len(remaining_header) == 1:
+        result["name"] = remaining_header[0]
+        result["base_type"] = remaining_header[0]
+
+    phys_avg = 0.0
+    fire_avg = 0.0
+    cold_avg = 0.0
+    lightning_avg = 0.0
+    untyped_ele_avg = 0.0
+    chaos_avg = 0.0
+    aps: float | None = None
+    crit_chance: float | None = None
+
+    # Parse remaining sections
+    for section in sections[1:]:
+        is_meta_section = False
+        section_mods: list[str] = []
+
+        for line in section:
+            if line.startswith("Quality:"):
+                val = _extract_first_float(line)
+                if val is not None:
+                    result["quality"] = int(val)
+                is_meta_section = True
+            elif line.startswith("Physical Damage:"):
+                phys_avg = _avg_ranges(line)
+                result["properties"]["physical_damage"] = line.split(":", 1)[1].strip()
+                is_meta_section = True
+            elif line.startswith("Fire Damage:"):
+                fire_avg += _avg_ranges(line)
+                result["properties"]["fire_damage"] = line.split(":", 1)[1].strip()
+                is_meta_section = True
+            elif line.startswith("Cold Damage:"):
+                cold_avg += _avg_ranges(line)
+                result["properties"]["cold_damage"] = line.split(":", 1)[1].strip()
+                is_meta_section = True
+            elif line.startswith("Lightning Damage:"):
+                lightning_avg += _avg_ranges(line)
+                result["properties"]["lightning_damage"] = line.split(":", 1)[1].strip()
+                is_meta_section = True
+            elif line.startswith("Elemental Damage:"):
+                untyped_ele_avg += _avg_ranges(line)
+                result["properties"]["elemental_damage"] = line.split(":", 1)[1].strip()
+                is_meta_section = True
+            elif line.startswith("Chaos Damage:"):
+                chaos_avg += _avg_ranges(line)
+                result["properties"]["chaos_damage"] = line.split(":", 1)[1].strip()
+                is_meta_section = True
+            elif line.startswith("Attacks per Second:"):
+                aps = _extract_first_float(line.split(":", 1)[1])
+                if aps is not None:
+                    result["properties"]["attacks_per_second"] = aps
+                is_meta_section = True
+            elif line.startswith("Critical Hit Chance:") or line.startswith("Critical Strike Chance:"):
+                crit_chance = _extract_first_float(line.split(":", 1)[1])
+                if crit_chance is not None:
+                    result["properties"]["critical_hit_chance_pct"] = crit_chance
+                is_meta_section = True
+            elif line.startswith(("Armour:", "Evasion Rating:", "Energy Shield:", "Block Chance:", "Spirit:")):
+                label, raw_val = line.split(":", 1)
+                num = _extract_first_float(raw_val)
+                if num is not None:
+                    result["defences"][label.strip().lower().replace(" ", "_")] = num
+                is_meta_section = True
+            elif line.startswith("Item Level:"):
+                val = _extract_first_float(line)
+                if val is not None:
+                    result["item_level"] = int(val)
+                is_meta_section = True
+            elif line.startswith(("Requirements:", "Requires:", "Level:", "Str:", "Dex:", "Int:", "Sockets:", "Note:")):
+                is_meta_section = True
+            elif line.lower() in {"corrupted", "unidentified", "mirrored"}:
+                result["properties"][line.lower()] = True
+                is_meta_section = True
+            else:
+                section_mods.append(line)
+
+        if not is_meta_section and section_mods:
+            # Skip pure flavor text sections on Unique items (usually quoted or no numbers & after mods)
+            result["mods"].extend(section_mods)
+
+    # Exact deterministic weapon DPS calculations (including per-element breakdown)
+    ele_avg = fire_avg + cold_avg + lightning_avg + untyped_ele_avg
+    if aps and (phys_avg > 0 or ele_avg > 0 or chaos_avg > 0):
+        pdps = round(phys_avg * aps, 2)
+        edps = round(ele_avg * aps, 2)
+        cdps = round(chaos_avg * aps, 2)
+        total_dps = round(pdps + edps + cdps, 2)
+        dps_block: dict[str, Any] = {
+            "physical_dps": pdps,
+            "elemental_dps": edps,
+            "chaos_dps": cdps,
+            "total_dps": total_dps,
+            "attacks_per_second": aps,
+            "critical_hit_chance_pct": crit_chance,
+        }
+        if fire_avg > 0:
+            dps_block["fire_dps"] = round(fire_avg * aps, 2)
+        if cold_avg > 0:
+            dps_block["cold_dps"] = round(cold_avg * aps, 2)
+        if lightning_avg > 0:
+            dps_block["lightning_dps"] = round(lightning_avg * aps, 2)
+        result["dps"] = dps_block
+
+    # Aggregate resistances & key highlights from mods
+    res_totals = {"fire": 0, "cold": 0, "lightning": 0, "chaos": 0}
+    highlights: dict[str, int] = {}
+
+    for mod in result["mods"]:
+        all_ele_match = RES_PATTERNS["all_elemental"].search(mod)
+        if all_ele_match:
+            val = int(all_ele_match.group(1))
+            res_totals["fire"] += val
+            res_totals["cold"] += val
+            res_totals["lightning"] += val
+
+        for elem in ("fire", "cold", "lightning", "chaos"):
+            m = RES_PATTERNS[elem].search(mod)
+            if m:
+                res_totals[elem] += int(m.group(1))
+
+        for stat_key, pattern in HIGHLIGHT_PATTERNS.items():
+            m = pattern.search(mod)
+            if m:
+                highlights[stat_key] = highlights.get(stat_key, 0) + int(m.group(1))
+
+    non_zero_res = {k: v for k, v in res_totals.items() if v > 0}
+    if non_zero_res:
+        non_zero_res["total_elemental_res"] = (
+            res_totals["fire"] + res_totals["cold"] + res_totals["lightning"]
+        )
+        result["resistances"] = non_zero_res
+
+    if highlights:
+        result["highlights"] = highlights
+
+    # Clean empty dicts so tool output stays compact for Claude
+    for key in ("properties", "dps", "defences", "resistances", "highlights"):
+        if not result[key]:
+            result.pop(key, None)
+
+    return result
+
+
+def parse_poe2_items(raw_text: str) -> list[dict[str, Any]]:
+    """Parse one or more PoE 2 Ctrl+C item blocks pasted together."""
+    normalized = raw_text.replace("\r\n", "\n").strip()
+    if not normalized:
+        return []
+
+    # Split when multiple items are pasted sequentially (each starts with Item Class: or Rarity:)
+    chunks = re.split(r"(?=(?:^|\n)Item Class:)", normalized)
+    items: list[dict[str, Any]] = []
+    for chunk in chunks:
+        chunk = chunk.strip()
+        if not chunk or not is_poe_item_text(chunk):
+            continue
+        parsed = parse_single_item(chunk)
+        if "error" not in parsed:
+            items.append(parsed)
+
+    if not items and is_poe_item_text(normalized):
+        parsed = parse_single_item(normalized)
+        if "error" not in parsed:
+            items.append(parsed)
+
+    return items

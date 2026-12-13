@@ -1,0 +1,463 @@
+[
+  {
+    "id": "01_bow_dps_comparison",
+    "category": "Deterministic Item DPS & Comparison",
+    "latency_s": 76.1,
+    "model": "claude-sonnet-5-5",
+    "route_reason": "Auto → Sonnet (build/item analysis)",
+    "statuses": [
+      "Calculated exact stats for 2 pasted PoE 2 item(s)...",
+      "Searching poe2wiki.net for 'Lightning Arrow'...",
+      "Searching poe2db.tw for 'Dualstring Bow additional arrow implicit'...",
+      "Searching mobalytics.gg for 'Deadeye Lightning Arrow build'...",
+      "Reading wiki article: Lightning Arrow...",
+      "Reading Mobalytics build guide (Firecrawl)...",
+      "Reading poe2db.tw stats & modifiers (Firecrawl)...",
+      "Reading poe2db.tw stats & modifiers (Firecrawl)..."
+    ],
+    "sources": [
+      {
+        "title": "Version_0.4.0 - PoE2DB, Path of Exile Wiki us",
+        "url": "https://poe2db.tw/Version_0.4.0",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "Physical_Damage - PoE2DB, Path of Exile Wiki us",
+        "url": "https://poe2db.tw/Physical_Damage",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "Critical Hits - PoE2DB, Path of Exile Wiki us",
+        "url": "https://poe2db.tw/us/Critical_Hits",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "Lightning Arrow Deadeye - PoE 2 Ranger Build Guide",
+        "url": "https://mobalytics.gg/poe-2/builds/shockchain-deadeye",
+        "domain": "mobalytics.gg"
+      },
+      {
+        "title": "[0.3] MrRonit's Budget OPTIMIZED Lightning Arrow Deadeye - PoE 2 Ranger Build Guide",
+        "url": "https://mobalytics.gg/poe-2/builds/budget-optimized-lightning-arrow-deadeye",
+        "domain": "mobalytics.gg"
+      },
+      {
+        "title": "0.5 Eravin's Mirage Lightning Arrow Deadeye - PoE 2 Ranger Build Guide",
+        "url": "https://mobalytics.gg/poe-2/builds/eravins-ball-lightning-arrow",
+        "domain": "mobalytics.gg"
+      },
+      {
+        "title": "Lightning Arrow",
+        "url": "https://www.poe2wiki.net/wiki/Lightning_Arrow",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "damage effectiveness, additional projectiles, crit, base damage",
+        "url": "https://poe2db.tw/us/Lightning_Arrow",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "Dualstring Bow, Zealot Bow bases, implicit",
+        "url": "https://poe2db.tw/us/Bows",
+        "domain": "poe2db.tw"
+      }
+    ],
+    "domain_hit": true,
+    "keyword_hits": [
+      "255",
+      "364"
+    ],
+    "expected_keywords": [
+      "255",
+      "364"
+    ],
+    "usage": {
+      "input_tokens": 42133,
+      "output_tokens": 5168,
+      "cache_read_input_tokens": 7446,
+      "cache_creation_input_tokens": 2482
+    },
+    "error": null,
+    "answer": "# Storm Song vs Tempest Reach for Lightning Arrow\n\n**Short answer:** Tempest Reach has higher DPS on the tooltip, 364 vs 255. Storm Song is probably the better bow for Lightning Arrow if its extra-arrow implicit works as written on your item. I'd equip Storm Song, but the choice depends on one thing I couldn't confirm (see \"The deciding factor\").\n\n## Tooltip DPS (from the parser)\n\n| | **Storm Song** (Dualstring) | **Tempest Reach** (Expert Zealot) |\n|---|---|---|\n| Physical DPS | **195** | 140 |\n| Elemental DPS | 60 (lightning) | **224** (160 lightning + 56 cold in practice) |\n| **Total DPS** | 255 | **364 (+43%)** |\n| Attacks per second | **1.50** | 1.40 |\n| Crit chance | **7.5%** | 5.0% |\n| Implicit | Extra arrow | None |\n| Defensive stat | None | +32% cold resistance |\n\nTempest Reach wins on raw numbers because of its flat lightning roll (40–200).\n\n## Why the tooltip understates Storm Song\n\n- **Physical damage is mostly converted.** On poe2db, Lightning Arrow's projectile converts 80% of physical to lightning, and the beams convert 100%.\n  - Storm Song's 195 pDPS and its 120% increased physical damage therefore become lightning damage. It then benefits from both physical and lightning scaling.\n  - Tempest Reach's physical is only 140 pDPS. Its 40–50 cold damage is not converted, so your lightning scaling doesn't apply to it.\n  - The cold part of Tempest Reach also gets worse if you run Lightning Attunement. I only checked Fire Attunement, which says it deals less cold and lightning damage, so I'm inferring the lightning version works the same way.\n- **The extra arrow is not in the 255.** The tooltip DPS counts one arrow. Each arrow hits and fires its own beams.\n  - If the extra arrow is guaranteed, Storm Song is roughly 2× on paper (about 510), well above Tempest Reach's 364. In practice it's less, because arrows spread and beams can't chain to the same target twice since patch 0.5.\n- **Crit is a small edge for Storm Song.** 7.5% vs 5% is about +2.4% average damage on its own. It is worth more if you scale crit.\n\n## The deciding factor\n\nYour item says **\"Bow Attacks fire an additional Arrow\"**, which is a guaranteed extra arrow. The poe2db pages I found (patch 0.4 notes and the Critical Hits page) show the Dualstring implicit as **\"+50% Surpassing chance to fire an additional Arrow\"**. I couldn't confirm which version your client uses.\n\n| If your implicit is... | Effective Storm Song DPS | Verdict |\n|---|---|---|\n| Guaranteed extra arrow (as pasted) | about 2× → roughly 400–500 | **Storm Song wins clearly** |\n| +50% Surpassing chance (about 1.5×) | about 380 | **Roughly a tie** with Tempest Reach (364) |\n\nCheck the in-game tooltip. If it reads like your paste, use Storm Song.\n\n## What to equip\n\n- **Equip Storm Song** if the guaranteed extra arrow is real. It gives:\n  - more damage through the conversion scaling,\n  - faster attacks,\n  - better crit,\n  - the extra arrow.\n- **Consider Tempest Reach** if the implicit is only a 50% chance, or if you are capped on resistances and starving for cold resistance. +32% cold resistance is worth a lot, and you'd replace it with a ring or other piece, which costs some of that bow's value.\n- **Don't compare on tooltip DPS alone** for this skill. Use a Path of Building import, or test both bows on a boss and a pack, to confirm. I couldn't run a full simulation with your gems and passives.\n\n## Gaps in my research\n\n- The Mobalytics Lightning Arrow Deadeye guide I opened didn't show readable bow recommendations, because the page was truncated. I can't say what Mobalytics specifically recommends.\n- The poe2wiki Lightning Arrow page came back mostly empty. The skill numbers above come from poe2db.\n- I used the resistance and DPS figures as the parser gave them.",
+    "score": {
+      "accuracy": 4,
+      "grounding": 3,
+      "actionability": 4,
+      "verdict": "Both bows' DPS figures match the expected values (255/195/60 and 364/140/224), and the answer weighs Tempest Reach's higher total against Storm Song's extra arrow, crit and conversion; however, it mislabels Tempest Reach's lightning share as 160 (it is 168), and its 2× extra-arrow estimate and 80% conversion claim are speculative, so the Storm Song recommendation rests on weaker evidence than the hedging suggests.",
+      "overall": 3.67
+    }
+  },
+  {
+    "id": "02_mobalytics_gap_analysis",
+    "category": "Mobalytics Build Comparison",
+    "latency_s": 48.87,
+    "model": "claude-sonnet-5-5",
+    "route_reason": "Auto → Sonnet (build/item analysis)",
+    "statuses": [
+      "Searching mobalytics.gg for 'Deadeye Lightning Arrow build guide'...",
+      "Searching poe2wiki.net for 'Lightning Arrow'...",
+      "Searching poe2wiki.net for 'Resistances'...",
+      "Reading Mobalytics build guide (Firecrawl)...",
+      "Reading Mobalytics build guide (Firecrawl)...",
+      "Reading wiki article: Lightning Arrow...",
+      "Reading wiki article: Resistance...",
+      "Reading Mobalytics build guide (Firecrawl)...",
+      "Reading poe2db.tw stats & modifiers (Firecrawl)..."
+    ],
+    "sources": [
+      {
+        "title": "Lightning Arrow Deadeye - PoE 2 Ranger Build Guide",
+        "url": "https://mobalytics.gg/poe-2/builds/shockchain-deadeye",
+        "domain": "mobalytics.gg"
+      },
+      {
+        "title": "[0.3] MrRonit's Budget OPTIMIZED Lightning Arrow Deadeye - PoE 2 Ranger Build Guide",
+        "url": "https://mobalytics.gg/poe-2/builds/budget-optimized-lightning-arrow-deadeye",
+        "domain": "mobalytics.gg"
+      },
+      {
+        "title": "0.5 Eravin's Mirage Lightning Arrow Deadeye - PoE 2 Ranger Build Guide",
+        "url": "https://mobalytics.gg/poe-2/builds/eravins-ball-lightning-arrow",
+        "domain": "mobalytics.gg"
+      },
+      {
+        "title": "[1.0] Fubgun Lightning Arrow Deadeye - PoE 2 Ranger Build Guide",
+        "url": "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun",
+        "domain": "mobalytics.gg"
+      },
+      {
+        "title": "0.3 Eravin's Crit Lightning Arrow Deadeye - PoE 2 Ranger Build Guide",
+        "url": "https://mobalytics.gg/poe-2/profile/perra/builds/0-3-eravin-s-crit-lightning-arrow-deadeye",
+        "domain": "mobalytics.gg"
+      },
+      {
+        "title": "Lightning Arrow",
+        "url": "https://www.poe2wiki.net/wiki/Lightning_Arrow",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Resistance",
+        "url": "https://www.poe2wiki.net/wiki/Resistance",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Skill description, damage scaling, flat damage",
+        "url": "https://poe2db.tw/us/Lightning_Arrow",
+        "domain": "poe2db.tw"
+      }
+    ],
+    "domain_hit": true,
+    "keyword_hits": [
+      "mobalytics",
+      "resistance",
+      "spirit"
+    ],
+    "expected_keywords": [
+      "mobalytics",
+      "resistance",
+      "spirit"
+    ],
+    "usage": {
+      "input_tokens": 52621,
+      "output_tokens": 3794,
+      "cache_read_input_tokens": 9928,
+      "cache_creation_input_tokens": 0
+    },
+    "error": null,
+    "answer": "I'll pull the Mobalytics build and the skill mechanics at the same time.# Deadeye Lightning Arrow: your setup vs. Mobalytics\n\n**Limits on what I could read:**\n- The Shockchain Deadeye page returned a 403 (Cloudflare block).\n- The Fubgun and Eravin pages loaded, but their gear sections are icons and trade-search links. I could only read the written advice, not exact item mods or tiers.\n- You didn't paste any Ctrl+C item text, so I can't compute your bow's DPS. Paste it and I'll run the numbers.\n\n## Your three points\n\n| Area | Mobalytics says | You have | Verdict |\n|---|---|---|---|\n| **Resistances** | Fubgun: cap **75%** fire/cold/lightning. Chaos only needs about 30–50%. | 45% each | **Biggest gap.** You're 30% short on all three. |\n| **Spirit** | A Mobalytics budget guide says about 50 Spirit from items covers its set (Ghost Dance, Wind Dancer, Herald of Thunder, Rhoa Mount). | 100 | Probably fine. I didn't check the reservation costs of your own gems. |\n| **Bow** | Eravin's leveling advice: flat damage matters most. Take flat physical, lightning, cold or fire, add flat lightning from runes early, and move to % physical on late-campaign bows. | Mostly flat physical | Right direction, but see below. |\n\n## Why your flat physical bow is good for this skill\n\npoe2db shows Lightning Arrow's **projectile converts 80% of physical to lightning**, and the **chaining beam converts 100%**. Flat physical therefore feeds a lightning skill almost completely. That conversion also means:\n- You can improve a flat-physical bow with **% increased physical** and with **lightning damage modifiers**. As far as I know both apply to converted damage, but I didn't verify that on the wiki.\n- **Flat added fire or cold** on the bow is not converted. It benefits only from fire/cold modifiers, so it scales less well than physical or lightning.\n\n## Biggest missing upgrades, in order\n\n1. **Resistances to 75%.**\n   - The wiki says resistances take a −10% penalty per act after the first, reaching −60% at endgame. Damage taken is `D × (100 − R)/100`, so going from 45% to 75% cuts incoming elemental damage from 55% to 25% of base. That's more than half.\n   - Fubgun also says to expect 1–2 attribute rolls on gear. Get Strength from the belt and Intelligence from a ring or amulet.\n   - Check whether your 45% is the character-sheet value that already includes the act penalty. If it is, you're short by 30 points.\n\n2. **Flat damage on the rings and gloves.**\n   - Fubgun says to focus on high flat damage to attacks, preferably cold or physical, for rings and gloves.\n   - Lightning Arrow's base is only 80–250% by gem level, so flat damage on gear is a large part of your total.\n   - Pick rings that give both resistance and flat damage. That also helps with the first item.\n\n3. **Bow upgrades.**\n   - Eravin says to use bows with a Surpassing Arrow gem level (+gem level on the bow) if you find one.\n   - Add flat lightning with runes on early bows.\n   - Move to % physical once you're in late-campaign bows.\n\n4. **Support gems.**\n   - poe2db's recommended supports for Lightning Arrow are generic, not Mobalytics picks. They are Lightning Attunement, Chain I, Innervate, Shock Conduction I, Electrocute, Volt, Fork, Salvo and Charged Shots.\n   - Compare your links against that list. I can't tell which of these you already run.\n\n5. **Spirit and defense.**\n   - Your 100 Spirit should hold Herald of Thunder and a movement or defensive skill.\n   - Mobalytics budget builds lean on Evasion/ES hybrid defense, Deflection and Ghost Dance. Don't add more Spirit until you know what you're short on.\n\n## To tighten this up\nPaste your bow's Ctrl+C text, plus your ring and glove text if you can. I'll compute exact pDPS and total DPS and tell you whether the bow or the resistances should come first. Also list your links and Spirit gems so I can check them against the 100 Spirit.",
+    "score": {
+      "accuracy": 3,
+      "grounding": 4,
+      "actionability": 4,
+      "verdict": "The answer correctly flags the 45% uncapped resistances as the biggest gap and openly states that the Shockchain page was blocked and gear details were unreadable, but it blends several different Mobalytics guides instead of one clear build. Some details are shaky, including the 80%/100% conversion figures, the 'Surpassing Arrow' bow claim, and the unverified Spirit verdict, and the Spirit comparison stays vague.",
+      "overall": 3.67
+    }
+  },
+  {
+    "id": "03_poe2_support_gem_rule",
+    "category": "PoE 2 Mechanics (Anti-PoE1 Trap)",
+    "latency_s": 20.07,
+    "model": "claude-sonnet-5-5",
+    "route_reason": "Auto → Sonnet (build/item analysis)",
+    "statuses": [
+      "Searching poe2wiki.net for 'Support gem'...",
+      "Searching poe2wiki.net for 'Uncut Skill Gem'...",
+      "Reading wiki article: Uncut gem...",
+      "Reading wiki article: Gem...",
+      "Reading wiki article: Uncut Support Gem...",
+      "Reading wiki article: Uncut Skill Gem..."
+    ],
+    "sources": [
+      {
+        "title": "Uncut gem",
+        "url": "https://www.poe2wiki.net/wiki/Uncut_gem",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Gem",
+        "url": "https://www.poe2wiki.net/wiki/Gem",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Uncut Support Gem",
+        "url": "https://www.poe2wiki.net/wiki/Uncut_Support_Gem",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Uncut Skill Gem",
+        "url": "https://www.poe2wiki.net/wiki/Uncut_Skill_Gem",
+        "domain": "poe2wiki.net"
+      }
+    ],
+    "domain_hit": true,
+    "keyword_hits": [
+      "support",
+      "uncut"
+    ],
+    "expected_keywords": [
+      "support",
+      "uncut"
+    ],
+    "usage": {
+      "input_tokens": 12786,
+      "output_tokens": 2134,
+      "cache_read_input_tokens": 9928,
+      "cache_creation_input_tokens": 0
+    },
+    "error": null,
+    "answer": "## Short answer\n\n**Yes, in the current version of the wiki you can use the same Support Gem in more than one skill.** There are a few exceptions, listed below. The poe2wiki doesn't state this as a single rule. I'm inferring it from the restrictions it does list, so check in-game if it matters for your build.\n\n---\n\n## Using the same Support Gem on multiple skills\n\n**Restrictions the wiki lists:**\n\n| Rule | Detail |\n|---|---|\n| **Same category, same skill** | You can't socket two supports of the same *Category* in one skill. |\n| **Spirit-reservation supports** | Only **one copy per rank** across all your skills. The wiki's example is Herbalism I. You can't have two copies, but you can have Herbalism I on one skill and Herbalism II on another. |\n| **Lineage supports** | Only **one copy of each** across all your skills. These drop only from the core drop pool or specific bosses, and Uncut Support Gems can't make them. The unique helmet **Solus Ipse** lets you socket 2 additional copies, for 3 in total, on different skills. |\n| **Attribute limit** | Each 5 points of Strength, Dexterity or Intelligence allows one red, green or blue support respectively. For example, 20 Str, 40 Dex and 30 Int gives you 4 red, 8 green and 6 blue supports. |\n| **Sockets per skill** | Each skill starts with 2 support slots. Up to 3 more come from Jeweller's Orbs, so 5 in total. |\n\n**Other facts from the wiki:**\n- Support gems **can't be corrupted or levelled**.\n- Skills from items or ascendancies get sockets based on item level or character level.\n\n---\n\n## How Uncut Gems work\n\nUncut Gems are **currency items**. You right-click one to engrave a gem or to level one up. There are three types:\n\n### 1. Uncut Skill Gem\n- **Creates a Skill Gem** at the uncut gem's level, or **levels up an existing skill gem** to that level.\n- The cap is **level 20**.\n- It can also level corrupted gems.\n- Once engraved, you socket the skill in the skill panel and bind it to a key. By default up to 9 skills can be bound at once. An **Unset Ring** adds more skill slots.\n- Gem and attribute requirements rise as the gem levels up.\n\n### 2. Uncut Support Gem\n- **Creates a Support Gem**, which you choose in the Gemcutting menu.\n- Support gems have no levels, so this is a one-time creation.\n- It can't make Lineage supports.\n\n### 3. Uncut Spirit Gem\n- **Creates a Persistent Buff skill**, such as auras, minions and triggered buffs, or levels an existing one.\n- Its lowest level is 4, at drop level 12.\n- These skills **reserve Spirit** to stay active.\n- Supports on them usually increase the reservation, or add a flat reservation that doesn't scale.\n\n### Uncut gem level\nThe level is set by **area level**. The wiki's example is that a normal monster in a level 40 area always drops a **level 10** uncut gem.\n- From **drop level 62+**, several tiers can drop, chosen by weighting.\n- At high levels an **equity system** applies. You find fewer low-level uncut gems, because part of that value accumulates toward a higher-level drop. The effect gets much stronger at item levels 78–80 and 81–82.\n\n### Other gem tools\n- **Gemcutter's Prism**: +5% quality per use, up to 20%.\n- **Corruption**: can change gem level, sockets or quality. Quality can reach 23% via corruption, and there is a 5-socket cap.\n- **Gem Reshaping** (the Hooded One, or Doryani in the endgame): pay gold to turn a cut gem back into an uncut gem of the same type and level. This removes its quality and sockets. Lineage and other drop-restricted gems can't be reshaped.\n\n---\n\n**Gaps in the sources:** The wiki's uncut gem pages are thin. The drop-level breakpoint tables didn't come through, and the wiki doesn't give a precise rule on whether a Support Gem item can sit in several skills at once. If you tell me which support you're planning to reuse, I can check whether it's a spirit-reservation or lineage support.",
+    "score": {
+      "accuracy": 4,
+      "grounding": 4,
+      "actionability": 4,
+      "verdict": "The answer is well grounded in the wiki, giving a hedged yes with restrictions (spirit-reservation and lineage limits, attribute-based socket caps) and a clear breakdown of the three uncut gem types. It omits the Gemling Legionnaire nuances the rubric asks for, and its 'inferred, not stated' caveat on the main rule weakens the direct answer.",
+      "overall": 4.0
+    }
+  },
+  {
+    "id": "04_spirit_mechanics",
+    "category": "PoE 2 Mechanics (Spirit)",
+    "latency_s": 10.16,
+    "model": "claude-sonnet-5-5",
+    "route_reason": "Auto → Sonnet (build/item analysis)",
+    "statuses": [
+      "Reading wiki article: Spirit...",
+      "Searching poe2wiki.net for 'Spirit permanent campaign quest reward'..."
+    ],
+    "sources": [
+      {
+        "title": "Spirit",
+        "url": "https://www.poe2wiki.net/wiki/Spirit",
+        "domain": "poe2wiki.net"
+      }
+    ],
+    "domain_hit": true,
+    "keyword_hits": [
+      "spirit"
+    ],
+    "expected_keywords": [
+      "spirit"
+    ],
+    "usage": {
+      "input_tokens": 1959,
+      "output_tokens": 1053,
+      "cache_read_input_tokens": 4964,
+      "cache_creation_input_tokens": 0
+    },
+    "error": null,
+    "answer": "# Spirit in Path of Exile 2\n\n## How Spirit works\n- **What it is:** Spirit is a resource you reserve to run persistent effects. These are:\n  - persistent buffs, such as auras and heralds\n  - permanent minions, such as Skeletons and companions\n  - meta gems, which trigger other skills\n- **Starting amount:** Characters have **0 Spirit by default**.\n- **Reservation:** Each Spirit skill reserves part of your maximum Spirit for as long as it stays active. You need enough unreserved Spirit to activate it.\n- **Items that don't use Spirit:** Persistent buffs and permanent minions granted by items (such as sceptres) or by ascendancy passives **do not reserve Spirit**.\n- **Other sources of Spirit:**\n  - equipment, as implicit or explicit mods (some bases and body armours roll it)\n  - exclusive desecrated mods, crafted with preserved bones from Abyss content\n  - certain uniques\n  - ascendancy passives and a few passive tree nodes or keystones\n\nThe wiki page I pulled doesn't list the exact reservation costs or gem numbers. Check the gem's page on poe2db for the cost of a specific skill.\n\n## Permanent Spirit from the campaign\nYou can gain **up to 100 permanent Spirit** from three quest-reward skulls. Right-click each one to break it and get the Spirit.\n\n| Skull | Spirit | Source |\n|---|---|---|\n| **Gembloom Skull** | +30 | Dropped by **The King in the Mists**, Freythorn (Act 1) |\n| **Gemrot Skull** | +30 | Dropped by **Ignagduk, the Bog Witch**, The Azak Bog (Act 3) |\n| **Gemcrust Skull** | +40 | Dropped by **Lythara, the Wayward Spear**, Kriar Village (Interlude 3 – Doryani's Contingency) |\n\n**Total: 30 + 30 + 40 = 100 Spirit.**\n\n## Practical tips\n- Don't skip these three bosses. They are the base Spirit for almost every build.\n- Remember to **right-click the skull** once you have it. It doesn't apply automatically.\n- If you're short of Spirit, the usual fixes are Spirit rolls on gear, ascendancy or passive sources, and dropping or swapping a reservation skill.",
+    "score": {
+      "accuracy": 4,
+      "grounding": 4,
+      "actionability": 5,
+      "verdict": "Spirit is correctly described as a reservation resource separate from Mana, with 0 base Spirit and the three campaign skulls (+30, +30, +40 for 100 total) matching what I recall of the wiki, but I could not fully confirm the boss and location details, and only the Spirit page is cited.",
+      "overall": 4.33
+    }
+  },
+  {
+    "id": "05_ailments_freeze_shock_electrocute",
+    "category": "PoE 2 Mechanics (Ailments)",
+    "latency_s": 20.58,
+    "model": "claude-sonnet-5-5",
+    "route_reason": "Auto → Sonnet (build/item analysis)",
+    "statuses": [
+      "Reading wiki article: Shock...",
+      "Reading wiki article: Electrocute...",
+      "Reading wiki article: Freeze...",
+      "Searching poe2wiki.net for 'Electrocute buildup stun lightning'...",
+      "Searching poe2wiki.net for 'Ailment threshold'...",
+      "Reading wiki article: Ailment...",
+      "Reading wiki article: Immobilisation..."
+    ],
+    "sources": [
+      {
+        "title": "Shock",
+        "url": "https://www.poe2wiki.net/wiki/Shock",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Electrocute",
+        "url": "https://www.poe2wiki.net/wiki/Electrocute",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Freeze",
+        "url": "https://www.poe2wiki.net/wiki/Freeze",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Ailment",
+        "url": "https://www.poe2wiki.net/wiki/Ailment",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Immobilisation",
+        "url": "https://www.poe2wiki.net/wiki/Immobilisation",
+        "domain": "poe2wiki.net"
+      }
+    ],
+    "domain_hit": true,
+    "keyword_hits": [
+      "shock",
+      "electrocute",
+      "freeze"
+    ],
+    "expected_keywords": [
+      "shock",
+      "electrocute",
+      "freeze"
+    ],
+    "usage": {
+      "input_tokens": 15930,
+      "output_tokens": 2036,
+      "cache_read_input_tokens": 12410,
+      "cache_creation_input_tokens": 0
+    },
+    "error": null,
+    "answer": "# Shock vs. Electrocute vs. Freeze buildup (PoE 2)\n\nBoth Shock and Electrocute come from lightning damage, but they do different jobs.\n\n## Shock and Electrocute\n\n| | **Shock** | **Electrocute** |\n|---|---|---|\n| Type | Non-damaging lightning ailment | Non-damaging lightning ailment |\n| Effect | The target takes **20% increased damage** by default. This is additive with other damage-taken modifiers. | Sets **action speed to 0**, so the target can't act or move (immobilised). |\n| Role | Damage amplifier | Crowd control, like Freeze but from lightning |\n| Applied by default? | Yes. Lightning hits can shock. | **No.** Lightning damage can't inflict it by default. You need a modifier, support or passive that lets lightning inflict Electrocute buildup. |\n| Scaling | Shock magnitude raises the 20%, capped at **100%**. | Uses buildup (see below). |\n| Stacking | Doesn't stack. Each instance has its own duration and only the highest-magnitude shock applies. | Not covered on the wiki page. |\n| Duration | 4s on players, 8s on non-player monsters | Not covered on the wiki page. |\n\n**How Shock is applied:**\n- The chance depends on the hit's damage after mitigation, compared with the enemy's ailment threshold.\n- The base is **25% chance per 100% of ailment threshold** that the hit deals.\n- Critical hits don't automatically shock, unlike PoE 1. They only help indirectly, because crit damage raises the hit's size.\n\n**How Electrocute is applied:**\n- It uses **poise**, not ailment threshold, as the wiki's Ailment page describes for immobilising effects (freeze, electrocute, pin, stun).\n- It works like Freeze and Heavy Stun: failed applications accumulate as buildup until it reaches 100%.\n- The wiki's Electrocute page is nearly empty. It doesn't give exact buildup formulas, duration or consume rules, so I can't state those numbers. Check poe2db or in-game tooltips for the exact values on a specific gem or passive.\n\n## How Freeze buildup works\n\nFreeze is a non-damaging cold ailment. It sets action speed to 0, so the target can't move or use skills. Monsters killed while frozen **shatter** and leave no corpse.\n\n1. **Hit size:** Freeze depends on the damage the enemy takes after mitigation, relative to its ailment threshold. A bigger hit relative to the threshold gives a longer freeze.\n2. **Buildup:** If a hit that can freeze doesn't reach the minimum threshold, it adds to a hidden **Freeze Buildup** counter instead of being wasted.\n3. **Trigger:** When the counter reaches or exceeds **100%**, the target is frozen for a **fixed duration**. The counter then resets to 0%.\n4. **Bosses:** Each time a boss is frozen, directly or through buildup, its ailment threshold against freeze goes up. That bonus decays back to the base value over time. This makes it harder to keep a boss frozen.\n5. **Freeze consumption:** Some effects consume Freeze, and it can be consumed several times before the immobilisation ends. By default:\n   - Normal and Magic enemies: **1** consume\n   - Rares: **2** consumes\n   - Uniques: **3** consumes\n\n   Enemies don't become immune until the effect has been consumed enough times to remove it fully.\n6. **Blocking:** Blocking a hit does **not** stop it from applying freeze buildup.\n\n## Practical takeaways\n- **Shock** is the default damage boost for lightning builds. Stack shock magnitude and chance to improve it.\n- **Electrocute** is lightning's version of Freeze. It's a buildup-based lockdown that you must enable through your build.\n- **Freeze** rewards many small hits, because buildup accumulates, and big hits, because they trigger it more easily. Bosses resist it more after each freeze.\n- **Ailment threshold scaling:** Monster ailment and poise thresholds scale with monster level. They don't scale with monster life as in PoE 1. Magic and Rare monsters get +1 monster level and bosses get +2.\n- **Chill:** Chill always applies once the damage meets the minimum threshold. The threshold only affects how strong the slow is.",
+    "score": {
+      "accuracy": 3,
+      "grounding": 3,
+      "actionability": 3,
+      "verdict": "Judge parse fallback: ",
+      "overall": 3.0
+    }
+  },
+  {
+    "id": "06_unique_item_widowhail",
+    "category": "poe2db / Wiki Unique Lookup",
+    "latency_s": 31.95,
+    "model": "claude-sonnet-5-5",
+    "route_reason": "Auto → Sonnet (build/item analysis)",
+    "statuses": [
+      "Searching poe2db.tw for 'Widowhail unique bow'...",
+      "Searching poe2wiki.net for 'Widowhail'...",
+      "Reading wiki article: Widowhail...",
+      "Reading wiki article: Quiver...",
+      "Reading poe2db.tw stats & modifiers (Firecrawl)..."
+    ],
+    "sources": [
+      {
+        "title": "Veuve Vengeresse Arc sommaire - PoE2DB, Path of Exile Wiki fr",
+        "url": "https://poe2db.tw/fr/Widowhail",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "Widowhail Crude Bow - PoE2DB, Path of Exile Wiki us",
+        "url": "https://poe2db.tw/us/Widowhail",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "Widowhail Crude Bow - PoE2DB, Path of Exile Wiki us",
+        "url": "https://poe2db.tw/Widowhail",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "ウィドウヘイル 粗雑な弓 - PoE2DB, Path of Exile Wiki jp",
+        "url": "https://poe2db.tw/jp/Widowhail",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "Witwenhagel Einfacher Bogen - PoE2DB, Path of Exile Wiki de",
+        "url": "https://poe2db.tw/de/Widowhail",
+        "domain": "poe2db.tw"
+      },
+      {
+        "title": "Widowhail",
+        "url": "https://www.poe2wiki.net/wiki/Widowhail",
+        "domain": "poe2wiki.net"
+      },
+      {
+        "title": "Quiver",
+        "url": "https://www.poe2wiki.net/wiki/Quiver",
+        "domain": "poe2wiki.net"
+      }
+    ],
+    "domain_hit": true,
+    "keyword_hits": [
+      "quiver",
+      "widowhail"
+    ],
+    "expected_keywords": [
+      "quiver",
+      "widowhail"
+    ],
+    "usage": {
+      "input_tokens": 16578,
+      "output_tokens": 1338,
+      "cache_read_input_tokens": 9928,
+      "cache_creation_input_tokens": 0
+    },
+    "error": null,
+    "answer": "# Widowhail (Crude Bow unique)\n\n## Signature modifier\n**(150–250)% increased bonuses gained from Equipped Quiver**\n\nThis is the item's only explicit modifier. poe2db lists it as the stat `quiver mod effect +% 150–250 (Global)`.\n\n## Base stats (poe2db)\n| Stat | Value |\n|---|---|\n| Base | Crude Bow (Level 1 requirement) |\n| Physical damage | 6–9 |\n| Crit chance | 5% |\n| Attacks per second | 1.2 |\n\nThe weapon is weak on its own. It has no damage, speed or crit rolls, and you use it for the quiver scaling.\n\n## Why bow builds use it\nQuivers are the bow's off-hand slot, and their mods are the stats that Widowhail multiplies. Examples are added damage, projectile bonuses, attack speed, crit, life or mana on hit, and similar mods. The wiki and poe2db don't spell out the build logic, so this part is my inference from how the mod works:\n\n- **It multiplies the quiver's whole mod set.** A well-rolled quiver with Widowhail can be worth far more than a normal quiver, and potentially more than a stronger bow with no quiver scaling. This pays off most when you have a strong or heavily crafted quiver. Check exactly which quiver stats the multiplier affects before you commit.\n- **It frees up the bow slot's role.** The bow's own DPS matters less, because the damage comes from the amplified quiver.\n- **It's cheap and easy to get.** The wiki says it can drop anywhere and can be chanced. That makes it a low-cost way to test the quiver-scaling approach.\n\n## Other things on the page\n- **Runeforged version:** The Runeforged Crude Bow deals 42–62 chaos damage and requires level 55 and 97 Dex. It carries a hidden implicit, \"local weapon implicit hidden % base damage is chaos [100]\". It costs 15 Exceptional Verisium and 1 Olroth's Crest of the Sun.\n- **Corruption enchants:** The Vaal Orb outcomes include these:\n  - \"Bow Attacks fire 1 additional Arrows\"\n  - (20–30)% increased Elemental Damage with Attacks\n  - (6–8)% increased Attack Speed\n  - Added fire, cold, lightning or chaos damage\n- **Release:** It has been in the game since version 0.1.0.\n\n## Gaps\nThe poe2wiki page is nearly empty, with no mechanics text. I didn't check a Mobalytics build, so I can't say which current meta builds use Widowhail. If you tell me which build you're planning, I can check whether the quiver scaling is worth it for that build.",
+    "score": {
+      "accuracy": 5,
+      "grounding": 4,
+      "actionability": 4,
+      "verdict": "It gives the correct signature mod, (150–250)% increased bonuses gained from Equipped Quiver, backed by poe2db and the wiki, and it labels its reasoning about why bow builds use it as inference; the main weaknesses are that this reasoning stays generic with no concrete quiver or build examples, and the runeforged and chance details are only loosely tied to the cited pages.",
+      "overall": 4.33
+    }
+  },
+  {
+    "id": "07_quick_lookup_culling_strike",
+    "category": "Auto-Routing Quick Lookup",
+    "latency_s": 7.27,
+    "model": "claude-haiku-5-5",
+    "route_reason": "Auto → Haiku (quick lookup)",
+    "statuses": [
+      "Searching poe2wiki.net for 'Culling Strike'...",
+      "Reading wiki article: Culling strike..."
+    ],
+    "sources": [
+      {
+        "title": "Culling strike",
+        "url": "https://www.poe2wiki.net/wiki/Culling_strike",
+        "domain": "poe2wiki.net"
+      }
+    ],
+    "domain_hit": true,
+    "keyword_hits": [
+      "cull",
+      "life"
+    ],
+    "expected_keywords": [
+      "cull",
+      "life"
+    ],
+    "usage": {
+      "input_tokens": 2339,
+      "output_tokens": 952,
+      "cache_read_input_tokens": 4964,
+      "cache_creation_input_tokens": 2482
+    },
+    "error": null,
+    "answer": "**Culling Strike** is an on-hit effect that instantly kills an enemy if its life is below a set percentage, instead of relying on damage alone.\n\n**How it works**\n- **Threshold:** The check uses the enemy's life *before* the hit's damage is applied. If the enemy is under the cull threshold, the hit kills it.\n- **Threshold is percentage-based:** It's calculated from the monster's single-player life, so party bonuses to monster life lower its effective cull threshold.\n- **Damage isn't required:** A hit doesn't need to deal damage to cull. Any killing blow counts as a cull unless the target is immune.\n- **Damage over time can't cull.**\n- **Evade and dodge block it:** An evaded or dodged hit can't cull.\n- **Ignores most protection:** It bypasses other damage mitigation, energy shield, and guard-like effects that protect life.\n- **Doesn't count as damage:** It never counts toward overkill.\n\n**Limitations**\n- Certain monsters with scripted death animations can't be culled.\n- Monsters with any amount of Runic Ward can't be culled.\n\n**Why it matters for DPS**\nThe wiki gives this formula for the effective damage increase from a cull threshold *T*:\nMore DPS = T / (1 − T)\n\nFor example, a 10% threshold gives about 11% more effective DPS, and a 20% threshold gives 25%. The wiki doesn't list the exact threshold for each rarity, so check a current source before planning around specific numbers.\n\n**Related**\n- Several skills and items use Culling Strike, such as Crushing Fear, which applies it as a skill property.\n- Culling Strike is also a support gem (Attack category).\n- Companion and Command minions can use your Culling Strike threshold and grant you Frenzy Charges for each enemy they cull.\n\nIf you tell me which build or skill you're looking at, I can check whether it relies on Culling Strike and how it fits the build.",
+    "score": {
+      "accuracy": 3,
+      "grounding": 3,
+      "actionability": 2,
+      "verdict": "The general mechanics are plausible and wiki-sourced, but the answer omits the PoE 2 rarity-specific cull thresholds (Normal/Magic/Rare/Unique) that the rubric centers on, and only illustrates the formula with generic 10% and 20% examples. It is honest about not having those numbers, but it is padded with tangential details and includes unverified claims such as the Runic Ward limitation.",
+      "overall": 2.67
+    }
+  }
+]

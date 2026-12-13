@@ -1,0 +1,145 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    background-color: #060506;
+    color: #dfd8cf;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #090607;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #33181a;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #4e2226;
+  }
+}
+
+.vaal-bg {
+  background:
+    radial-gradient(ellipse 72% 34% at 50% 0%, rgba(138, 28, 28, 0.22) 0%, transparent 70%),
+    linear-gradient(180deg, #0b0708 0%, #060506 100%);
+}
+
+.poe-markdown h1,
+.poe-markdown h2,
+.poe-markdown h3 {
+  font-family: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif;
+  color: #e2b66d;
+  font-weight: 600;
+  margin-top: 1.15rem;
+  margin-bottom: 0.45rem;
+}
+
+.poe-markdown h1 {
+  font-size: 1.25rem;
+}
+.poe-markdown h2 {
+  font-size: 1.1rem;
+  border-bottom: 1px solid rgba(158, 43, 43, 0.35);
+  padding-bottom: 0.25rem;
+}
+.poe-markdown h3 {
+  font-size: 1rem;
+}
+
+.poe-markdown p {
+  margin-bottom: 0.65rem;
+  line-height: 1.68;
+  color: #dfd8cf;
+}
+
+.poe-markdown ul,
+.poe-markdown ol {
+  margin-left: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.poe-markdown ul {
+  list-style-type: disc;
+}
+.poe-markdown ol {
+  list-style-type: decimal;
+}
+
+.poe-markdown li {
+  margin-bottom: 0.32rem;
+  line-height: 1.62;
+  color: #dfd8cf;
+}
+
+.poe-markdown strong {
+  color: #f5e7d3;
+  font-weight: 600;
+}
+
+.poe-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.85rem 0;
+  font-size: 0.875rem;
+  overflow-x: auto;
+  display: block;
+}
+
+.poe-markdown th {
+  background-color: #140a0b;
+  color: #e2b66d;
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #35191c;
+  font-weight: 600;
+}
+
+.poe-markdown td {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #2b1517;
+  color: #d8cfc6;
+  background-color: #0d0809;
+}
+
+.poe-markdown code {
+  background-color: #160b0c;
+  border: 1px solid #3d1c1f;
+  color: #e8c384;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+  font-size: 0.85em;
+}
+
+.poe-markdown pre {
+  background-color: #0d0809;
+  border: 1px solid #35191c;
+  border-radius: 0.5rem;
+  padding: 0.85rem;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+
+.poe-markdown pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #e6ddd4;
+}
+
+.poe-markdown a {
+  color: #e2b66d;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.poe-markdown a:hover {
+  color: #f4d69c;
+}
