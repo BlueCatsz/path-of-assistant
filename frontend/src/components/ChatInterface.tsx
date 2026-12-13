@@ -136,8 +136,8 @@ export default function ChatInterface() {
   // Chat State
   const [messages, setMessages] = useState<UIMessage[]>([]);
   const [input, setInput] = useState("");
-  const [mode, setMode] = useState<ModelMode>("auto");
-  const [sourcesMode, setSourcesMode] = useState<SourcesMode>("wiki_only");
+  const mode: ModelMode = "auto";
+  const sourcesMode: SourcesMode = "full";
   const [isStreaming, setIsStreaming] = useState(false);
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [memoryModalOpen, setMemoryModalOpen] = useState(false);
@@ -1033,44 +1033,6 @@ export default function ChatInterface() {
                 </>
               )}
 
-              <div className="flex items-center rounded border border-[#3a1c1e] bg-[#0e0809] p-0.5 text-[11px]">
-                <button
-                  onClick={() => setSourcesMode("wiki_only")}
-                  className={`rounded px-2 py-0.5 ${
-                    sourcesMode === "wiki_only"
-                      ? "bg-[#261113] font-medium text-[#e8b878]"
-                      : "text-[#8c6e70]"
-                  }`}
-                >
-                  Wiki
-                </button>
-                <button
-                  onClick={() => setSourcesMode("full")}
-                  className={`rounded px-2 py-0.5 ${
-                    sourcesMode === "full"
-                      ? "bg-[#5c1919]/65 font-medium text-[#f5d8d8]"
-                      : "text-[#8c6e70]"
-                  }`}
-                >
-                  + Moba
-                </button>
-              </div>
-              <div className="flex items-center rounded border border-[#3a1c1e] bg-[#0e0809] p-0.5 text-[11px]">
-                {(["auto", "fast", "deep"] as ModelMode[]).map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => setMode(m)}
-                    className={`rounded px-2 py-0.5 ${
-                      mode === m
-                        ? "bg-[#5c1919]/60 font-medium text-[#f3d4d4]"
-                        : "text-[#8c6e70]"
-                    }`}
-                  >
-                    {m === "fast" && <Zap className="mr-0.5 inline h-2.5 w-2.5" />}
-                    {MODE_LABELS[m]}
-                  </button>
-                ))}
-              </div>
               {buildStageOpen && (
                 <button
                   onClick={() =>
