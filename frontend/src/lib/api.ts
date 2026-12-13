@@ -33,6 +33,9 @@ export interface ParsedPoEItem {
     total_dps: number;
     attacks_per_second: number;
     critical_hit_chance_pct?: number;
+    fire_dps?: number;
+    cold_dps?: number;
+    lightning_dps?: number;
   };
   defences?: Record<string, number>;
   resistances?: Record<string, number>;
@@ -40,16 +43,93 @@ export interface ParsedPoEItem {
   mods?: string[];
 }
 
+export interface CharacterMemory {
+  class_name: string;
+  ascendancy: string;
+  level_or_stage: string;
+  main_skills: string[];
+  equipped_items: ParsedPoEItem[];
+  passive_nodes: string[];
+  notes: string;
+}
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  character_memory: CharacterMemory;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface StoredMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources: SourceCitation[];
+  created_at: number;
+}
+
+export interface SessionDetail extends SessionSummary {
+  messages: StoredMessage[];
+}
+
 export type StreamEvent =
   | { type: "meta"; model: string; route_reason: string }
   | { type: "status"; tool: string; label: string }
   | { type: "token"; text: string }
   | { type: "citations"; sources: SourceCitation[] }
+  | { type: "session_updated"; session: SessionSummary }
   | { type: "done"; usage: UsageStats }
   | { type: "error"; message: string };
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "";
+
+export async function listSessions(): Promise<SessionSummary[]> {
+  const res = await fetch(`${API_BASE}/api/sessions`);
+  if (!res.ok) throw new Error(`Failed to list sessions (${res.status})`);
+  const data = await res.json();
+  return data.sessions || [];
+}
+
+export async function createSession(
+  title = "New Build Session",
+  character_memory?: Partial<CharacterMemory>
+): Promise<SessionDetail> {
+  const res = await fetch(`${API_BASE}/api/sessions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, character_memory }),
+  });
+  if (!res.ok) throw new Error(`Failed to create session (${res.status})`);
+  return res.json();
+}
+
+export async function getSession(sessionId: string): Promise<SessionDetail> {
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}`);
+  if (!res.ok) throw new Error(`Failed to load session (${res.status})`);
+  return res.json();
+}
+
+export async function updateSession(
+  sessionId: string,
+  patch: { title?: string; character_memory?: CharacterMemory }
+): Promise<SessionDetail> {
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`Failed to update session (${res.status})`);
+  return res.json();
+}
+
+export async function deleteSession(sessionId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`Failed to delete session (${res.status})`);
+}
 
 export async function parsePoE2Items(rawText: string): Promise<ParsedPoEItem[]> {
   const res = await fetch(`${API_BASE}/api/parse-item`, {
@@ -69,12 +149,18 @@ export async function streamChat(
   mode: ModelMode,
   sourcesMode: SourcesMode,
   onEvent: (event: StreamEvent) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sessionId?: string | null
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, mode, sources_mode: sourcesMode }),
+    body: JSON.stringify({
+      messages,
+      mode,
+      sources_mode: sourcesMode,
+      session_id: sessionId || null,
+    }),
     signal,
   });
 

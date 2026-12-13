@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +18,7 @@ from app.cache import cache
 from app.config import get_settings
 from app.item_parser import parse_poe2_items
 from app.passive_tree import get_passive_tree
+from app.sessions import session_store
 
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
@@ -50,9 +51,20 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    messages: list[ChatMessage] = Field(..., min_length=1, max_length=30)
+    messages: list[ChatMessage] = Field(..., min_length=1, max_length=50)
     mode: Literal["auto", "fast", "deep"] = "auto"
     sources_mode: Literal["full", "wiki_only"] = "wiki_only"
+    session_id: str | None = None
+
+
+class CreateSessionRequest(BaseModel):
+    title: str = "New Build Session"
+    character_memory: dict | None = None
+
+
+class UpdateSessionRequest(BaseModel):
+    title: str | None = None
+    character_memory: dict | None = None
 
 
 class ParseItemRequest(BaseModel):
@@ -87,13 +99,54 @@ async def parse_item_endpoint(req: ParseItemRequest):
     return {"count": len(items), "items": items}
 
 
+@app.get("/api/sessions")
+async def list_sessions_endpoint():
+    return {"sessions": session_store.list_sessions()}
+
+
+@app.post("/api/sessions")
+async def create_session_endpoint(req: CreateSessionRequest):
+    return session_store.create_session(
+        title=req.title, character_memory=req.character_memory
+    )
+
+
+@app.get("/api/sessions/{session_id}")
+async def get_session_endpoint(session_id: str):
+    session = session_store.get_session(session_id, include_messages=True)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return session
+
+
+@app.patch("/api/sessions/{session_id}")
+async def update_session_endpoint(session_id: str, req: UpdateSessionRequest):
+    session = session_store.update_session(
+        session_id, title=req.title, character_memory=req.character_memory
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return session
+
+
+@app.delete("/api/sessions/{session_id}")
+async def delete_session_endpoint(session_id: str):
+    deleted = session_store.delete_session(session_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"deleted": True}
+
+
 @app.post("/api/chat")
 async def chat_endpoint(req: ChatRequest):
     history = [m.model_dump() for m in req.messages]
 
     async def event_generator():
         async for event in stream_poe2_chat(
-            history=history, mode=req.mode, sources_mode=req.sources_mode
+            history=history,
+            mode=req.mode,
+            sources_mode=req.sources_mode,
+            session_id=req.session_id,
         ):
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 

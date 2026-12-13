@@ -17,6 +17,10 @@ backend/.env
 frontend/.env
 frontend/.env.local
 
+# Local personal session memory DB
+backend/data/sessions.db
+backend/data/sessions.db-*
+
 # OS / IDE
 .DS_Store
 Thumbs.db

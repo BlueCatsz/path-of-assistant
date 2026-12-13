@@ -13,6 +13,7 @@ from typing import Any
 from app.config import get_settings
 from app.item_parser import is_poe_item_text, parse_poe2_items
 from app.passive_tree import get_passive_tree
+from app.sessions import session_store
 from app.tools.wiki import (
     get_poe2_wiki_page,
     query_poe2_items,
@@ -141,17 +142,27 @@ def _dedupe_sources(sources: list[dict[str, str]]) -> list[dict[str, str]]:
 
 
 async def _gather_live_context(
-    user_text: str, sources_mode: str
-) -> tuple[str, list[str], list[dict[str, str]]]:
+    user_text: str,
+    sources_mode: str,
+    remembered_class: str | None = None,
+    remembered_asc: str | None = None,
+) -> tuple[str, list[str], list[dict[str, str]], dict[str, Any]]:
     """Run fast, parallel deterministic PoE 2 retrieval before calling agy CLI (Neon)."""
     statuses: list[str] = []
     sources: list[dict[str, str]] = []
     context_sections: list[str] = []
+    extracted_meta: dict[str, Any] = {
+        "class_name": None,
+        "ascendancy": None,
+        "passive_nodes": [],
+        "parsed_items": [],
+    }
 
     # 1. Deterministic Ctrl+C Item Parser
     if is_poe_item_text(user_text):
         parsed_items = parse_poe2_items(user_text)
         if parsed_items:
+            extracted_meta["parsed_items"] = parsed_items
             statuses.append(f"Calculated exact DPS & stats for {len(parsed_items)} pasted PoE 2 item(s)")
             context_sections.append(
                 "### Deterministic PoE 2 Item Parser Output\n```json\n"
@@ -162,6 +173,13 @@ async def _gather_live_context(
     # 2. Local PoE 2 Passive Skill Tree Graph Engine (instant, <10ms)
     tree = get_passive_tree()
     detected_cls, detected_asc, matched_nodes = _detect_class_and_nodes(user_text)
+    extracted_meta["class_name"] = detected_cls
+    extracted_meta["ascendancy"] = detected_asc
+    extracted_meta["passive_nodes"] = matched_nodes
+
+    active_cls = detected_cls or (remembered_class or None)
+    active_asc = detected_asc or (remembered_asc or None)
+
     lower = user_text.lower()
     wants_passive = (
         bool(matched_nodes)
@@ -173,8 +191,8 @@ async def _gather_live_context(
         statuses.append("Querying local PoE 2 Passive Skill Tree v1.0 graph...")
         tree_blocks: list[str] = []
 
-        if matched_nodes and detected_cls:
-            plan = tree.plan_path(start=detected_cls, targets=matched_nodes)
+        if matched_nodes and active_cls:
+            plan = tree.plan_path(start=active_cls, targets=matched_nodes)
             tree_blocks.append(
                 "#### Exact Passive Path Plan\n```json\n"
                 + json.dumps(plan, indent=2, ensure_ascii=False)
@@ -189,10 +207,10 @@ async def _gather_live_context(
                     + "\n```"
                 )
 
-        if detected_asc:
-            asc_nodes = tree.search_nodes(ascendancy=detected_asc, limit=12)
+        if active_asc and (detected_asc or "ascendancy" in lower):
+            asc_nodes = tree.search_nodes(ascendancy=active_asc, limit=12)
             tree_blocks.append(
-                f"#### Ascendancy Nodes ({detected_asc})\n```json\n"
+                f"#### Ascendancy Nodes ({active_asc})\n```json\n"
                 + json.dumps(asc_nodes["results"], indent=2, ensure_ascii=False)
                 + "\n```"
             )
@@ -202,7 +220,7 @@ async def _gather_live_context(
             if q_terms:
                 search_res = tree.search_nodes(
                     query=q_terms.split()[0],
-                    class_origin=detected_cls,
+                    class_origin=active_cls,
                     limit=8,
                 )
                 if search_res["results"]:
@@ -211,10 +229,10 @@ async def _gather_live_context(
                         + json.dumps(search_res["results"], indent=2, ensure_ascii=False)
                         + "\n```"
                     )
-            if detected_cls:
-                nearby = tree.find_nearby_notables(anchor=detected_cls, max_distance=10, limit=8)
+            if active_cls:
+                nearby = tree.find_nearby_notables(anchor=active_cls, max_distance=10, limit=8)
                 tree_blocks.append(
-                    f"#### Nearby Keystones/Notables for {detected_cls}\n```json\n"
+                    f"#### Nearby Keystones/Notables for {active_cls}\n```json\n"
                     + json.dumps(nearby["nearby_nodes"], indent=2, ensure_ascii=False)
                     + "\n```"
                 )
@@ -284,15 +302,42 @@ async def _gather_live_context(
                 if sk.get("url"):
                     sources.append({"title": sk["name"], "url": sk["url"], "domain": "poe2wiki.net"})
 
-    combined_context = "\n\n".join(context_sections)[:20000]
-    return combined_context, statuses, _dedupe_sources(sources)
+    combined_context = "\n\n".join(context_sections)[:18000]
+    return combined_context, statuses, _dedupe_sources(sources), extracted_meta
+
+
+def _format_character_memory(mem: dict[str, Any] | None) -> str:
+    if not mem:
+        return ""
+    has_any = any(
+        [
+            mem.get("class_name"),
+            mem.get("ascendancy"),
+            mem.get("level_or_stage"),
+            mem.get("main_skills"),
+            mem.get("equipped_items"),
+            mem.get("passive_nodes"),
+            mem.get("notes"),
+        ]
+    )
+    if not has_any:
+        return ""
+    return (
+        "## PINNED CHARACTER & BUILD MEMORY (ALWAYS REMEMBER THIS CHARACTER)\n"
+        "```json\n"
+        + json.dumps(mem, indent=2, ensure_ascii=False)[:6500]
+        + "\n```"
+    )
 
 
 def _build_agy_prompt(
-    history: list[dict[str, str]], retrieved_context: str, sources_mode: str
+    history: list[dict[str, str]],
+    retrieved_context: str,
+    sources_mode: str,
+    character_memory: dict[str, Any] | None = None,
 ) -> str:
     conv_lines: list[str] = []
-    for msg in history[-6:]:
+    for msg in history[-12:]:
         role = "USER" if msg["role"] == "user" else "ASSISTANT"
         conv_lines.append(f"[{role}]\n{msg['content']}")
     conversation_block = "\n\n".join(conv_lines)
@@ -301,16 +346,21 @@ def _build_agy_prompt(
         SYSTEM_PROMPT_MOBALYTICS if sources_mode == "full" else SYSTEM_PROMPT_WIKI_ONLY
     )
 
-    parts = [
-        sys_prompt.strip(),
+    parts = [sys_prompt.strip()]
+    mem_block = _format_character_memory(character_memory)
+    if mem_block:
+        parts.append(mem_block)
+
+    parts.append(
         "## VERIFIED LIVE POE 2 DATA\n"
-        + (retrieved_context or "(No additional external context retrieved; answer carefully and note any unverified PoE 2 details.)"),
-        f"## CONVERSATION\n{conversation_block}",
-        "Now write your grounded, helpful response to the latest USER message:",
-    ]
+        + (retrieved_context or "(No additional external context retrieved; answer carefully and note any unverified PoE 2 details.)")
+    )
+    parts.append(f"## CONVERSATION\n{conversation_block}")
+    parts.append("Now write your grounded, helpful response to the latest USER message:")
+
     full_prompt = "\n\n---\n\n".join(parts)
-    if len(full_prompt) > 26000:
-        full_prompt = full_prompt[:26000]
+    if len(full_prompt) > 27000:
+        full_prompt = full_prompt[:27000]
     return full_prompt
 
 
@@ -318,6 +368,7 @@ async def stream_poe2_chat(
     history: list[dict[str, str]],
     mode: str = "auto",
     sources_mode: str = "wiki_only",
+    session_id: str | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Retrieve live PoE 2 context in Python and stream Gemini 4 Neon via local `agy` CLI."""
     settings = get_settings()
@@ -337,17 +388,52 @@ async def stream_poe2_chat(
     model, route_reason = select_model(latest_user_text, mode, sources_mode=sources_mode)
     yield {"type": "meta", "model": model, "route_reason": route_reason}
 
+    # Load existing session memory (if session_id provided)
+    active_session = (
+        session_store.get_session(session_id, include_messages=False)
+        if session_id
+        else None
+    )
+    char_mem = active_session["character_memory"] if active_session else None
+
     # Step 1: Fast parallel deterministic retrieval (Passive Tree + Item Parser + poe2wiki Cargo/API)
     yield {"type": "status", "tool": "retrieve", "label": "Gathering live PoE 2 data..."}
+    extracted_meta: dict[str, Any] = {}
     try:
-        retrieved_context, step_statuses, sources = await _gather_live_context(
-            latest_user_text, sources_mode=sources_mode
+        retrieved_context, step_statuses, sources, extracted_meta = await _gather_live_context(
+            latest_user_text,
+            sources_mode=sources_mode,
+            remembered_class=(char_mem or {}).get("class_name") or None,
+            remembered_asc=(char_mem or {}).get("ascendancy") or None,
         )
         for st in step_statuses:
             yield {"type": "status", "tool": "retrieve", "label": st}
     except Exception as exc:
         logger.warning("Pre-retrieval failed: %s", exc)
         retrieved_context, sources = "", []
+
+    # Persist user message + auto-merge newly detected class/passives/items into session memory
+    if session_id and active_session:
+        session_store.append_message(session_id, "user", latest_user_text)
+        updated_session = session_store.merge_auto_memory(
+            session_id,
+            class_name=extracted_meta.get("class_name"),
+            ascendancy=extracted_meta.get("ascendancy"),
+            passive_nodes=extracted_meta.get("passive_nodes"),
+            parsed_items=extracted_meta.get("parsed_items"),
+            user_text_for_title=latest_user_text,
+        )
+        if updated_session:
+            char_mem = updated_session["character_memory"]
+            yield {
+                "type": "session_updated",
+                "session": {
+                    "id": updated_session["id"],
+                    "title": updated_session["title"],
+                    "character_memory": updated_session["character_memory"],
+                    "updated_at": updated_session["updated_at"],
+                },
+            }
 
     # Step 2: Stream Gemini 4 Neon via `agy` CLI
     if sources_mode == "full":
@@ -362,7 +448,12 @@ async def stream_poe2_chat(
             "tool": "agy",
             "label": f"Synthesizing with {model} via agy CLI...",
         }
-    prompt = _build_agy_prompt(history, retrieved_context, sources_mode=sources_mode)
+    prompt = _build_agy_prompt(
+        history,
+        retrieved_context,
+        sources_mode=sources_mode,
+        character_memory=char_mem,
+    )
 
     # Run in an isolated empty temp dir so agy CLI doesn't waste tokens scanning repo files
     isolated_cwd = tempfile.gettempdir()
@@ -387,6 +478,7 @@ async def stream_poe2_chat(
         "cache_creation_input_tokens": 0,
     }
     streamed_any_delta = False
+    collected_tokens: list[str] = []
 
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -421,6 +513,7 @@ async def stream_poe2_chat(
                     delta = su.get("text_delta") or ""
                     if delta:
                         streamed_any_delta = True
+                        collected_tokens.append(delta)
                         yield {"type": "token", "text": delta}
                 elif stype in {"search_web", "read_url_content"} and su.get("state") == "ACTIVE":
                     yield {
@@ -438,6 +531,7 @@ async def stream_poe2_chat(
                     return
                 full_resp_text = res.get("response") or ""
                 if not streamed_any_delta and full_resp_text:
+                    collected_tokens.append(full_resp_text)
                     yield {"type": "token", "text": full_resp_text}
                 # Extract any mobalytics.gg URLs Neon cited in its response
                 for murl in re.findall(r"https?://(?:www\.)?mobalytics\.gg/poe-2/[^\s\)\]>\"']+", full_resp_text):
@@ -462,6 +556,10 @@ async def stream_poe2_chat(
             return
 
         sources = _dedupe_sources(sources)
+        final_answer = "".join(collected_tokens).strip()
+        if session_id and active_session and final_answer:
+            session_store.append_message(session_id, "assistant", final_answer, sources=sources)
+
         if sources:
             yield {"type": "citations", "sources": sources}
         yield {"type": "done", "usage": usage_out}
