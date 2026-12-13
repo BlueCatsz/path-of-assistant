@@ -37,6 +37,7 @@ import {
   createSession,
   deleteSession,
   getSession,
+  importPoB2Build,
   listSessions,
   parseMobalyticsBuild,
   streamChat,
@@ -330,7 +331,10 @@ export default function ChatInterface() {
     setMobaLoading(true);
     setMobaError(null);
     try {
-      const parsed = await parseMobalyticsBuild(clean, activeSessionId);
+      const isMobalytics = clean.toLowerCase().includes("mobalytics.gg");
+      const parsed = isMobalytics
+        ? await parseMobalyticsBuild(clean, activeSessionId)
+        : await importPoB2Build(clean, activeSessionId);
       setLoadedBuild(parsed);
       setBuildStageOpen(true);
       setActiveVariantIdx(0);
@@ -719,7 +723,7 @@ export default function ChatInterface() {
                   <input
                     value={mobaUrl}
                     onChange={(e) => setMobaUrl(e.target.value)}
-                    placeholder="Mobalytics PoE 2 build linki yapıştır (yeni ortam açar)..."
+                    placeholder="Mobalytics linki, pobb.in veya PoB2 kodu yapıştır..."
                     className="w-full rounded border border-[#3a1c1e] bg-[#0e0809] py-1.5 pl-8 pr-3 text-xs text-[#f0e5d8] placeholder:text-[#664f51] focus:border-[#8f2929] focus:outline-none"
                   />
                 </div>
@@ -932,7 +936,7 @@ export default function ChatInterface() {
                   <input
                     value={mobaUrl}
                     onChange={(e) => setMobaUrl(e.target.value)}
-                    placeholder="Mobalytics build linki yapıştır..."
+                    placeholder="Mobalytics linki, pobb.in veya PoB2 kodu..."
                     className="w-full rounded border border-[#3a1c1e] bg-[#0e0809] py-1.5 pl-8 pr-2.5 text-xs text-[#f0e5d8] placeholder:text-[#664f51] focus:border-[#8f2929] focus:outline-none"
                   />
                 </div>

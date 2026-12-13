@@ -227,6 +227,22 @@ export async function getPassiveTreeLayout(): Promise<TreeLayoutData> {
   return res.json();
 }
 
+export async function importPoB2Build(
+  codeOrUrl: string,
+  sessionId?: string | null
+): Promise<MobalyticsBuild> {
+  const res = await fetch(`${API_BASE}/api/pob/import`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code_or_url: codeOrUrl, session_id: sessionId || null }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `Hata (${res.status})` }));
+    throw new Error(err.detail || `PoB2 karakteri yüklenemedi (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function parseMobalyticsBuild(
   url: string,
   sessionId?: string | null

@@ -19,6 +19,7 @@ from app.config import get_settings
 from app.item_parser import parse_poe2_items
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build
 from app.passive_tree import get_passive_tree
+from app.pob_parser import import_pob2_build
 from app.sessions import session_store
 
 logging.basicConfig(level=logging.INFO)
@@ -62,6 +63,11 @@ class ChatRequest(BaseModel):
 
 class ParseMobalyticsRequest(BaseModel):
     url: str = Field(..., min_length=10, max_length=500)
+    session_id: str | None = None
+
+
+class ImportPoBRequest(BaseModel):
+    code_or_url: str = Field(..., min_length=10, max_length=150000)
     session_id: str | None = None
 
 
@@ -214,6 +220,50 @@ async def delete_session_endpoint(session_id: str):
     if not deleted:
         raise HTTPException(status_code=404, detail="Session not found")
     return {"deleted": True}
+
+
+@app.post("/api/pob/import")
+async def import_pob_endpoint(req: ImportPoBRequest):
+    try:
+        build = await import_pob2_build(req.code_or_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"PoB2 kodu / linki okunamadı: {exc}")
+
+    v0 = build["variants"][0] if build.get("variants") else {}
+    passives = v0.get("passives") or {}
+    mem = {
+        "class_name": build.get("class_name") or "",
+        "ascendancy": build.get("ascendancy") or "",
+        "level_or_stage": f"Lv {build['level']}" if build.get("level") else "",
+        "main_skills": [s["name"] for s in (v0.get("skills") or [])[:6]],
+        "equipped_items": [
+            {
+                "name": it["name"],
+                "base_type": it.get("item_class") or "",
+                "rarity": it.get("rarity") or "",
+                "mods": (it.get("modifiers") or [])[:6],
+            }
+            for it in (v0.get("items") or [])
+        ],
+        "passive_nodes": (
+            [k["name"] for k in (passives.get("keystones") or [])]
+            + [n["name"] for n in (passives.get("notables") or [])[:20]]
+        ),
+        "notes": build.get("guide_notes") or "",
+    }
+
+    env_key = build["url"]
+    env_title = build["title"]
+    created_session = session_store.create_session(
+        title=f"{env_title} — Karakter",
+        character_memory=mem,
+        env_key=env_key,
+        env_title=env_title,
+        loaded_build=build,
+    )
+    return {**build, "session": created_session}
 
 
 @app.post("/api/mobalytics/parse")
