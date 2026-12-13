@@ -227,6 +227,22 @@ export async function getPassiveTreeLayout(): Promise<TreeLayoutData> {
   return res.json();
 }
 
+export async function syncLocalPoB2Build(
+  sessionId?: string | null,
+  filePath?: string | null
+): Promise<MobalyticsBuild> {
+  const res = await fetch(`${API_BASE}/api/pob/sync-local`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId || null, file_path: filePath || null }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `Hata (${res.status})` }));
+    throw new Error(err.detail || `PoB2 dosyası yenilenemedi (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function importPoB2Build(
   codeOrUrl: string,
   sessionId?: string | null

@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
 import re
 import xml.etree.ElementTree as ET
 import zlib
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -344,19 +346,39 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
 
 def _candidate_wiki_names(name: str) -> list[str]:
-    """Generate clean lookup variants for PoE 2 items/gems (strips tier prefixes & Roman numerals)."""
+    """Generate clean lookup variants for PoE 2 items/gems (handles Magic affixes, tier prefixes & Roman numerals)."""
     clean = " ".join(name.strip().split())
     if not clean:
         return []
     out = [clean]
+
+    # Strip trailing "of <Suffix>" (e.g. "Heated Iron Ring of the Lynx" -> "Heated Iron Ring")
+    no_of = re.sub(r"\s+of\s+.*$", "", clean, flags=re.I).strip()
+    if no_of and no_of != clean:
+        out.append(no_of)
+
     # Strip Advanced / Expert / Superior / Exceptional prefixes
-    stripped_prefix = re.sub(r"^(?:Advanced|Expert|Superior|Exceptional)\s+", "", clean, flags=re.I)
-    if stripped_prefix != clean:
-        out.append(stripped_prefix)
+    for base in list(out):
+        stripped_prefix = re.sub(
+            r"^(?:Advanced|Expert|Superior|Exceptional)\s+", "", base, flags=re.I
+        ).strip()
+        if stripped_prefix and stripped_prefix not in out:
+            out.append(stripped_prefix)
+
+    # Strip Magic item prefix words (e.g. "Simmering Lesser Life Flask" -> "Lesser Life Flask" -> "Life Flask")
+    words = no_of.split()
+    if len(words) >= 3:
+        for drop in (1, 2):
+            if len(words) - drop >= 2:
+                tail = " ".join(words[drop:])
+                if tail not in out:
+                    out.append(tail)
+
     # Strip trailing Roman numeral tiers on PoE 2 support gems (e.g. "Rapid Attacks I" -> "Rapid Attacks")
     stripped_roman = re.sub(r"\s+(?:I|II|III|IV|V)$", "", clean)
-    if stripped_roman != clean:
+    if stripped_roman and stripped_roman not in out:
         out.append(stripped_roman)
+
     return list(dict.fromkeys(out))
 
 
@@ -387,7 +409,7 @@ async def _enrich_pob_icons(build: dict[str, Any]) -> None:
             skill_lookup_names.add(cand)
 
     def _sql_in(names: set[str]) -> str:
-        escaped = [n.replace("\\", "\\\\").replace("'", "\\'") for n in list(names)[:60]]
+        escaped = [n.replace("\\", "\\\\").replace("'", "\\'") for n in list(names)[:120]]
         return ",".join(f"'{n}'" for n in escaped)
 
     try:
@@ -513,6 +535,69 @@ async def _enrich_pob_icons(build: dict[str, Any]) -> None:
                         sub["icon_url"] = sub_url
     except Exception as exc:
         logger.warning("PoB2 wiki icon enrichment failed (non-fatal): %s", exc)
+
+
+def find_local_pob2_builds() -> list[dict[str, Any]]:
+    """Find saved Path of Building 2 .xml build files in the user's Documents folder."""
+    home = Path.home()
+    candidate_dirs = [
+        home / "Documents" / "Path of Building (PoE2)" / "Builds",
+        home / "OneDrive" / "Documents" / "Path of Building (PoE2)" / "Builds",
+    ]
+    userprofile = os.environ.get("USERPROFILE")
+    if userprofile:
+        up = Path(userprofile)
+        candidate_dirs.extend(
+            [
+                up / "Documents" / "Path of Building (PoE2)" / "Builds",
+                up / "OneDrive" / "Documents" / "Path of Building (PoE2)" / "Builds",
+            ]
+        )
+
+    found: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for d in candidate_dirs:
+        if not d.exists() or not d.is_dir():
+            continue
+        for xml_file in d.rglob("*.xml"):
+            resolved = str(xml_file.resolve())
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            stat = xml_file.stat()
+            found.append(
+                {
+                    "name": xml_file.stem,
+                    "path": resolved,
+                    "modified_at": stat.st_mtime,
+                }
+            )
+
+    found.sort(key=lambda x: x["modified_at"], reverse=True)
+    return found
+
+
+async def import_local_pob2_xml(file_path: str | None = None) -> dict[str, Any]:
+    """Read and parse the latest (or specified) local PoB2 XML build file with full wiki icon enrichment."""
+    local_builds = find_local_pob2_builds()
+    if not local_builds:
+        raise ValueError(
+            "Documents\\Path of Building (PoE2)\\Builds klasöründe kayıtlı build bulunamadı. "
+            "Önce PoB2'de karakterini Import edip Ctrl+S ile kaydet."
+        )
+
+    chosen = local_builds[0]
+    if file_path:
+        match = next((b for b in local_builds if b["path"] == file_path), None)
+        if not match:
+            raise ValueError("Seçilen PoB2 build dosyası bulunamadı.")
+        chosen = match
+
+    xml_text = Path(chosen["path"]).read_text(encoding="utf-8", errors="replace")
+    parsed = parse_pob_xml(xml_text, source_url=f"pob2-local://{chosen['name']}")
+    parsed["local_file"] = chosen["path"]
+    await _enrich_pob_icons(parsed)
+    return parsed
 
 
 async def import_pob2_build(code_or_url: str) -> dict[str, Any]:

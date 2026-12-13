@@ -17,6 +17,7 @@ import {
   Network,
   PanelLeft,
   Plus,
+  RefreshCw,
   Send,
   Shield,
   Sparkles,
@@ -41,6 +42,7 @@ import {
   listSessions,
   parseMobalyticsBuild,
   streamChat,
+  syncLocalPoB2Build,
   updateSession,
 } from "@/lib/api";
 import BuildMemoryModal from "./BuildMemoryModal";
@@ -322,6 +324,42 @@ export default function ChatInterface() {
           : s
       )
     );
+  };
+
+  const handleSyncLocalPoB = async () => {
+    if (mobaLoading) return;
+    setMobaLoading(true);
+    setMobaError(null);
+    try {
+      const parsed = await syncLocalPoB2Build(activeSessionId);
+      setLoadedBuild(parsed);
+      setBuildStageOpen(true);
+      setActiveVariantIdx(0);
+      setWorkspaceTab("equipment");
+      setAttachedElements([]);
+
+      if (parsed.session) {
+        const s = parsed.session;
+        setActiveSessionId(s.id);
+        setActiveEnvKey(s.env_key || parsed.url);
+        setActiveEnvTitle(s.env_title || parsed.title);
+        setActiveTitle(s.title);
+        setActiveMemory(s.character_memory || EMPTY_MEMORY);
+        setMessages(
+          (s.messages || []).map((m) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            sources: m.sources || [],
+          }))
+        );
+        setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
+      }
+    } catch (err) {
+      setMobaError(err instanceof Error ? err.message : "PoB2 dosyası yenilenemedi.");
+    } finally {
+      setMobaLoading(false);
+    }
   };
 
   const handleLoadMobalytics = async (e?: React.FormEvent) => {
@@ -737,6 +775,16 @@ export default function ChatInterface() {
               </form>
 
               <button
+                onClick={handleSyncLocalPoB}
+                disabled={mobaLoading}
+                className="inline-flex items-center gap-1.5 rounded border border-[#4a2023] bg-[#1a0d0f] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#e2b66d] disabled:opacity-50"
+                title="PoB2'de Ctrl+S ile kaydettiğin son karakter dosyasını tek tıkla yenile"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-[#e2b66d] ${mobaLoading ? "animate-spin" : ""}`} />
+                <span className="hidden lg:inline">PoB2 Yenile</span>
+              </button>
+
+              <button
                 onClick={() => setMemoryModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded border border-[#5c4324]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#e2b66d] hover:border-[#c89b54]"
               >
@@ -953,6 +1001,15 @@ export default function ChatInterface() {
             <div className="flex shrink-0 items-center gap-1.5">
               {!buildStageOpen && (
                 <>
+                  <button
+                    onClick={handleSyncLocalPoB}
+                    disabled={mobaLoading}
+                    className="inline-flex items-center gap-1 rounded border border-[#4a2023] bg-[#1a0d0f] px-2.5 py-1 text-xs font-medium text-[#f3dca4] hover:border-[#e2b66d] disabled:opacity-50"
+                    title="PoB2'de Ctrl+S ile kaydettiğin son karakteri tek tıkla çek"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 text-[#e2b66d] ${mobaLoading ? "animate-spin" : ""}`} />
+                    <span className="hidden sm:inline">PoB2 Yenile</span>
+                  </button>
                   <button
                     onClick={() => setBuildStageOpen(true)}
                     className="inline-flex items-center gap-1 rounded border border-[#4a2023] bg-[#1a0d0f] px-2.5 py-1 text-xs font-medium text-[#f3dca4] hover:border-[#e2b66d]"
