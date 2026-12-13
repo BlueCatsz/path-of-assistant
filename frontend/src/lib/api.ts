@@ -49,7 +49,7 @@ export type StreamEvent =
   | { type: "error"; message: string };
 
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "";
 
 export async function parsePoE2Items(rawText: string): Promise<ParsedPoEItem[]> {
   const res = await fetch(`${API_BASE}/api/parse-item`, {

@@ -4,11 +4,13 @@ import json
 import logging
 import shutil
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.agent import stream_poe2_chat
@@ -104,3 +106,9 @@ async def chat_endpoint(req: ChatRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# Serve static exported Next.js frontend when running as a single-server desktop app
+FRONTEND_OUT_DIR = Path(__file__).resolve().parent.parent.parent / "frontend" / "out"
+if FRONTEND_OUT_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_OUT_DIR), html=True), name="frontend")

@@ -1,0 +1,45 @@
+$ErrorActionPreference = "SilentlyContinue"
+$Port = 8765
+$Url = "http://127.0.0.1:$Port"
+$HealthUrl = "$Url/api/health"
+$RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$BackendDir = Join-Path $RootDir "backend"
+$PythonExe = Join-Path $BackendDir ".venv\Scripts\python.exe"
+
+function Test-ServerReady {
+    try {
+        $r = Invoke-WebRequest -Uri $HealthUrl -UseBasicParsing -TimeoutSec 2
+        return ($r.StatusCode -eq 200)
+    } catch {
+        return $false
+    }
+}
+
+if (-not (Test-ServerReady)) {
+    Start-Process -FilePath $PythonExe `
+        -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "$Port" `
+        -WorkingDirectory $BackendDir `
+        -WindowStyle Hidden
+
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Milliseconds 400
+        if (Test-ServerReady) { break }
+    }
+}
+
+# Launch in standalone desktop app mode (no address bar, no tabs)
+$BrowserPaths = @(
+    "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+    "$env:LocalAppData\Google\Chrome\Application\chrome.exe",
+    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+    "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+)
+
+$Browser = $BrowserPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if ($Browser) {
+    Start-Process -FilePath $Browser -ArgumentList "--app=$Url", "--window-size=1180,820"
+} else {
+    Start-Process $Url
+}
