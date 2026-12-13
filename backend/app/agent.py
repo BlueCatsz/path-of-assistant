@@ -371,6 +371,9 @@ async def stream_poe2_chat(
                 "session": {
                     "id": updated_session["id"],
                     "title": updated_session["title"],
+                    "env_key": updated_session["env_key"],
+                    "env_title": updated_session["env_title"],
+                    "has_build": updated_session["has_build"],
                     "character_memory": updated_session["character_memory"],
                     "updated_at": updated_session["updated_at"],
                 },

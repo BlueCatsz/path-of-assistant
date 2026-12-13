@@ -23,7 +23,7 @@ def default_character_memory() -> dict[str, Any]:
 
 
 class SessionStore:
-    """Lightweight SQLite store for persistent personal PoE 2 chat sessions and build memory."""
+    """SQLite store for persistent personal PoE 2 build environments, sessions, and character memory."""
 
     def __init__(self, db_path: Path = DB_PATH) -> None:
         self.db_path = db_path
@@ -43,12 +43,27 @@ class SessionStore:
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
+                    env_key TEXT NOT NULL DEFAULT 'general',
+                    env_title TEXT NOT NULL DEFAULT 'Genel / Serbest',
+                    loaded_build_json TEXT NOT NULL DEFAULT '',
                     character_memory TEXT NOT NULL,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 )
                 """
             )
+            # Safe schema migration for existing local sessions.db files
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
+            }
+            if "env_key" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN env_key TEXT NOT NULL DEFAULT 'general'")
+            if "env_title" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN env_title TEXT NOT NULL DEFAULT 'Genel / Serbest'")
+            if "loaded_build_json" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN loaded_build_json TEXT NOT NULL DEFAULT ''")
+
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS messages (
@@ -66,20 +81,39 @@ class SessionStore:
                 "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at)"
             )
 
-    def _row_to_session(self, row: sqlite3.Row, include_messages: bool = False) -> dict[str, Any]:
+    def _row_to_session(
+        self,
+        row: sqlite3.Row,
+        include_messages: bool = False,
+        include_build: bool = False,
+    ) -> dict[str, Any]:
         try:
             mem = json.loads(row["character_memory"])
         except Exception:
             mem = default_character_memory()
         merged_mem = {**default_character_memory(), **mem}
 
+        raw_build = row["loaded_build_json"] if "loaded_build_json" in row.keys() else ""
+        has_build = bool(raw_build)
+
         out: dict[str, Any] = {
             "id": row["id"],
             "title": row["title"],
+            "env_key": row["env_key"] or "general",
+            "env_title": row["env_title"] or "Genel / Serbest",
+            "has_build": has_build,
             "character_memory": merged_mem,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
+        if include_build and raw_build:
+            try:
+                out["loaded_build"] = json.loads(raw_build)
+            except Exception:
+                out["loaded_build"] = None
+        elif include_build:
+            out["loaded_build"] = None
+
         if include_messages:
             out["messages"] = self.get_messages(row["id"])
         return out
@@ -89,35 +123,88 @@ class SessionStore:
             rows = conn.execute(
                 "SELECT * FROM sessions ORDER BY updated_at DESC"
             ).fetchall()
-        return [self._row_to_session(r, include_messages=False) for r in rows]
+        return [
+            self._row_to_session(r, include_messages=False, include_build=False)
+            for r in rows
+        ]
+
+    def get_latest_build_for_env(self, env_key: str) -> dict[str, Any] | None:
+        if not env_key or env_key == "general":
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT loaded_build_json FROM sessions WHERE env_key = ? AND loaded_build_json != '' ORDER BY updated_at DESC LIMIT 1",
+                (env_key,),
+            ).fetchone()
+        if not row or not row["loaded_build_json"]:
+            return None
+        try:
+            return json.loads(row["loaded_build_json"])
+        except Exception:
+            return None
 
     def create_session(
-        self, title: str = "New Build Session", character_memory: dict[str, Any] | None = None
+        self,
+        title: str = "Yeni Build Oturumu",
+        character_memory: dict[str, Any] | None = None,
+        env_key: str = "general",
+        env_title: str = "Genel / Serbest",
+        loaded_build: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         sid = str(uuid.uuid4())
         mem = {**default_character_memory(), **(character_memory or {})}
+
+        # If creating a new session under an existing build environment, inherit its parsed build!
+        if loaded_build is None and env_key and env_key != "general":
+            loaded_build = self.get_latest_build_for_env(env_key)
+
+        build_json = json.dumps(loaded_build, ensure_ascii=False) if loaded_build else ""
+
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO sessions (id, title, character_memory, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (sid, title.strip() or "New Build Session", json.dumps(mem, ensure_ascii=False), now, now),
+                """
+                INSERT INTO sessions
+                  (id, title, env_key, env_title, loaded_build_json, character_memory, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sid,
+                    title.strip() or "Yeni Build Oturumu",
+                    env_key or "general",
+                    env_title or "Genel / Serbest",
+                    build_json,
+                    json.dumps(mem, ensure_ascii=False),
+                    now,
+                    now,
+                ),
             )
-        return self.get_session(sid, include_messages=True)  # type: ignore[return-value]
+        return self.get_session(sid, include_messages=True, include_build=True)  # type: ignore[return-value]
 
-    def get_session(self, session_id: str, include_messages: bool = True) -> dict[str, Any] | None:
+    def get_session(
+        self,
+        session_id: str,
+        include_messages: bool = True,
+        include_build: bool = True,
+    ) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
         if not row:
             return None
-        return self._row_to_session(row, include_messages=include_messages)
+        return self._row_to_session(
+            row, include_messages=include_messages, include_build=include_build
+        )
 
     def update_session(
         self,
         session_id: str,
         title: str | None = None,
         character_memory: dict[str, Any] | None = None,
+        env_key: str | None = None,
+        env_title: str | None = None,
+        loaded_build: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        existing = self.get_session(session_id, include_messages=False)
+        existing = self.get_session(session_id, include_messages=False, include_build=True)
         if not existing:
             return None
 
@@ -127,13 +214,30 @@ class SessionStore:
             if character_memory is not None
             else existing["character_memory"]
         )
+        new_env_key = env_key if env_key is not None else existing["env_key"]
+        new_env_title = env_title if env_title is not None else existing["env_title"]
+        new_build = loaded_build if loaded_build is not None else existing.get("loaded_build")
+        build_json = json.dumps(new_build, ensure_ascii=False) if new_build else ""
+
         now = time.time()
         with self._connect() as conn:
             conn.execute(
-                "UPDATE sessions SET title = ?, character_memory = ?, updated_at = ? WHERE id = ?",
-                (new_title, json.dumps(new_mem, ensure_ascii=False), now, session_id),
+                """
+                UPDATE sessions
+                SET title = ?, env_key = ?, env_title = ?, loaded_build_json = ?, character_memory = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    new_title,
+                    new_env_key,
+                    new_env_title,
+                    build_json,
+                    json.dumps(new_mem, ensure_ascii=False),
+                    now,
+                    session_id,
+                ),
             )
-        return self.get_session(session_id, include_messages=True)
+        return self.get_session(session_id, include_messages=True, include_build=True)
 
     def delete_session(self, session_id: str) -> bool:
         with self._connect() as conn:
@@ -196,8 +300,7 @@ class SessionStore:
         parsed_items: list[dict[str, Any]] | None = None,
         user_text_for_title: str | None = None,
     ) -> dict[str, Any] | None:
-        """Deterministically merge newly detected class, ascendancy, passives, and Ctrl+C items into session memory."""
-        session = self.get_session(session_id, include_messages=False)
+        session = self.get_session(session_id, include_messages=False, include_build=False)
         if not session:
             return None
 
@@ -249,7 +352,6 @@ class SessionStore:
                 changed = True
             mem["equipped_items"] = existing_items[:15]
 
-        # Auto-title new default sessions on first message
         new_title = None
         if session["title"] in {"New Build Session", "Yeni Build Oturumu"} and user_text_for_title:
             first_line = user_text_for_title.split("Item Class:")[0].strip().splitlines()[0]

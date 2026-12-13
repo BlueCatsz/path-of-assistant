@@ -56,6 +56,9 @@ export interface CharacterMemory {
 export interface SessionSummary {
   id: string;
   title: string;
+  env_key: string;
+  env_title: string;
+  has_build?: boolean;
   character_memory: CharacterMemory;
   created_at: number;
   updated_at: number;
@@ -71,6 +74,7 @@ export interface StoredMessage {
 
 export interface SessionDetail extends SessionSummary {
   messages: StoredMessage[];
+  loaded_build?: MobalyticsBuild | null;
 }
 
 export interface MobalyticsItem {
@@ -133,6 +137,7 @@ export interface MobalyticsBuild {
   guide_notes: string;
   variants: MobalyticsVariant[];
   cached?: boolean;
+  session?: SessionDetail;
 }
 
 export interface AttachedBuildElement {
@@ -163,13 +168,15 @@ export async function listSessions(): Promise<SessionSummary[]> {
 }
 
 export async function createSession(
-  title = "New Build Session",
-  character_memory?: Partial<CharacterMemory>
+  title = "Yeni Build Oturumu",
+  character_memory?: Partial<CharacterMemory>,
+  env_key = "general",
+  env_title = "Genel / Serbest"
 ): Promise<SessionDetail> {
   const res = await fetch(`${API_BASE}/api/sessions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, character_memory }),
+    body: JSON.stringify({ title, character_memory, env_key, env_title }),
   });
   if (!res.ok) throw new Error(`Failed to create session (${res.status})`);
   return res.json();

@@ -66,13 +66,19 @@ class ParseMobalyticsRequest(BaseModel):
 
 
 class CreateSessionRequest(BaseModel):
-    title: str = "New Build Session"
+    title: str = "Yeni Build Oturumu"
     character_memory: dict | None = None
+    env_key: str = "general"
+    env_title: str = "Genel / Serbest"
+    loaded_build: dict | None = None
 
 
 class UpdateSessionRequest(BaseModel):
     title: str | None = None
     character_memory: dict | None = None
+    env_key: str | None = None
+    env_title: str | None = None
+    loaded_build: dict | None = None
 
 
 class ParseItemRequest(BaseModel):
@@ -171,13 +177,17 @@ async def list_sessions_endpoint():
 @app.post("/api/sessions")
 async def create_session_endpoint(req: CreateSessionRequest):
     return session_store.create_session(
-        title=req.title, character_memory=req.character_memory
+        title=req.title,
+        character_memory=req.character_memory,
+        env_key=req.env_key,
+        env_title=req.env_title,
+        loaded_build=req.loaded_build,
     )
 
 
 @app.get("/api/sessions/{session_id}")
 async def get_session_endpoint(session_id: str):
-    session = session_store.get_session(session_id, include_messages=True)
+    session = session_store.get_session(session_id, include_messages=True, include_build=True)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     return session
@@ -186,7 +196,12 @@ async def get_session_endpoint(session_id: str):
 @app.patch("/api/sessions/{session_id}")
 async def update_session_endpoint(session_id: str, req: UpdateSessionRequest):
     session = session_store.update_session(
-        session_id, title=req.title, character_memory=req.character_memory
+        session_id,
+        title=req.title,
+        character_memory=req.character_memory,
+        env_key=req.env_key,
+        env_title=req.env_title,
+        loaded_build=req.loaded_build,
     )
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -210,15 +225,39 @@ async def parse_mobalytics_endpoint(req: ParseMobalyticsRequest):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Mobalytics sayfası okunamadı: {exc}")
 
-    if req.session_id:
-        session = session_store.get_session(req.session_id, include_messages=False)
-        if session:
-            mem = dict(session["character_memory"])
-            mem["mobalytics_build_url"] = build["url"]
-            mem["mobalytics_build_title"] = build["title"]
-            session_store.update_session(req.session_id, character_memory=mem)
+    # Create or attach an isolated Environment for this Mobalytics build URL!
+    env_key = build["url"]
+    env_title = build["title"]
+    created_session = None
 
-    return build
+    if req.session_id:
+        existing = session_store.get_session(req.session_id, include_messages=True, include_build=False)
+        # If current session is empty & general, bind it to this build environment;
+        # otherwise create a brand-new isolated session under this build's environment so builds NEVER mix!
+        if existing and existing["env_key"] == "general" and len(existing.get("messages") or []) == 0:
+            created_session = session_store.update_session(
+                req.session_id,
+                title=f"{env_title} — Sohbet 1",
+                env_key=env_key,
+                env_title=env_title,
+                loaded_build=build,
+            )
+        else:
+            created_session = session_store.create_session(
+                title=f"{env_title} — Yeni Sohbet",
+                env_key=env_key,
+                env_title=env_title,
+                loaded_build=build,
+            )
+    else:
+        created_session = session_store.create_session(
+            title=f"{env_title} — Sohbet 1",
+            env_key=env_key,
+            env_title=env_title,
+            loaded_build=build,
+        )
+
+    return {**build, "session": created_session}
 
 
 @app.post("/api/chat")
