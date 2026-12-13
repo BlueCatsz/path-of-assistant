@@ -53,6 +53,12 @@ const EMPTY_MEMORY: CharacterMemory = {
   notes: "",
 };
 
+const MODE_LABELS: Record<ModelMode, string> = {
+  auto: "Oto",
+  fast: "Hızlı",
+  deep: "Derin",
+};
+
 function domainBadgeClass(domain: string): string {
   if (domain.includes("mobalytics")) {
     return "border-[#6b2f5c]/50 bg-[#23101f] text-[#e0a8d4]";
@@ -70,15 +76,15 @@ function summarizeMemory(mem?: CharacterMemory): string {
   else if (mem.class_name) parts.push(mem.class_name);
   const itemCount = mem.equipped_items?.length || 0;
   const nodeCount = mem.passive_nodes?.length || 0;
-  if (itemCount > 0) parts.push(`${itemCount} item${itemCount > 1 ? "s" : ""}`);
-  if (nodeCount > 0) parts.push(`${nodeCount} node${nodeCount > 1 ? "s" : ""}`);
+  if (itemCount > 0) parts.push(`${itemCount} item`);
+  if (nodeCount > 0) parts.push(`${nodeCount} node`);
   return parts.join(" • ");
 }
 
 export default function ChatInterface() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [activeTitle, setActiveTitle] = useState("New Build Session");
+  const [activeTitle, setActiveTitle] = useState("Yeni Build Oturumu");
   const [activeMemory, setActiveMemory] = useState<CharacterMemory>(EMPTY_MEMORY);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
@@ -94,7 +100,6 @@ export default function ChatInterface() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Load saved sessions on startup
   useEffect(() => {
     (async () => {
       try {
@@ -104,7 +109,7 @@ export default function ChatInterface() {
           await loadSession(list[0].id);
         }
       } catch {
-        // Backend may still be booting
+        // Backend açılış aşamasında olabilir
       }
     })();
   }, []);
@@ -136,14 +141,14 @@ export default function ChatInterface() {
         }))
       );
     } catch {
-      // Ignore load error
+      // Yoksay
     }
   };
 
   const handleNewSession = async () => {
     if (isStreaming) handleStop();
     try {
-      const created = await createSession("New Build Session");
+      const created = await createSession("Yeni Build Oturumu");
       setSessions((prev) => [created, ...prev]);
       setActiveSessionId(created.id);
       setActiveTitle(created.title);
@@ -152,7 +157,7 @@ export default function ChatInterface() {
       setInput("");
     } catch {
       setActiveSessionId(null);
-      setActiveTitle("New Build Session");
+      setActiveTitle("Yeni Build Oturumu");
       setActiveMemory(EMPTY_MEMORY);
       setMessages([]);
     }
@@ -172,13 +177,13 @@ export default function ChatInterface() {
           await loadSession(remaining[0].id);
         } else {
           setActiveSessionId(null);
-          setActiveTitle("New Build Session");
+          setActiveTitle("Yeni Build Oturumu");
           setActiveMemory(EMPTY_MEMORY);
           setMessages([]);
         }
       }
     } catch {
-      // Ignore
+      // Yoksay
     }
   };
 
@@ -186,7 +191,7 @@ export default function ChatInterface() {
     newTitle: string,
     newMemory: CharacterMemory
   ) => {
-    let sid = activeSessionId;
+    const sid = activeSessionId;
     if (!sid) {
       const created = await createSession(newTitle, newMemory);
       setSessions((prev) => [created, ...prev]);
@@ -228,11 +233,10 @@ export default function ChatInterface() {
     const content = (textOverride ?? input).trim();
     if (!content || isStreaming) return;
 
-    // Ensure a persistent session exists before sending
     let sid = activeSessionId;
     if (!sid) {
       try {
-        const created = await createSession("New Build Session");
+        const created = await createSession("Yeni Build Oturumu");
         sid = created.id;
         setActiveSessionId(created.id);
         setActiveTitle(created.title);
@@ -322,7 +326,7 @@ export default function ChatInterface() {
                   error:
                     err instanceof Error
                       ? err.message
-                      : "Connection to backend failed.",
+                      : "Sunucu bağlantısı kurulamadı.",
                 }
               : msg
           )
@@ -345,7 +349,7 @@ export default function ChatInterface() {
     setInput((prev) =>
       prev.trim()
         ? `${prev.trim()}\n\n${rawItemText}`
-        : `Here is my item from Path of Exile 2. Remember it in my build and tell me how it fits:\n\n${rawItemText}`
+        : `Path of Exile 2 item'ım aşağıda. Bunu build hafızama kaydet ve buildime nasıl uyduğunu değerlendir:\n\n${rawItemText}`
     );
   };
 
@@ -353,27 +357,27 @@ export default function ChatInterface() {
 
   return (
     <div className="vaal-bg flex h-screen overflow-hidden">
-      {/* Left Sessions Sidebar */}
+      {/* Sol Oturum Menüsü */}
       {sidebarOpen && (
         <aside className="flex w-64 shrink-0 flex-col border-r border-[#2c1517] bg-[#080506]/95">
           <div className="flex items-center justify-between border-b border-[#2c1517] px-3.5 py-3">
             <span className="font-display text-xs font-semibold tracking-wider text-[#e2b66d]">
-              BUILD SESSIONS
+              BUILD OTURUMLARI
             </span>
             <button
               onClick={handleNewSession}
               className="inline-flex items-center gap-1 rounded border border-[#4a2023] bg-[#1a0d0f] px-2.5 py-1 text-xs font-medium text-[#f0e5d8] transition hover:border-[#8f2929] hover:text-[#e2b66d]"
-              title="Start a new build session"
+              title="Yeni build oturumu başlat"
             >
               <Plus className="h-3.5 w-3.5" />
-              New
+              Yeni
             </button>
           </div>
 
           <div className="flex-1 space-y-1 overflow-y-auto p-2">
             {sessions.length === 0 ? (
               <div className="px-2.5 py-6 text-center text-xs text-[#786062]">
-                No saved builds yet. Start chatting to create your first persistent session.
+                Henüz kayıtlı build yok. Mesaj yazdığında ilk kalıcı oturumun otomatik oluşur.
               </div>
             ) : (
               sessions.map((s) => {
@@ -405,7 +409,7 @@ export default function ChatInterface() {
                     <button
                       onClick={(e) => handleDeleteSession(e, s.id)}
                       className="rounded p-1 text-[#786062] opacity-0 transition hover:bg-[#2a0f12] hover:text-[#f2a7a7] group-hover:opacity-100"
-                      title="Delete session"
+                      title="Oturumu sil"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -417,16 +421,16 @@ export default function ChatInterface() {
         </aside>
       )}
 
-      {/* Main Column */}
+      {/* Ana Alan */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Header */}
+        {/* Üst Bar */}
         <header className="sticky top-0 z-20 border-b border-[#2c1517] bg-[#090607]/85 backdrop-blur-md">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setSidebarOpen((v) => !v)}
                 className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1.5 text-[#cfc3bc] transition hover:border-[#7a282c] hover:text-[#f0e5d8]"
-                title="Toggle sessions sidebar"
+                title="Oturum menüsünü aç/kapat"
               >
                 <PanelLeft className="h-4 w-4" />
               </button>
@@ -436,7 +440,7 @@ export default function ChatInterface() {
               </div>
               <div>
                 <h1 className="font-display text-sm font-semibold tracking-wide text-[#f0e5d8] sm:text-base">
-                  PoE 2 Build &amp; Mechanics Oracle
+                  PoE 2 Build &amp; Mekanik Rehberi
                 </h1>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#a37d7d]">
                   <span>poe2wiki.net</span>
@@ -451,17 +455,17 @@ export default function ChatInterface() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* Pinned Build Memory Button */}
+              {/* Build Hafızası */}
               <button
                 onClick={() => setMemoryModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded border border-[#5c4324]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#e2b66d] transition hover:border-[#c89b54] hover:text-[#f5d89e]"
-                title="View or edit remembered gear, class, and passive nodes for this session"
+                title="Bu oturumda hatırlanan sınıf, item ve pasif node'ları görüntüle veya düzenle"
               >
                 <BookmarkCheck className="h-3.5 w-3.5" />
-                <span>{memSummary ? `Memory: ${memSummary}` : "Build Memory"}</span>
+                <span>{memSummary ? `Hafıza: ${memSummary}` : "Build Hafızası"}</span>
               </button>
 
-              {/* Source Mode Toggle */}
+              {/* Kaynak Modu */}
               <div className="flex items-center rounded border border-[#3a1c1e] bg-[#0e0809] p-0.5 text-xs">
                 <button
                   onClick={() => setSourcesMode("wiki_only")}
@@ -471,7 +475,7 @@ export default function ChatInterface() {
                       : "text-[#8c6e70] hover:text-[#dfd8cf]"
                   }`}
                 >
-                  Wiki Only
+                  Sadece Wiki
                 </button>
                 <button
                   onClick={() => setSourcesMode("full")}
@@ -485,20 +489,20 @@ export default function ChatInterface() {
                 </button>
               </div>
 
-              {/* Model Routing Mode */}
+              {/* Model Modu */}
               <div className="flex items-center rounded border border-[#3a1c1e] bg-[#0e0809] p-0.5 text-xs">
                 {(["auto", "fast", "deep"] as ModelMode[]).map((m) => (
                   <button
                     key={m}
                     onClick={() => setMode(m)}
-                    className={`rounded px-2.5 py-1 capitalize transition ${
+                    className={`rounded px-2.5 py-1 transition ${
                       mode === m
                         ? "bg-[#5c1919]/60 font-medium text-[#f3d4d4]"
                         : "text-[#8c6e70] hover:text-[#dfd8cf]"
                     }`}
                   >
                     {m === "fast" && <Zap className="mr-1 inline h-3 w-3" />}
-                    {m}
+                    {MODE_LABELS[m]}
                   </button>
                 ))}
               </div>
@@ -506,31 +510,31 @@ export default function ChatInterface() {
           </div>
         </header>
 
-        {/* Main Chat Scroll Area */}
+        {/* Sohbet Alanı */}
         <main className="flex-1 overflow-y-auto px-4 py-6">
           <div className="mx-auto max-w-4xl space-y-6">
             {messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 text-center">
                 <h2 className="font-display text-2xl font-semibold text-[#f3e8dc] sm:text-3xl">
-                  Compare Your Gear &amp; Build Against Live PoE 2 Data
+                  Item&apos;larını ve Build&apos;ini Canlı PoE 2 Verileriyle Analiz Et
                 </h2>
                 <p className="mt-2.5 max-w-xl text-sm text-[#a89495]">
-                  Share your class, passive tree nodes, or paste items with{" "}
+                  Sınıfını, pasif ağacını yaz veya oyundan{" "}
                   <kbd className="rounded border border-[#4a2023] bg-[#160b0c] px-1.5 py-0.5 font-mono text-xs text-[#e2b66d]">
                     Ctrl+C
                   </kbd>{" "}
-                  — everything is remembered automatically in this session&apos;s{" "}
-                  <span className="text-[#e2b66d]">Build Memory</span>.
+                  ile item&apos;larını yapıştır — her şey bu oturumun{" "}
+                  <span className="text-[#e2b66d]">Build Hafızası</span> içine otomatik kaydedilir.
                 </p>
 
                 <div className="mt-6 flex max-w-xl items-start gap-2.5 rounded-lg border border-[#4a2023] bg-[#140a0b]/90 px-4 py-3 text-left text-xs text-[#d6c2c3]">
                   <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#e05252]" />
                   <span>
-                    <strong className="text-[#f2d6d6]">Mobalytics Notice:</strong>{" "}
-                    Switch to <span className="font-semibold text-[#f2d6d6]">+ Mobalytics</span>{" "}
-                    in the top bar <strong>only for build comparisons</strong>. Keep{" "}
-                    <span className="font-semibold text-[#e2b66d]">Wiki Only</span>{" "}
-                    selected for items, skills, passives, and game mechanics.
+                    <strong className="text-[#f2d6d6]">Mobalytics Uyarısı:</strong>{" "}
+                    Üst bardaki <span className="font-semibold text-[#f2d6d6]">+ Mobalytics</span>{" "}
+                    modunu <strong>sadece build karşılaştırması için</strong> aç. Item, skill,
+                    pasif ağaç ve oyun mekanikleri için{" "}
+                    <span className="font-semibold text-[#e2b66d]">Sadece Wiki</span> yeterlidir.
                   </span>
                 </div>
               </div>
@@ -581,7 +585,7 @@ export default function ChatInterface() {
                       ) : msg.isStreaming ? (
                         <div className="flex items-center gap-2 text-xs text-[#9e8688]">
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
-                          <span>Consulting Wraeclast records...</span>
+                          <span>Wraeclast kayıtları taranıyor...</span>
                         </div>
                       ) : null}
 
@@ -594,7 +598,7 @@ export default function ChatInterface() {
                       {msg.sources && msg.sources.length > 0 && (
                         <div className="mt-4 border-t border-[#261315] pt-3">
                           <div className="mb-2 text-[11px] font-medium tracking-wider text-[#8e7476]">
-                            Verified Sources
+                            Doğrulanan Kaynaklar
                           </div>
                           <div className="flex flex-wrap gap-1.5">
                             {msg.sources.map((src) => (
@@ -625,7 +629,7 @@ export default function ChatInterface() {
           </div>
         </main>
 
-        {/* Bottom Floating Composer */}
+        {/* Alt Yüzen Mesaj Kutusu */}
         <footer className="bg-transparent px-4 pb-4 pt-2">
           <div className="mx-auto max-w-4xl">
             <div className="flex items-end gap-2 rounded-lg border border-[#4a2023] bg-[#0f090a]/95 p-2 shadow-[0_8px_32px_rgba(0,0,0,0.75)] focus-within:border-[#8f2929]">
@@ -633,10 +637,10 @@ export default function ChatInterface() {
                 type="button"
                 onClick={() => setItemModalOpen(true)}
                 className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-[#4a2023] bg-[#1b0e10] px-3 text-xs font-medium text-[#e2b66d] transition hover:border-[#8f2929] hover:text-[#f3d49a]"
-                title="Paste Path of Exile 2 item text copied via Ctrl+C"
+                title="Oyundan Ctrl+C ile kopyaladığın PoE 2 item metnini yapıştır"
               >
                 <ClipboardPaste className="h-4 w-4" />
-                <span className="hidden sm:inline">Paste Item</span>
+                <span className="hidden sm:inline">Item Yapıştır</span>
               </button>
 
               <textarea
@@ -645,7 +649,7 @@ export default function ChatInterface() {
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 rows={1}
-                placeholder="Ask about a PoE 2 build, passive tree path, or paste your Ctrl+C item stats..."
+                placeholder="Build, pasif ağaç rotası sor veya oyundan Ctrl+C ile kopyaladığın item'ları yapıştır..."
                 className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-2 py-2.5 text-sm leading-5 text-[#f0e5d8] placeholder:text-[#7f6365] focus:outline-none"
               />
 
@@ -656,7 +660,7 @@ export default function ChatInterface() {
                   className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-[#9e2b2b] bg-[#2c1113] px-3.5 text-xs font-semibold text-[#f5d4d4] transition hover:bg-[#3d171a]"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
-                  Stop
+                  Durdur
                 </button>
               ) : (
                 <button
@@ -666,13 +670,13 @@ export default function ChatInterface() {
                   className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-transparent bg-gradient-to-r from-[#8f2424] to-[#b53333] px-4 text-xs font-semibold text-white shadow-[0_0_16px_rgba(181,51,51,0.35)] transition hover:brightness-110 disabled:opacity-40 disabled:shadow-none"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  Send
+                  Gönder
                 </button>
               )}
             </div>
             <p className="mt-2 text-center text-[11px] text-[#7a6163]">
-              Use <span className="text-[#e0a8d4]">+ Mobalytics</span> only for build comparisons;{" "}
-              <span className="text-[#e2b66d]">Wiki Only</span> covers all PoE 2 items, passives, skills, and mechanics.
+              <span className="text-[#e0a8d4]">+ Mobalytics</span> modunu sadece build karşılaştırması için kullan;{" "}
+              <span className="text-[#e2b66d]">Sadece Wiki</span> tüm PoE 2 item, pasif, skill ve mekaniklerini kapsar.
             </p>
           </div>
         </footer>

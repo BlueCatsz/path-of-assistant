@@ -251,7 +251,7 @@ class SessionStore:
 
         # Auto-title new default sessions on first message
         new_title = None
-        if session["title"] == "New Build Session" and user_text_for_title:
+        if session["title"] in {"New Build Session", "Yeni Build Oturumu"} and user_text_for_title:
             first_line = user_text_for_title.split("Item Class:")[0].strip().splitlines()[0]
             clean_title = " ".join(first_line.split())[:46]
             if clean_title:

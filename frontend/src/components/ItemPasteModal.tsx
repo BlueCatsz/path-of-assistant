@@ -30,12 +30,12 @@ export default function ItemPasteModal({
       const items = await parsePoE2Items(rawText);
       if (items.length === 0) {
         setError(
-          "No valid PoE 2 Ctrl+C item block detected. Hover an item in-game and press Ctrl+C."
+          "Geçerli bir PoE 2 Ctrl+C item metni algılanamadı. Oyunda item üzerine gelip Ctrl+C yapıp buraya yapıştır."
         );
       }
       setParsed(items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to parse item.");
+      setError(err instanceof Error ? err.message : "Item ayrıştırılamadı.");
     } finally {
       setLoading(false);
     }
@@ -58,17 +58,17 @@ export default function ItemPasteModal({
             <ClipboardPaste className="h-5 w-5 text-[#e2b66d]" />
             <div>
               <h2 className="font-display text-base font-semibold text-[#f0e5d8]">
-                Paste PoE 2 Item(s) via Ctrl+C
+                Ctrl+C ile PoE 2 Item Yapıştır
               </h2>
               <p className="text-xs text-[#9c8284]">
-                Hover an item in Path of Exile 2, press Ctrl+C, and paste one or more items below.
+                Oyunda item üzerine gelip Ctrl+C yap, bir veya birden fazla item&apos;ı aşağıya yapıştır.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
             className="rounded p-1.5 text-[#9c8284] transition hover:bg-[#1e0e10] hover:text-[#f0e5d8]"
-            aria-label="Close modal"
+            aria-label="Kapat"
           >
             <X className="h-5 w-5" />
           </button>
@@ -93,8 +93,7 @@ export default function ItemPasteModal({
             <div className="space-y-2.5 rounded border border-[#4a2023] bg-[#090607] p-3.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-[#e2b66d]">
                 <Check className="h-4 w-4" />
-                Deterministic Stats Computed ({parsed.length} item
-                {parsed.length > 1 ? "s" : ""})
+                Kesin Statlar Hesaplandı ({parsed.length} item)
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {parsed.map((item, idx) => (
@@ -111,7 +110,7 @@ export default function ItemPasteModal({
                     </div>
                     {item.dps && (
                       <div className="mt-2 grid grid-cols-2 gap-1 font-mono text-[11px] text-[#e6ddd4]">
-                        <div>Total DPS: {item.dps.total_dps}</div>
+                        <div>Toplam DPS: {item.dps.total_dps}</div>
                         <div>pDPS: {item.dps.physical_dps}</div>
                         <div>eDPS: {item.dps.elemental_dps}</div>
                         <div>APS: {item.dps.attacks_per_second}</div>
@@ -119,7 +118,7 @@ export default function ItemPasteModal({
                     )}
                     {item.resistances && (
                       <div className="mt-1.5 font-mono text-[11px] text-[#e2b66d]">
-                        Total Ele Res: {item.resistances.total_elemental_res ?? 0}%
+                        Toplam Ele Res: {item.resistances.total_elemental_res ?? 0}%
                       </div>
                     )}
                   </div>
@@ -136,7 +135,7 @@ export default function ItemPasteModal({
               className="inline-flex items-center gap-1.5 rounded border border-[#4a2023] bg-[#1a0d0f] px-3.5 py-2 text-xs font-medium text-[#e2b66d] transition hover:border-[#8f2929] disabled:opacity-50"
             >
               <Calculator className="h-3.5 w-3.5" />
-              {loading ? "Calculating..." : "Preview Exact DPS & Stats"}
+              {loading ? "Hesaplanıyor..." : "DPS & Stat Önizle"}
             </button>
             <button
               type="button"
@@ -144,7 +143,7 @@ export default function ItemPasteModal({
               disabled={!rawText.trim()}
               className="inline-flex items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] px-4 py-2 text-xs font-semibold text-white shadow-[0_0_14px_rgba(181,51,51,0.35)] transition hover:brightness-110 disabled:opacity-50"
             >
-              Insert into Chat
+              Sohbete Ekle
             </button>
           </div>
         </div>

@@ -83,17 +83,17 @@ export default function BuildMemoryModal({
             <BookmarkCheck className="h-5 w-5 text-[#e2b66d]" />
             <div>
               <h2 className="font-display text-base font-semibold text-[#f0e5d8]">
-                Pinned Build Memory
+                Sabit Build Hafızası
               </h2>
               <p className="text-xs text-[#9c8284]">
-                Automatically updated from your chat &amp; Ctrl+C items — always remembered in this session.
+                Sohbetten ve Ctrl+C item&apos;larından otomatik güncellenir — bu oturumda asla unutulmaz.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
             className="rounded p-1.5 text-[#9c8284] transition hover:bg-[#1e0e10] hover:text-[#f0e5d8]"
-            aria-label="Close modal"
+            aria-label="Kapat"
           >
             <X className="h-5 w-5" />
           </button>
@@ -101,7 +101,7 @@ export default function BuildMemoryModal({
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
           <div>
-            <label className="mb-1 block text-[#b59d9e]">Session Name</label>
+            <label className="mb-1 block text-[#b59d9e]">Oturum Adı</label>
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -111,7 +111,7 @@ export default function BuildMemoryModal({
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-[#b59d9e]">Class</label>
+              <label className="mb-1 block text-[#b59d9e]">Sınıf (Class)</label>
               <input
                 value={className}
                 onChange={(e) => setClassName(e.target.value)}
@@ -129,18 +129,18 @@ export default function BuildMemoryModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[#b59d9e]">Level / Stage</label>
+              <label className="mb-1 block text-[#b59d9e]">Seviye / Aşama</label>
               <input
                 value={stage}
                 onChange={(e) => setStage(e.target.value)}
-                placeholder="Lv 74 • Early Maps"
+                placeholder="Lv 74 • Erken Mapler"
                 className="w-full rounded border border-[#3a1c1e] bg-[#070506] px-3 py-2 text-[#f0e5d8] focus:border-[#8f2929] focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-[#b59d9e]">Main Skills (comma-separated)</label>
+            <label className="mb-1 block text-[#b59d9e]">Ana Skiller (virgülle ayır)</label>
             <input
               value={skillsText}
               onChange={(e) => setSkillsText(e.target.value)}
@@ -152,9 +152,9 @@ export default function BuildMemoryModal({
           {/* Passive Nodes */}
           <div>
             <label className="mb-1.5 block text-[#b59d9e]">
-              Remembered Passive Nodes ({passiveNodes.length})
+              Kayıtlı Pasif Node&apos;lar ({passiveNodes.length})
             </label>
-            <div className="flex flex-wrap gap-1.5 mb-2">
+            <div className="mb-2 flex flex-wrap gap-1.5">
               {passiveNodes.map((node) => (
                 <span
                   key={node}
@@ -171,7 +171,9 @@ export default function BuildMemoryModal({
                 </span>
               ))}
               {passiveNodes.length === 0 && (
-                <span className="text-[#786062]">None yet — mention nodes in chat or add below.</span>
+                <span className="text-[#786062]">
+                  Henüz yok — sohbette node adı yazdıkça veya aşağıdan ekleyince kaydolur.
+                </span>
               )}
             </div>
             <div className="flex gap-2">
@@ -184,7 +186,7 @@ export default function BuildMemoryModal({
                     handleAddNode();
                   }
                 }}
-                placeholder="Add Keystone or Notable (e.g. Feathered Fletching)"
+                placeholder="Keystone veya Notable ekle (ör. Feathered Fletching)"
                 className="flex-1 rounded border border-[#3a1c1e] bg-[#070506] px-3 py-1.5 text-[#f0e5d8] focus:border-[#8f2929] focus:outline-none"
               />
               <button
@@ -192,7 +194,7 @@ export default function BuildMemoryModal({
                 onClick={handleAddNode}
                 className="inline-flex items-center gap-1 rounded border border-[#4a2023] bg-[#1a0d0f] px-3 py-1.5 text-[#e2b66d] hover:border-[#8f2929]"
               >
-                <Plus className="h-3.5 w-3.5" /> Add
+                <Plus className="h-3.5 w-3.5" /> Ekle
               </button>
             </div>
           </div>
@@ -200,11 +202,11 @@ export default function BuildMemoryModal({
           {/* Equipped / Remembered Items */}
           <div>
             <label className="mb-1.5 block text-[#b59d9e]">
-              Remembered Items ({items.length})
+              Kayıtlı Item&apos;lar ({items.length})
             </label>
             {items.length === 0 ? (
               <div className="rounded border border-[#2c1517] bg-[#090607] p-3 text-[#786062]">
-                No items saved yet — paste any item with Ctrl+C in chat and it will be remembered here automatically.
+                Henüz kayıtlı item yok — sohbette Ctrl+C ile item yapıştırdığında otomatik buraya eklenir.
               </div>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
@@ -230,7 +232,7 @@ export default function BuildMemoryModal({
                       type="button"
                       onClick={() => setItems(items.filter((_, i) => i !== idx))}
                       className="rounded p-1 text-[#8c6e70] hover:bg-[#240d0f] hover:text-[#f2a7a7]"
-                      title="Remove item from memory"
+                      title="Item'ı hafızadan sil"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -243,13 +245,13 @@ export default function BuildMemoryModal({
           {/* Custom Notes */}
           <div>
             <label className="mb-1 block text-[#b59d9e]">
-              Custom Build Notes (Resistances, Spirit, Goals)
+              Özel Build Notları (Resistance, Spirit, Hedefler)
             </label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={3}
-              placeholder="e.g. 60% Fire/Cold/Light res, 100 Spirit, looking for better bow & quiver..."
+              placeholder="ör. %60 Fire/Cold/Light res, 100 Spirit, daha iyi yay ve quiver arıyorum..."
               className="w-full rounded border border-[#3a1c1e] bg-[#070506] p-2.5 text-[#f0e5d8] placeholder:text-[#664f51] focus:border-[#8f2929] focus:outline-none"
             />
           </div>
@@ -261,7 +263,7 @@ export default function BuildMemoryModal({
             onClick={onClose}
             className="rounded border border-[#3a1c1e] bg-[#130a0b] px-3.5 py-2 text-xs text-[#cfc3bc] hover:border-[#7a282c]"
           >
-            Cancel
+            Vazgeç
           </button>
           <button
             type="button"
@@ -270,7 +272,7 @@ export default function BuildMemoryModal({
             className="inline-flex items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] px-4 py-2 text-xs font-semibold text-white shadow-[0_0_14px_rgba(181,51,51,0.35)] hover:brightness-110 disabled:opacity-50"
           >
             <Save className="h-3.5 w-3.5" />
-            {saving ? "Saving..." : "Save Memory"}
+            {saving ? "Kaydediliyor..." : "Hafızayı Kaydet"}
           </button>
         </div>
       </div>

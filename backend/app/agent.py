@@ -397,7 +397,7 @@ async def stream_poe2_chat(
     char_mem = active_session["character_memory"] if active_session else None
 
     # Step 1: Fast parallel deterministic retrieval (Passive Tree + Item Parser + poe2wiki Cargo/API)
-    yield {"type": "status", "tool": "retrieve", "label": "Gathering live PoE 2 data..."}
+    yield {"type": "status", "tool": "retrieve", "label": "Canlı PoE 2 verileri toplanıyor..."}
     extracted_meta: dict[str, Any] = {}
     try:
         retrieved_context, step_statuses, sources, extracted_meta = await _gather_live_context(
@@ -440,13 +440,13 @@ async def stream_poe2_chat(
         yield {
             "type": "status",
             "tool": "agy",
-            "label": f"Neon ({model}) searching Mobalytics & synthesizing...",
+            "label": "Neon Mobalytics buildlerini tarayıp yanıt hazırlıyor...",
         }
     else:
         yield {
             "type": "status",
             "tool": "agy",
-            "label": f"Synthesizing with {model} via agy CLI...",
+            "label": "Neon yanıtı hazırlıyor...",
         }
     prompt = _build_agy_prompt(
         history,
