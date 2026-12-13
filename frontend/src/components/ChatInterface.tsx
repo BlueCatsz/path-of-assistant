@@ -117,7 +117,8 @@ export default function ChatInterface() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [collapsedEnvs, setCollapsedEnvs] = useState<Record<string, boolean>>({});
 
-  // Main Visual Build Workspace State
+  // Main Visual Build Workspace State (collapsible in hybrid-workspace: chat-first by default!)
+  const [buildStageOpen, setBuildStageOpen] = useState(false);
   const [mobaUrl, setMobaUrl] = useState("");
   const [mobaLoading, setMobaLoading] = useState(false);
   const [mobaError, setMobaError] = useState<string | null>(null);
@@ -220,6 +221,7 @@ export default function ChatInterface() {
       setActiveTitle(detail.title);
       setActiveMemory(detail.character_memory || EMPTY_MEMORY);
       setLoadedBuild(detail.loaded_build || null);
+      setBuildStageOpen(Boolean(detail.loaded_build));
       setMobaUrl(detail.loaded_build?.url || "");
       setActiveVariantIdx(0);
       setAttachedElements([]);
@@ -255,6 +257,7 @@ export default function ChatInterface() {
       setActiveTitle(created.title);
       setActiveMemory(created.character_memory || EMPTY_MEMORY);
       setLoadedBuild(created.loaded_build || null);
+      setBuildStageOpen(Boolean(created.loaded_build));
       setMobaUrl(created.loaded_build?.url || "");
       setActiveVariantIdx(0);
       setAttachedElements([]);
@@ -329,6 +332,7 @@ export default function ChatInterface() {
     try {
       const parsed = await parseMobalyticsBuild(clean, activeSessionId);
       setLoadedBuild(parsed);
+      setBuildStageOpen(true);
       setActiveVariantIdx(0);
       setWorkspaceTab("equipment");
       setAttachedElements([]);
@@ -686,436 +690,537 @@ export default function ChatInterface() {
         </aside>
       )}
 
-      {/* ANA GÖRSEL BUILD ALANI (Sol / Orta) */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Üst Bar + Mobalytics Link Girişi */}
-        <header className="border-b border-[#2c1517] bg-[#090607]/90 px-4 py-2.5 backdrop-blur-md">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              onClick={() => setSidebarOpen((v) => !v)}
-              className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1.5 text-[#cfc3bc] hover:border-[#7a282c]"
-              title="Ortamlar ve oturumları aç/kapat"
-            >
-              <PanelLeft className="h-4 w-4" />
-            </button>
+      {/* ANA GÖRSEL BUILD ALANI (Sadece build yüklendiğinde veya kullanıcı açtığında görünür!) */}
+      {buildStageOpen && (
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Üst Bar + Mobalytics Link Girişi */}
+          <header className="border-b border-[#2c1517] bg-[#090607]/90 px-4 py-2.5 backdrop-blur-md">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={() => setSidebarOpen((v) => !v)}
+                className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1.5 text-[#cfc3bc] hover:border-[#7a282c]"
+                title="Ortamlar ve oturumları aç/kapat"
+              >
+                <PanelLeft className="h-4 w-4" />
+              </button>
 
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2929] bg-[#1b0b0c] font-display text-xs font-bold text-[#e05252]">
-                II
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2929] bg-[#1b0b0c] font-display text-xs font-bold text-[#e05252]">
+                  II
+                </div>
+                <span className="hidden font-display text-sm font-semibold text-[#f0e5d8] lg:inline">
+                  PoE 2 Oracle
+                </span>
               </div>
-              <span className="hidden font-display text-sm font-semibold text-[#f0e5d8] lg:inline">
-                PoE 2 Oracle
+
+              <form onSubmit={handleLoadMobalytics} className="flex min-w-[200px] flex-1 items-center gap-2">
+                <div className="relative flex-1">
+                  <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#7f6365]" />
+                  <input
+                    value={mobaUrl}
+                    onChange={(e) => setMobaUrl(e.target.value)}
+                    placeholder="Mobalytics PoE 2 build linki yapıştır (yeni ortam açar)..."
+                    className="w-full rounded border border-[#3a1c1e] bg-[#0e0809] py-1.5 pl-8 pr-3 text-xs text-[#f0e5d8] placeholder:text-[#664f51] focus:border-[#8f2929] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={mobaLoading || !mobaUrl.trim()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
+                >
+                  {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Yükle"}
+                </button>
+              </form>
+
+              <button
+                onClick={() => setMemoryModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded border border-[#5c4324]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#e2b66d] hover:border-[#c89b54]"
+              >
+                <BookmarkCheck className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">
+                  {memSummary ? `Hafıza: ${memSummary}` : "Hafıza"}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setBuildStageOpen(false)}
+                className="inline-flex items-center gap-1 rounded border border-[#3a1c1e] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#cfc3bc] hover:border-[#8f2929] hover:text-[#f0e5d8]"
+                title="Görsel build panelini gizle, tam ekran sohbete geç"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Gizle</span>
+              </button>
+            </div>
+
+            {mobaError && (
+              <div className="mt-2 rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-1.5 text-xs text-[#f2a7a7]">
+                {mobaError}
+              </div>
+            )}
+          </header>
+
+          {/* Görünüm Sekmeleri (Ekipman / Skiller / Pasif Ağacı) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2c1517] bg-[#0c0709]/85 px-4 py-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setWorkspaceTab("equipment")}
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
+                  workspaceTab === "equipment"
+                    ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
+                    : "text-[#9c8284] hover:text-[#f0e5d8]"
+                }`}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                Ekipman {activeVariant ? `(${activeVariant.items.length})` : ""}
+              </button>
+              <button
+                onClick={() => setWorkspaceTab("skills")}
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
+                  workspaceTab === "skills"
+                    ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
+                    : "text-[#9c8284] hover:text-[#f0e5d8]"
+                }`}
+              >
+                <Swords className="h-3.5 w-3.5" />
+                Skiller {activeVariant ? `(${activeVariant.skills.length})` : ""}
+              </button>
+              <button
+                onClick={() => setWorkspaceTab("tree")}
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
+                  workspaceTab === "tree"
+                    ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
+                    : "text-[#9c8284] hover:text-[#f0e5d8]"
+                }`}
+              >
+                <Network className="h-3.5 w-3.5" />
+                Pasif Ağacı
+              </button>
+            </div>
+
+            {loadedBuild && (
+              <div className="flex flex-wrap items-center gap-2">
+                {loadedBuild.variants.length > 1 && (
+                  <div className="flex items-center gap-1">
+                    {loadedBuild.variants.map((v, idx) => (
+                      <button
+                        key={v.id}
+                        onClick={() => setActiveVariantIdx(idx)}
+                        className={`rounded border px-2 py-1 text-[11px] transition ${
+                          idx === activeVariantIdx
+                            ? "border-[#e2b66d] bg-[#24170c] font-semibold text-[#f3dca4]"
+                            : "border-[#2c1517] bg-[#11090a] text-[#9c8284] hover:text-[#dfd8cf]"
+                        }`}
+                      >
+                        {v.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <a
+                  href={loadedBuild.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded border border-[#3a1c1e] bg-[#140a0b] px-2 py-1 text-[11px] text-[#e2b66d] hover:border-[#8f2929]"
+                >
+                  <span className="max-w-[150px] truncate">{loadedBuild.title}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Görsel Build Sahnesi */}
+          <div className="flex-1 overflow-y-auto px-4 py-3">
+            {workspaceTab === "tree" ? (
+              <PassiveTreeCanvas
+                selectedIds={activeVariant?.passives?.selected_ids || []}
+                onSelectElement={attachElement}
+              />
+            ) : !loadedBuild || !activeVariant ? (
+              <div className="flex h-full flex-col items-center justify-center text-center">
+                <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full border border-[#5a2428] bg-[#140a0b] text-[#e2b66d]">
+                  <Sparkles className="h-6 w-6" />
+                </div>
+                <h2 className="font-display text-xl font-semibold text-[#f3e8dc]">
+                  Mobalytics Build Linkini Yukarıya Yapıştır
+                </h2>
+                <p className="mt-2 max-w-md text-xs leading-relaxed text-[#9c8284]">
+                  Her build linki solda kendi <strong className="text-[#e2b66d]">izole ortamını</strong>{" "}
+                  açar — buildler birbirine karışmaz.
+                </p>
+                <button
+                  onClick={() => setWorkspaceTab("tree")}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded border border-[#5c4324] bg-[#18110a] px-3.5 py-2 text-xs font-medium text-[#e2b66d] hover:border-[#e2b66d]"
+                >
+                  <Network className="h-4 w-4" />
+                  PoE 2 Pasif Ağacı Haritasını Aç
+                </button>
+              </div>
+            ) : workspaceTab === "equipment" ? (
+              <EquipmentPaperdoll
+                items={activeVariant.items}
+                onSelectElement={attachElement}
+              />
+            ) : (
+              <SkillsGrid
+                skills={activeVariant.skills}
+                gemRequirements={activeVariant.gem_requirements}
+                onSelectElement={attachElement}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SOLDAN SÜRÜKLENEBİLİR GENİŞLİK AYAR ÇUBUĞU (Sadece Build Paneli Açıkken) */}
+      {buildStageOpen && (
+        <div
+          onMouseDown={() => setIsResizing(true)}
+          className={`group relative z-20 w-1.5 shrink-0 cursor-col-resize transition ${
+            isResizing ? "bg-[#e2b66d]" : "bg-[#241113] hover:bg-[#8f2929]"
+          }`}
+          title="Sohbet panelini genişletmek/daraltmak için sola veya sağa sürükle"
+        >
+          <div className="pointer-events-none absolute left-1/2 top-1/2 h-12 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#6e3a3e] group-hover:bg-[#e2b66d]" />
+        </div>
+      )}
+
+      {/* SOHBET PANELİ (Build kapalıyken TAM GENİŞLİKTE önde, açıkken sağda sürüklenebilir!) */}
+      <aside
+        style={buildStageOpen ? { width: `${chatWidth}px` } : undefined}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`flex flex-col bg-[#090607]/95 transition-colors ${
+          buildStageOpen ? "shrink-0" : "min-w-0 flex-1"
+        } ${isDragOver ? "ring-2 ring-inset ring-[#e2b66d] bg-[#140a0c]" : ""}`}
+      >
+        {/* Chat Başlığı (Build kapalıyken üstte Mobalytics link çubuğu da yer alır!) */}
+        <div className="border-b border-[#2c1517] px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {!buildStageOpen && (
+                <>
+                  <button
+                    onClick={() => setSidebarOpen((v) => !v)}
+                    className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1.5 text-[#cfc3bc] hover:border-[#7a282c]"
+                    title="Ortamlar ve oturumları aç/kapat"
+                  >
+                    <PanelLeft className="h-4 w-4" />
+                  </button>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2929] bg-[#1b0b0c] font-display text-xs font-bold text-[#e05252]">
+                    II
+                  </div>
+                </>
+              )}
+              <span className="font-display text-xs font-semibold tracking-wider text-[#e2b66d]">
+                {buildStageOpen ? "NEON ASİSTAN" : "PoE 2 Oracle"}
+              </span>
+              <span className="truncate rounded bg-[#160b0d] px-1.5 py-0.5 text-[10px] text-[#9c8284]">
+                {activeEnvTitle}
               </span>
             </div>
 
-            <form onSubmit={handleLoadMobalytics} className="flex min-w-[210px] flex-1 items-center gap-2">
-              <div className="relative flex-1">
-                <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#7f6365]" />
-                <input
-                  value={mobaUrl}
-                  onChange={(e) => setMobaUrl(e.target.value)}
-                  placeholder="Mobalytics PoE 2 build linki yapıştır (yeni ortam açar)..."
-                  className="w-full rounded border border-[#3a1c1e] bg-[#0e0809] py-1.5 pl-8 pr-3 text-xs text-[#f0e5d8] placeholder:text-[#664f51] focus:border-[#8f2929] focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={mobaLoading || !mobaUrl.trim()}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
+            {/* Build kapalıyken doğrudan üst barda Mobalytics Build Link kutusu */}
+            {!buildStageOpen && (
+              <form
+                onSubmit={handleLoadMobalytics}
+                className="flex min-w-[220px] max-w-md flex-1 items-center gap-1.5"
               >
-                {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Buildi Yükle"}
-              </button>
-            </form>
+                <div className="relative flex-1">
+                  <Link2 className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#7f6365]" />
+                  <input
+                    value={mobaUrl}
+                    onChange={(e) => setMobaUrl(e.target.value)}
+                    placeholder="Mobalytics build linki yapıştır..."
+                    className="w-full rounded border border-[#3a1c1e] bg-[#0e0809] py-1.5 pl-8 pr-2.5 text-xs text-[#f0e5d8] placeholder:text-[#664f51] focus:border-[#8f2929] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={mobaLoading || !mobaUrl.trim()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] px-2.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-40"
+                >
+                  {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Yükle"}
+                </button>
+              </form>
+            )}
 
-            <button
-              onClick={() => setMemoryModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded border border-[#5c4324]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#e2b66d] hover:border-[#c89b54]"
-            >
-              <BookmarkCheck className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">
-                {memSummary ? `Hafıza: ${memSummary}` : "Hafıza"}
-              </span>
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {!buildStageOpen && (
+                <>
+                  <button
+                    onClick={() => setBuildStageOpen(true)}
+                    className="inline-flex items-center gap-1 rounded border border-[#4a2023] bg-[#1a0d0f] px-2.5 py-1 text-xs font-medium text-[#f3dca4] hover:border-[#e2b66d]"
+                    title="Görsel Build & Pasif Ağacı panelini aç"
+                  >
+                    <Swords className="h-3.5 w-3.5 text-[#e2b66d]" />
+                    <span className="hidden sm:inline">
+                      {loadedBuild ? "Buildi Göster" : "Build Paneli"}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => setMemoryModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded border border-[#5c4324]/70 bg-[#18110a] px-2 py-1 text-xs font-medium text-[#e2b66d] hover:border-[#c89b54]"
+                    title="Build Hafızası"
+                  >
+                    <BookmarkCheck className="h-3.5 w-3.5" />
+                    <span className="hidden lg:inline">
+                      {memSummary ? `Hafıza: ${memSummary}` : "Hafıza"}
+                    </span>
+                  </button>
+                </>
+              )}
+
+              <div className="flex items-center rounded border border-[#3a1c1e] bg-[#0e0809] p-0.5 text-[11px]">
+                <button
+                  onClick={() => setSourcesMode("wiki_only")}
+                  className={`rounded px-2 py-0.5 ${
+                    sourcesMode === "wiki_only"
+                      ? "bg-[#261113] font-medium text-[#e8b878]"
+                      : "text-[#8c6e70]"
+                  }`}
+                >
+                  Wiki
+                </button>
+                <button
+                  onClick={() => setSourcesMode("full")}
+                  className={`rounded px-2 py-0.5 ${
+                    sourcesMode === "full"
+                      ? "bg-[#5c1919]/65 font-medium text-[#f5d8d8]"
+                      : "text-[#8c6e70]"
+                  }`}
+                >
+                  + Moba
+                </button>
+              </div>
+              <div className="flex items-center rounded border border-[#3a1c1e] bg-[#0e0809] p-0.5 text-[11px]">
+                {(["auto", "fast", "deep"] as ModelMode[]).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setMode(m)}
+                    className={`rounded px-2 py-0.5 ${
+                      mode === m
+                        ? "bg-[#5c1919]/60 font-medium text-[#f3d4d4]"
+                        : "text-[#8c6e70]"
+                    }`}
+                  >
+                    {m === "fast" && <Zap className="mr-0.5 inline h-2.5 w-2.5" />}
+                    {MODE_LABELS[m]}
+                  </button>
+                ))}
+              </div>
+              {buildStageOpen && (
+                <button
+                  onClick={() =>
+                    setChatWidth(
+                      isWideChat ? 440 : Math.min(760, Math.floor(window.innerWidth * 0.58))
+                    )
+                  }
+                  className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1 text-[#cfc3bc] hover:border-[#8f2929] hover:text-[#e2b66d]"
+                  title={isWideChat ? "Sohbeti daralt" : "Sohbeti genişlet"}
+                >
+                  {isWideChat ? (
+                    <Minimize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
-          {mobaError && (
+          {!buildStageOpen && mobaError && (
             <div className="mt-2 rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-1.5 text-xs text-[#f2a7a7]">
               {mobaError}
             </div>
           )}
-        </header>
-
-        {/* Görünüm Sekmeleri (Ekipman / Skiller / Pasif Ağacı) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2c1517] bg-[#0c0709]/85 px-4 py-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => setWorkspaceTab("equipment")}
-              className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
-                workspaceTab === "equipment"
-                  ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
-                  : "text-[#9c8284] hover:text-[#f0e5d8]"
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              Ekipman {activeVariant ? `(${activeVariant.items.length})` : ""}
-            </button>
-            <button
-              onClick={() => setWorkspaceTab("skills")}
-              className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
-                workspaceTab === "skills"
-                  ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
-                  : "text-[#9c8284] hover:text-[#f0e5d8]"
-              }`}
-            >
-              <Swords className="h-3.5 w-3.5" />
-              Skiller {activeVariant ? `(${activeVariant.skills.length})` : ""}
-            </button>
-            <button
-              onClick={() => setWorkspaceTab("tree")}
-              className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
-                workspaceTab === "tree"
-                  ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
-                  : "text-[#9c8284] hover:text-[#f0e5d8]"
-              }`}
-            >
-              <Network className="h-3.5 w-3.5" />
-              Pasif Ağacı
-            </button>
-          </div>
-
-          {loadedBuild && (
-            <div className="flex flex-wrap items-center gap-2">
-              {loadedBuild.variants.length > 1 && (
-                <div className="flex items-center gap-1">
-                  {loadedBuild.variants.map((v, idx) => (
-                    <button
-                      key={v.id}
-                      onClick={() => setActiveVariantIdx(idx)}
-                      className={`rounded border px-2 py-1 text-[11px] transition ${
-                        idx === activeVariantIdx
-                          ? "border-[#e2b66d] bg-[#24170c] font-semibold text-[#f3dca4]"
-                          : "border-[#2c1517] bg-[#11090a] text-[#9c8284] hover:text-[#dfd8cf]"
-                      }`}
-                    >
-                      {v.title}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <a
-                href={loadedBuild.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded border border-[#3a1c1e] bg-[#140a0b] px-2 py-1 text-[11px] text-[#e2b66d] hover:border-[#8f2929]"
-              >
-                <span className="max-w-[150px] truncate">{loadedBuild.title}</span>
-                <ExternalLink className="h-3 w-3 shrink-0" />
-              </a>
-            </div>
-          )}
         </div>
 
-        {/* Görsel Build Sahnesi */}
-        <div className="flex-1 overflow-y-auto px-4 py-3">
-          {workspaceTab === "tree" ? (
-            <PassiveTreeCanvas
-              selectedIds={activeVariant?.passives?.selected_ids || []}
-              onSelectElement={attachElement}
-            />
-          ) : !loadedBuild || !activeVariant ? (
-            <div className="flex h-full flex-col items-center justify-center text-center">
-              <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full border border-[#5a2428] bg-[#140a0b] text-[#e2b66d]">
-                <Sparkles className="h-6 w-6" />
+        {/* Mesaj Listesi (Build kapalıyken max-w-4xl ortalı ferah sohbet!) */}
+        <div className="flex-1 overflow-y-auto px-4 py-4">
+          <div className={`${buildStageOpen ? "" : "mx-auto max-w-4xl"} space-y-5`}>
+            {messages.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 px-4 text-center text-sm text-[#9c8284]">
+                <h2 className="font-display text-2xl font-semibold text-[#f3e8dc]">
+                  PoE 2 Build, Item &amp; Pasif Ağacı Asistanı
+                </h2>
+                <p className="mt-2.5 max-w-lg leading-relaxed">
+                  Doğrudan soru sorabilir, oyundan <strong className="text-[#e2b66d]">Ctrl+C</strong>{" "}
+                  ile item yapıştırabilir veya yukarıdan bir{" "}
+                  <strong className="text-[#e2b66d]">Mobalytics build linki</strong> yükleyip
+                  görsel paneli (Ekipman + Skiller + Pasif Ağacı) açabilirsin.
+                </p>
               </div>
-              <h2 className="font-display text-xl font-semibold text-[#f3e8dc]">
-                Mobalytics Build Linkini Yukarıya Yapıştır
-              </h2>
-              <p className="mt-2 max-w-md text-xs leading-relaxed text-[#9c8284]">
-                Her build linki solda kendi <strong className="text-[#e2b66d]">izole ortamını</strong>{" "}
-                açar — buildler birbirine karışmaz. Ekipman, Skill ve Pasif Ağacı kartlarını sağdaki
-                sohbete sürükleyip sorabilirsin.
-              </p>
-              <button
-                onClick={() => setWorkspaceTab("tree")}
-                className="mt-4 inline-flex items-center gap-1.5 rounded border border-[#5c4324] bg-[#18110a] px-3.5 py-2 text-xs font-medium text-[#e2b66d] hover:border-[#e2b66d]"
-              >
-                <Network className="h-4 w-4" />
-                PoE 2 Pasif Ağacı Haritasını Aç
-              </button>
-            </div>
-          ) : workspaceTab === "equipment" ? (
-            <EquipmentPaperdoll
-              items={activeVariant.items}
-              onSelectElement={attachElement}
-            />
-          ) : (
-            <SkillsGrid
-              skills={activeVariant.skills}
-              gemRequirements={activeVariant.gem_requirements}
-              onSelectElement={attachElement}
-            />
-          )}
-        </div>
-      </div>
-
-      {/* SOLDAN SÜRÜKLENEBİLİR GENİŞLİK AYAR ÇUBUĞU (Resize Handle) */}
-      <div
-        onMouseDown={() => setIsResizing(true)}
-        className={`group relative z-20 w-1.5 shrink-0 cursor-col-resize transition ${
-          isResizing ? "bg-[#e2b66d]" : "bg-[#241113] hover:bg-[#8f2929]"
-        }`}
-        title="Sohbet panelini genişletmek/daraltmak için sola veya sağa sürükle"
-      >
-        <div className="pointer-events-none absolute left-1/2 top-1/2 h-12 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#6e3a3e] group-hover:bg-[#e2b66d]" />
-      </div>
-
-      {/* SAĞ GENİŞLETİLEBİLİR NEON SOHBET PANELİ */}
-      <aside
-        style={{ width: `${chatWidth}px` }}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={`flex shrink-0 flex-col bg-[#090607]/95 transition-colors ${
-          isDragOver ? "ring-2 ring-inset ring-[#e2b66d] bg-[#140a0c]" : ""
-        }`}
-      >
-        {/* Chat Başlığı */}
-        <div className="flex items-center justify-between gap-2 border-b border-[#2c1517] px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="font-display text-xs font-semibold tracking-wider text-[#e2b66d]">
-              NEON ASİSTAN
-            </span>
-            <span className="truncate rounded bg-[#160b0d] px-1.5 py-0.5 text-[10px] text-[#9c8284]">
-              {activeEnvTitle}
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <div className="flex items-center rounded border border-[#3a1c1e] bg-[#0e0809] p-0.5 text-[11px]">
-              <button
-                onClick={() => setSourcesMode("wiki_only")}
-                className={`rounded px-2 py-0.5 ${
-                  sourcesMode === "wiki_only"
-                    ? "bg-[#261113] font-medium text-[#e8b878]"
-                    : "text-[#8c6e70]"
-                }`}
-              >
-                Wiki
-              </button>
-              <button
-                onClick={() => setSourcesMode("full")}
-                className={`rounded px-2 py-0.5 ${
-                  sourcesMode === "full"
-                    ? "bg-[#5c1919]/65 font-medium text-[#f5d8d8]"
-                    : "text-[#8c6e70]"
-                }`}
-              >
-                + Moba
-              </button>
-            </div>
-            <div className="flex items-center rounded border border-[#3a1c1e] bg-[#0e0809] p-0.5 text-[11px]">
-              {(["auto", "fast", "deep"] as ModelMode[]).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setMode(m)}
-                  className={`rounded px-2 py-0.5 ${
-                    mode === m
-                      ? "bg-[#5c1919]/60 font-medium text-[#f3d4d4]"
-                      : "text-[#8c6e70]"
-                  }`}
+            ) : (
+              messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                 >
-                  {m === "fast" && <Zap className="mr-0.5 inline h-2.5 w-2.5" />}
-                  {MODE_LABELS[m]}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={() => setChatWidth(isWideChat ? 440 : Math.min(760, Math.floor(window.innerWidth * 0.58)))}
-              className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1 text-[#cfc3bc] hover:border-[#8f2929] hover:text-[#e2b66d]"
-              title={isWideChat ? "Sohbeti daralt" : "Sohbeti genişlet"}
-            >
-              {isWideChat ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            </button>
-          </div>
-        </div>
+                  {msg.role === "user" ? (
+                    <div className="max-w-[90%] rounded-lg border border-[#4a1f22] bg-[#160c0d] px-3.5 py-2.5 text-sm leading-relaxed text-[#efe5dc]">
+                      <div className="whitespace-pre-wrap">{msg.content}</div>
+                    </div>
+                  ) : (
+                    <div className="w-full border-l-2 border-[#9e2b2b] pl-3.5">
+                      {msg.statuses && msg.statuses.length > 0 && (
+                        <div className="mb-2.5 space-y-1">
+                          {msg.statuses.map((st, idx) => {
+                            const isLatest = msg.isStreaming && idx === msg.statuses!.length - 1;
+                            return (
+                              <div
+                                key={`${st}-${idx}`}
+                                className="flex items-center gap-1.5 text-xs text-[#9e8688]"
+                              >
+                                {isLatest ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
+                                ) : (
+                                  <BookOpen className="h-3.5 w-3.5 text-[#c89b54]" />
+                                )}
+                                <span className="truncate">{st}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
 
-        {/* Mesaj Listesi */}
-        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
-          {messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center px-4 text-center text-sm text-[#9c8284]">
-              <p className="leading-relaxed">
-                Soldaki buildden herhangi bir <strong className="text-[#e2b66d]">item</strong>,{" "}
-                <strong className="text-[#e2b66d]">skill</strong> veya{" "}
-                <strong className="text-[#e2b66d]">pasif node</strong>&apos;u buraya sürükle ya da tıkla;{" "}
-                <em>&ldquo;bu neden burda, ne işe yarıyor?&rdquo;</em> diye sor!
-              </p>
-              <p className="mt-2 text-xs text-[#786062]">
-                İpucu: Sohbeti büyütmek için sol kenar çizgisinden tutup sola çekebilirsin.
-              </p>
-            </div>
-          ) : (
-            messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-              >
-                {msg.role === "user" ? (
-                  <div className="max-w-[90%] rounded-lg border border-[#4a1f22] bg-[#160c0d] px-3.5 py-2.5 text-sm leading-relaxed text-[#efe5dc]">
-                    <div className="whitespace-pre-wrap">{msg.content}</div>
-                  </div>
-                ) : (
-                  <div className="w-full border-l-2 border-[#9e2b2b] pl-3.5">
-                    {msg.statuses && msg.statuses.length > 0 && (
-                      <div className="mb-2.5 space-y-1">
-                        {msg.statuses.map((st, idx) => {
-                          const isLatest = msg.isStreaming && idx === msg.statuses!.length - 1;
-                          return (
-                            <div
-                              key={`${st}-${idx}`}
-                              className="flex items-center gap-1.5 text-xs text-[#9e8688]"
+                      {msg.content ? (
+                        <MarkdownRenderer content={msg.content} />
+                      ) : msg.isStreaming ? (
+                        <div className="flex items-center gap-2 text-xs text-[#9e8688]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
+                          <span>İnceleniyor...</span>
+                        </div>
+                      ) : null}
+
+                      {msg.error && (
+                        <div className="mt-2 rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-2 text-xs text-[#f2a7a7]">
+                          {msg.error}
+                        </div>
+                      )}
+
+                      {msg.sources && msg.sources.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#261315] pt-2.5">
+                          {msg.sources.map((src) => (
+                            <a
+                              key={src.url}
+                              href={src.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${domainBadgeClass(
+                                src.domain
+                              )}`}
                             >
-                              {isLatest ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
-                              ) : (
-                                <BookOpen className="h-3.5 w-3.5 text-[#c89b54]" />
-                              )}
-                              <span className="truncate">{st}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {msg.content ? (
-                      <MarkdownRenderer content={msg.content} />
-                    ) : msg.isStreaming ? (
-                      <div className="flex items-center gap-2 text-xs text-[#9e8688]">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
-                        <span>İnceleniyor...</span>
-                      </div>
-                    ) : null}
-
-                    {msg.error && (
-                      <div className="mt-2 rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-2 text-xs text-[#f2a7a7]">
-                        {msg.error}
-                      </div>
-                    )}
-
-                    {msg.sources && msg.sources.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#261315] pt-2.5">
-                        {msg.sources.map((src) => (
-                          <a
-                            key={src.url}
-                            href={src.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${domainBadgeClass(
-                              src.domain
-                            )}`}
-                          >
-                            <span className="max-w-[160px] truncate">{src.title}</span>
-                            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))
-          )}
-          <div ref={bottomRef} />
+                              <span className="max-w-[160px] truncate">{src.title}</span>
+                              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+            <div ref={bottomRef} />
+          </div>
         </div>
 
         {/* Yüzen Mesaj Kutusu */}
         <div className="p-3.5 pt-1">
-          <div
-            className={`rounded-lg border p-2 transition ${
-              isDragOver
-                ? "border-2 border-dashed border-[#e2b66d] bg-[#1e1012]"
-                : "border-[#4a2023] bg-[#0f090a] focus-within:border-[#8f2929]"
-            }`}
-          >
-            {isDragOver && (
-              <div className="mb-2 rounded border border-[#e2b66d]/40 bg-[#23150b] px-2.5 py-1.5 text-center text-xs font-medium text-[#f3dca4]">
-                Buraya bırak — Neon analiz etsin!
-              </div>
-            )}
-
-            {attachedElements.length > 0 && (
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {attachedElements.map((el) => (
-                  <div
-                    key={`${el.kind}-${el.name}`}
-                    className="inline-flex items-center gap-1.5 rounded border border-[#7a5828]/70 bg-[#1a110a] py-1 pl-1.5 pr-2 text-xs text-[#f3dca4]"
-                  >
-                    {el.icon_url && (
-                      <img
-                        src={el.icon_url}
-                        alt={el.name}
-                        className="h-5 w-5 rounded border border-[#3a1c1e] bg-[#080506] object-contain"
-                      />
-                    )}
-                    <span className="max-w-[150px] truncate font-medium">{el.name}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAttachedElements((prev) =>
-                          prev.filter((x) => !(x.kind === el.kind && x.name === el.name))
-                        )
-                      }
-                      className="text-[#a88e68] hover:text-white"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="flex items-end gap-2">
-              <button
-                type="button"
-                onClick={() => setItemModalOpen(true)}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#4a2023] bg-[#1b0e10] text-[#e2b66d] hover:border-[#8f2929]"
-                title="Ctrl+C ile PoE 2 item yapıştır"
-              >
-                <ClipboardPaste className="h-4 w-4" />
-              </button>
-
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                rows={1}
-                placeholder={
-                  attachedElements.length > 0
-                    ? "Bu neden burda, ne işe yarıyor? (veya direkt Gönder)"
-                    : "Soru sor veya soldan item sürükle..."
-                }
-                className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-1.5 py-2.5 text-sm leading-5 text-[#f0e5d8] placeholder:text-[#7f6365] focus:outline-none"
-              />
-
-              {isStreaming ? (
-                <button
-                  type="button"
-                  onClick={handleStop}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#9e2b2b] bg-[#2c1113] text-[#f5d4d4]"
-                  title="Durdur"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => sendMessage()}
-                  disabled={!input.trim() && attachedElements.length === 0}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] text-white shadow-[0_0_12px_rgba(181,51,51,0.35)] hover:brightness-110 disabled:opacity-40"
-                  title="Gönder"
-                >
-                  <Send className="h-4 w-4" />
-                </button>
+          <div className={buildStageOpen ? "" : "mx-auto max-w-4xl"}>
+            <div
+              className={`rounded-lg border p-2 transition ${
+                isDragOver
+                  ? "border-2 border-dashed border-[#e2b66d] bg-[#1e1012]"
+                  : "border-[#4a2023] bg-[#0f090a] focus-within:border-[#8f2929]"
+              }`}
+            >
+              {isDragOver && (
+                <div className="mb-2 rounded border border-[#e2b66d]/40 bg-[#23150b] px-2.5 py-1.5 text-center text-xs font-medium text-[#f3dca4]">
+                  Buraya bırak — Neon analiz etsin!
+                </div>
               )}
+
+              {attachedElements.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {attachedElements.map((el) => (
+                    <div
+                      key={`${el.kind}-${el.name}`}
+                      className="inline-flex items-center gap-1.5 rounded border border-[#7a5828]/70 bg-[#1a110a] py-1 pl-1.5 pr-2 text-xs text-[#f3dca4]"
+                    >
+                      {el.icon_url && (
+                        <img
+                          src={el.icon_url}
+                          alt={el.name}
+                          className="h-5 w-5 rounded border border-[#3a1c1e] bg-[#080506] object-contain"
+                        />
+                      )}
+                      <span className="max-w-[150px] truncate font-medium">{el.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAttachedElements((prev) =>
+                            prev.filter((x) => !(x.kind === el.kind && x.name === el.name))
+                          )
+                        }
+                        className="text-[#a88e68] hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setItemModalOpen(true)}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#4a2023] bg-[#1b0e10] text-[#e2b66d] hover:border-[#8f2929]"
+                  title="Ctrl+C ile PoE 2 item yapıştır"
+                >
+                  <ClipboardPaste className="h-4 w-4" />
+                </button>
+
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  rows={1}
+                  placeholder={
+                    attachedElements.length > 0
+                      ? "Bu neden burda, ne işe yarıyor? (veya direkt Gönder)"
+                      : buildStageOpen
+                      ? "Soru sor veya soldan item sürükle..."
+                      : "PoE 2 build, mekanik, pasif ağaç sor veya Ctrl+C item yapıştır..."
+                  }
+                  className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-1.5 py-2.5 text-sm leading-5 text-[#f0e5d8] placeholder:text-[#7f6365] focus:outline-none"
+                />
+
+                {isStreaming ? (
+                  <button
+                    type="button"
+                    onClick={handleStop}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#9e2b2b] bg-[#2c1113] text-[#f5d4d4]"
+                    title="Durdur"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => sendMessage()}
+                    disabled={!input.trim() && attachedElements.length === 0}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] text-white shadow-[0_0_12px_rgba(181,51,51,0.35)] hover:brightness-110 disabled:opacity-40"
+                    title="Gönder"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
