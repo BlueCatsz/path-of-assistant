@@ -9,6 +9,7 @@ Example:
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -195,6 +196,41 @@ def normalize_tree(raw: dict[str, Any], version: str) -> dict[str, Any]:
                 ]
                 classes.append({"index": i, "name": cdata.get("name", ""), "ascendancies": ascs})
 
+    raw_groups = raw.get("groups") or {}
+    constants = raw.get("constants") or {}
+    orbit_radii = constants.get("orbitRadii") or [0, 82, 162, 335, 493, 662, 846, 251, 1080, 1322]
+    skills_per_orbit = constants.get("skillsPerOrbit") or [1, 12, 24, 24, 72, 72, 72, 24, 72, 144]
+
+    def _get_orbit_val(arr: Any, idx: int, default: float) -> float:
+        if isinstance(arr, list) and 0 <= idx < len(arr):
+            return float(arr[idx])
+        if isinstance(arr, dict):
+            for k in (str(idx), str(idx + 1)):
+                if k in arr:
+                    return float(arr[k])
+        return default
+
+    def _compute_xy(node_dict: dict[str, Any]) -> tuple[float | None, float | None]:
+        grp_id = node_dict.get("group")
+        if grp_id is None:
+            return None, None
+        grp = (
+            raw_groups.get(str(grp_id))
+            if isinstance(raw_groups, dict)
+            else (raw_groups[int(grp_id) - 1] if isinstance(raw_groups, list) and 0 < int(grp_id) <= len(raw_groups) else None)
+        )
+        if not isinstance(grp, dict) or "x" not in grp or "y" not in grp:
+            return None, None
+        gx, gy = float(grp["x"]), float(grp["y"])
+        orbit = int(node_dict.get("orbit") or 0)
+        orbit_idx = int(node_dict.get("orbitIndex") or 0)
+        radius = _get_orbit_val(orbit_radii, orbit, 0.0)
+        per_orbit = _get_orbit_val(skills_per_orbit, orbit, 1.0)
+        if radius == 0.0 or per_orbit <= 1:
+            return round(gx, 1), round(gy, 1)
+        angle = (2.0 * math.pi * orbit_idx) / per_orbit
+        return round(gx + radius * math.sin(angle), 1), round(gy - radius * math.cos(angle), 1)
+
     raw_nodes = raw.get("nodes", {})
     nodes: dict[str, dict[str, Any]] = {}
     adjacency: dict[str, set[str]] = {}
@@ -236,10 +272,13 @@ def normalize_tree(raw: dict[str, Any], version: str) -> dict[str, Any]:
         for nb in neighbors:
             adjacency.setdefault(nb, set()).add(node_id)
 
+        nx, ny = _compute_xy(n)
         nodes[node_id] = {
             "id": node_id,
             "name": name,
             "stats": stats,
+            "x": nx,
+            "y": ny,
             "isKeystone": bool(n.get("isKeystone")),
             "isNotable": bool(n.get("isNotable")),
             "isJewelSocket": bool(n.get("isJewelSocket")),

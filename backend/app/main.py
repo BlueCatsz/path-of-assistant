@@ -101,6 +101,62 @@ async def health():
     }
 
 
+@app.get("/api/passive-tree/layout")
+async def passive_tree_layout_endpoint():
+    """Return compact x/y coordinates, types, and edges for the interactive PoE 2 Passive Skill Tree canvas."""
+    tree = get_passive_tree()
+    nodes_out = []
+    edges_out = []
+    seen_edges: set[tuple[str, str]] = set()
+    valid_ids: set[str] = set()
+
+    for nid, n in tree.nodes.items():
+        if n.get("isOnlyImage") or n.get("ascendancyName"):
+            continue
+        x, y = n.get("x"), n.get("y")
+        if x is None or y is None:
+            continue
+        valid_ids.add(nid)
+        ntype = (
+            "keystone"
+            if n.get("isKeystone")
+            else (
+                "notable"
+                if n.get("isNotable")
+                else (
+                    "jewel"
+                    if n.get("isJewelSocket")
+                    else ("start" if n.get("classesStart") else "small")
+                )
+            )
+        )
+        nodes_out.append(
+            {
+                "id": nid,
+                "x": x,
+                "y": y,
+                "t": ntype,
+                "n": n.get("name") or "",
+                "s": (n.get("stats") or [])[:4],
+            }
+        )
+
+    for nid in valid_ids:
+        for nb in tree.nodes[nid].get("neighbors") or []:
+            if nb not in valid_ids:
+                continue
+            edge = (nid, nb) if nid < nb else (nb, nid)
+            if edge not in seen_edges:
+                seen_edges.add(edge)
+                edges_out.append([edge[0], edge[1]])
+
+    return {
+        "version": tree.version,
+        "nodes": nodes_out,
+        "edges": edges_out,
+    }
+
+
 @app.post("/api/parse-item")
 async def parse_item_endpoint(req: ParseItemRequest):
     items = parse_poe2_items(req.raw_text)

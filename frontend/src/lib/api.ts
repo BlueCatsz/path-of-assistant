@@ -96,8 +96,9 @@ export interface MobalyticsSkill {
 
 export interface MobalyticsPassives {
   total_selected: number;
-  keystones: { name: string; stats: string[] }[];
-  notables: { name: string; stats: string[] }[];
+  selected_ids: string[];
+  keystones: { id?: string; name: string; stats: string[] }[];
+  notables: { id?: string; name: string; stats: string[] }[];
 }
 
 export interface MobalyticsVariant {
@@ -105,7 +106,23 @@ export interface MobalyticsVariant {
   title: string;
   items: MobalyticsItem[];
   skills: MobalyticsSkill[];
+  gem_requirements?: { str?: number; dex?: number; int?: number };
   passives: MobalyticsPassives;
+}
+
+export interface TreeLayoutNode {
+  id: string;
+  x: number;
+  y: number;
+  t: "keystone" | "notable" | "jewel" | "start" | "small";
+  n: string;
+  s: string[];
+}
+
+export interface TreeLayoutData {
+  version: string;
+  nodes: TreeLayoutNode[];
+  edges: [string, string][];
 }
 
 export interface MobalyticsBuild {
@@ -195,6 +212,12 @@ export async function parsePoE2Items(rawText: string): Promise<ParsedPoEItem[]> 
   }
   const data = await res.json();
   return data.items || [];
+}
+
+export async function getPassiveTreeLayout(): Promise<TreeLayoutData> {
+  const res = await fetch(`${API_BASE}/api/passive-tree/layout`);
+  if (!res.ok) throw new Error(`Pasif ağaç haritası yüklenemedi (${res.status})`);
+  return res.json();
 }
 
 export async function parseMobalyticsBuild(

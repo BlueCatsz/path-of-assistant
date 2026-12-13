@@ -162,30 +162,33 @@ def _extract_skills(skill_gems_data: dict[str, Any] | None) -> list[dict[str, An
 
 def _resolve_passive_nodes(passive_tree_data: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(passive_tree_data, dict):
-        return {"total_selected": 0, "keystones": [], "notables": []}
+        return {"total_selected": 0, "selected_ids": [], "keystones": [], "notables": []}
     main_tree = passive_tree_data.get("mainTree") or {}
     slugs = main_tree.get("selectedSlugs") or []
     if not isinstance(slugs, list) or not slugs:
-        return {"total_selected": 0, "keystones": [], "notables": []}
+        return {"total_selected": 0, "selected_ids": [], "keystones": [], "notables": []}
 
     tree = get_passive_tree()
+    selected_ids: list[str] = []
     keystones: list[dict[str, Any]] = []
     notables: list[dict[str, Any]] = []
 
     for slug in slugs:
         nid = str(slug).replace("node-", "").strip()
+        selected_ids.append(nid)
         node = tree.nodes.get(nid)
         if not node:
             continue
         if node.get("isKeystone"):
-            keystones.append({"name": node["name"], "stats": node.get("stats", [])})
+            keystones.append({"id": nid, "name": node["name"], "stats": node.get("stats", [])})
         elif node.get("isNotable"):
-            notables.append({"name": node["name"], "stats": node.get("stats", [])})
+            notables.append({"id": nid, "name": node["name"], "stats": node.get("stats", [])})
 
     return {
         "total_selected": len(slugs),
+        "selected_ids": selected_ids,
         "keystones": keystones,
-        "notables": notables[:30],
+        "notables": notables[:40],
     }
 
 
@@ -270,6 +273,7 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
                         items.append(extracted)
 
         skills = _extract_skills(v.get("skillGems"))
+        gem_reqs = (v.get("skillGems") or {}).get("gemRequirements") or {}
         passives = _resolve_passive_nodes(v.get("passiveTree"))
 
         variants.append(
@@ -278,6 +282,7 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
                 "title": vtitle,
                 "items": items,
                 "skills": skills,
+                "gem_requirements": gem_reqs,
                 "passives": passives,
             }
         )

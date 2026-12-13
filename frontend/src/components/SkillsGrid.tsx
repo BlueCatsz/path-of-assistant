@@ -1,0 +1,125 @@
+"use client";
+
+import { GripVertical } from "lucide-react";
+import { AttachedBuildElement, MobalyticsSkill } from "@/lib/api";
+import { DRAG_MIME } from "./MobalyticsPanel";
+
+interface SkillsGridProps {
+  skills: MobalyticsSkill[];
+  gemRequirements?: { str?: number; dex?: number; int?: number };
+  onSelectElement: (el: AttachedBuildElement) => void;
+}
+
+export default function SkillsGrid({
+  skills,
+  gemRequirements,
+  onSelectElement,
+}: SkillsGridProps) {
+  const makeSkillElement = (skill: MobalyticsSkill): AttachedBuildElement => ({
+    kind: "skill",
+    name: skill.name,
+    subtitle: `${skill.supports.length} Destek Gemi`,
+    icon_url: skill.icon_url,
+    data: skill as unknown as Record<string, unknown>,
+  });
+
+  const handleDragStart = (e: React.DragEvent, el: AttachedBuildElement) => {
+    e.dataTransfer.setData(DRAG_MIME, JSON.stringify(el));
+    e.dataTransfer.effectAllowed = "copy";
+  };
+
+  return (
+    <div className="space-y-4 py-3">
+      {/* Support Gem Capacity Header (like Mobalytics) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#2c1517] bg-[#0e0809]/90 px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-4">
+          {gemRequirements && (
+            <div className="flex items-center gap-2">
+              <span className="text-[#9c8284]">Support Gem Kapasitesi:</span>
+              <span className="font-semibold text-[#e05b5b]">
+                Str {gemRequirements.str ?? 0}
+              </span>
+              <span className="text-[#5a2c30]">•</span>
+              <span className="font-semibold text-[#69c97a]">
+                Dex {gemRequirements.dex ?? 0}
+              </span>
+              <span className="text-[#5a2c30]">•</span>
+              <span className="font-semibold text-[#7b9cf5]">
+                Int {gemRequirements.int ?? 0}
+              </span>
+            </div>
+          )}
+        </div>
+        <span className="text-[11px] text-[#8c6e70]">
+          Skill kartını sağdaki sohbete sürükle veya tıkla
+        </span>
+      </div>
+
+      {/* 3-Column Skill & Support Gem Cards */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {skills.map((skill, idx) => {
+          const el = makeSkillElement(skill);
+          return (
+            <div
+              key={`${skill.name}-${idx}`}
+              draggable
+              onDragStart={(e) => handleDragStart(e, el)}
+              onClick={() => onSelectElement(el)}
+              className="group cursor-grab rounded-lg border border-[#33181a] bg-[#110a0c]/95 transition hover:border-[#8f2929] active:cursor-grabbing"
+            >
+              {/* Active Skill Header */}
+              <div className="flex items-center gap-3 border-b border-[#261315] px-3.5 py-3">
+                <div className="relative h-10 w-10 shrink-0">
+                  {skill.icon_url && (
+                    <img
+                      src={skill.icon_url}
+                      alt={skill.name}
+                      className="h-10 w-10 rounded border border-[#4a2023] bg-[#070506] object-contain"
+                    />
+                  )}
+                  <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded bg-[#1d0f12] text-[10px] font-bold text-[#e2b66d] ring-1 ring-[#4a2023]">
+                    {idx + 1}
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold text-[#f3e8dc]">
+                    {skill.name}
+                  </div>
+                  <div className="text-[11px] text-[#9c8284]">
+                    {skill.supports.length} destek gemi
+                  </div>
+                </div>
+                <GripVertical className="h-4 w-4 text-[#6e5557] opacity-40 group-hover:opacity-100" />
+              </div>
+
+              {/* Linked Support Gems */}
+              <div className="space-y-2 p-3">
+                {skill.supports.length === 0 ? (
+                  <div className="py-1 text-xs text-[#6e5557]">Destek gemi yok</div>
+                ) : (
+                  skill.supports.map((sub) => (
+                    <div
+                      key={sub.name}
+                      className="flex items-center gap-2.5 text-xs text-[#dfd8cf]"
+                    >
+                      {sub.icon_url ? (
+                        <img
+                          src={sub.icon_url}
+                          alt={sub.name}
+                          className="h-6 w-6 shrink-0 rounded-full border border-[#3a1c1e] bg-[#070506] object-contain"
+                        />
+                      ) : (
+                        <span className="h-5 w-5 shrink-0 rounded-full border border-[#3a1c1e] bg-[#190d10]" />
+                      )}
+                      <span className="truncate">{sub.name}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
