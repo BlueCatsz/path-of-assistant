@@ -73,6 +73,59 @@ export interface SessionDetail extends SessionSummary {
   messages: StoredMessage[];
 }
 
+export interface MobalyticsItem {
+  slot: string;
+  slot_label: string;
+  name: string;
+  slug: string;
+  item_class: string;
+  is_unique: boolean;
+  rarity: string;
+  icon_url: string;
+  stats: string[];
+  modifiers: string[];
+  runes: string[];
+}
+
+export interface MobalyticsSkill {
+  name: string;
+  icon_url: string;
+  gem_icon_url: string;
+  supports: { name: string; icon_url: string }[];
+}
+
+export interface MobalyticsPassives {
+  total_selected: number;
+  keystones: { name: string; stats: string[] }[];
+  notables: { name: string; stats: string[] }[];
+}
+
+export interface MobalyticsVariant {
+  id: string;
+  title: string;
+  items: MobalyticsItem[];
+  skills: MobalyticsSkill[];
+  passives: MobalyticsPassives;
+}
+
+export interface MobalyticsBuild {
+  url: string;
+  title: string;
+  author: string;
+  tags: string[];
+  guide_notes: string;
+  variants: MobalyticsVariant[];
+  cached?: boolean;
+}
+
+export interface AttachedBuildElement {
+  kind: "item" | "skill" | "passive";
+  name: string;
+  subtitle: string;
+  icon_url?: string;
+  data: Record<string, unknown>;
+}
+
 export type StreamEvent =
   | { type: "meta"; model: string; route_reason: string }
   | { type: "status"; tool: string; label: string }
@@ -144,13 +197,31 @@ export async function parsePoE2Items(rawText: string): Promise<ParsedPoEItem[]> 
   return data.items || [];
 }
 
+export async function parseMobalyticsBuild(
+  url: string,
+  sessionId?: string | null
+): Promise<MobalyticsBuild> {
+  const res = await fetch(`${API_BASE}/api/mobalytics/parse`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url, session_id: sessionId || null }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `Hata (${res.status})` }));
+    throw new Error(err.detail || `Mobalytics build yüklenemedi (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function streamChat(
   messages: ChatMessagePayload[],
   mode: ModelMode,
   sourcesMode: SourcesMode,
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
-  sessionId?: string | null
+  sessionId?: string | null,
+  attachedElements?: AttachedBuildElement[],
+  loadedBuildContext?: Record<string, unknown> | null
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/chat`, {
     method: "POST",
@@ -160,6 +231,8 @@ export async function streamChat(
       mode,
       sources_mode: sourcesMode,
       session_id: sessionId || null,
+      attached_elements: attachedElements && attachedElements.length > 0 ? attachedElements : null,
+      loaded_build: loadedBuildContext || null,
     }),
     signal,
   });

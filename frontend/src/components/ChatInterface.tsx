@@ -13,11 +13,15 @@ import {
   Plus,
   Send,
   Square,
+  Swords,
   Trash2,
+  X,
   Zap,
 } from "lucide-react";
 import {
+  AttachedBuildElement,
   CharacterMemory,
+  MobalyticsBuild,
   ModelMode,
   SessionSummary,
   SourceCitation,
@@ -32,6 +36,7 @@ import {
 import BuildMemoryModal from "./BuildMemoryModal";
 import ItemPasteModal from "./ItemPasteModal";
 import MarkdownRenderer from "./MarkdownRenderer";
+import MobalyticsPanel, { DRAG_MIME } from "./MobalyticsPanel";
 
 interface UIMessage {
   id: string;
@@ -95,6 +100,13 @@ export default function ChatInterface() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [memoryModalOpen, setMemoryModalOpen] = useState(false);
+
+  // Mobalytics Visual Build Inspector & Drag-and-Drop state
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
+  const [activeVariantIdx, setActiveVariantIdx] = useState(0);
+  const [attachedElements, setAttachedElements] = useState<AttachedBuildElement[]>([]);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -229,9 +241,52 @@ export default function ChatInterface() {
     );
   };
 
+  const attachElement = (el: AttachedBuildElement) => {
+    setAttachedElements((prev) => {
+      if (prev.some((x) => x.kind === el.kind && x.name === el.name)) return prev;
+      return [...prev, el];
+    });
+    textareaRef.current?.focus();
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (e.dataTransfer.types.includes(DRAG_MIME)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      if (!isDragOver) setIsDragOver(true);
+    }
+  };
+
+  const handleDragLeave = () => {
+    if (isDragOver) setIsDragOver(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const raw = e.dataTransfer.getData(DRAG_MIME);
+    if (!raw) return;
+    try {
+      const el = JSON.parse(raw) as AttachedBuildElement;
+      attachElement(el);
+    } catch {
+      // Ignore malformed drop
+    }
+  };
+
   const sendMessage = async (textOverride?: string) => {
-    const content = (textOverride ?? input).trim();
-    if (!content || isStreaming) return;
+    const rawContent = (textOverride ?? input).trim();
+    if ((!rawContent && attachedElements.length === 0) || isStreaming) return;
+
+    const currentAttached = [...attachedElements];
+    const attachedNames = currentAttached.map((e) => `${e.name} (${e.subtitle})`).join(", ");
+    const content =
+      rawContent ||
+      `${attachedNames} bu buildde neden kullanılıyor, ne işe yarıyor ve yerine alternatif ne olabilir?`;
+    const displayContent =
+      currentAttached.length > 0 && rawContent
+        ? `[Seçili: ${attachedNames}]\n${rawContent}`
+        : content;
 
     let sid = activeSessionId;
     if (!sid) {
@@ -250,7 +305,7 @@ export default function ChatInterface() {
     const userMsg: UIMessage = {
       id: crypto.randomUUID(),
       role: "user",
-      content,
+      content: displayContent,
     };
     const assistantId = crypto.randomUUID();
     const assistantPlaceholder: UIMessage = {
@@ -265,7 +320,24 @@ export default function ChatInterface() {
     const nextHistory = [...messages, userMsg];
     setMessages([...nextHistory, assistantPlaceholder]);
     setInput("");
+    setAttachedElements([]);
     setIsStreaming(true);
+
+    const activeVariant =
+      loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0] || null;
+    const loadedBuildContext =
+      loadedBuild && activeVariant
+        ? {
+            title: loadedBuild.title,
+            url: loadedBuild.url,
+            tags: loadedBuild.tags,
+            guide_notes: loadedBuild.guide_notes,
+            active_variant_title: activeVariant.title,
+            items: activeVariant.items,
+            skills: activeVariant.skills,
+            passives: activeVariant.passives,
+          }
+        : null;
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -313,7 +385,9 @@ export default function ChatInterface() {
           );
         },
         controller.signal,
-        sid
+        sid,
+        currentAttached,
+        loadedBuildContext
       );
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
@@ -455,6 +529,20 @@ export default function ChatInterface() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Mobalytics Build İnceleyici Toggle */}
+              <button
+                onClick={() => setInspectorOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs font-medium transition ${
+                  inspectorOpen || loadedBuild
+                    ? "border-[#8f2929] bg-[#2a1013] text-[#f5d8d8]"
+                    : "border-[#3a1c1e] bg-[#130a0b] text-[#cfc3bc] hover:border-[#7a282c]"
+                }`}
+                title="Mobalytics build görsel panelini aç/kapat"
+              >
+                <Swords className="h-3.5 w-3.5 text-[#e2b66d]" />
+                <span>{loadedBuild ? "Build Yüklü" : "Build İncele"}</span>
+              </button>
+
               {/* Build Hafızası */}
               <button
                 onClick={() => setMemoryModalOpen(true)}
@@ -629,58 +717,128 @@ export default function ChatInterface() {
           </div>
         </main>
 
-        {/* Alt Yüzen Mesaj Kutusu */}
-        <footer className="bg-transparent px-4 pb-4 pt-2">
+        {/* Alt Yüzen Mesaj Kutusu (Drag & Drop Destekli) */}
+        <footer
+          className="bg-transparent px-4 pb-4 pt-2"
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
           <div className="mx-auto max-w-4xl">
-            <div className="flex items-end gap-2 rounded-lg border border-[#4a2023] bg-[#0f090a]/95 p-2 shadow-[0_8px_32px_rgba(0,0,0,0.75)] focus-within:border-[#8f2929]">
-              <button
-                type="button"
-                onClick={() => setItemModalOpen(true)}
-                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-[#4a2023] bg-[#1b0e10] px-3 text-xs font-medium text-[#e2b66d] transition hover:border-[#8f2929] hover:text-[#f3d49a]"
-                title="Oyundan Ctrl+C ile kopyaladığın PoE 2 item metnini yapıştır"
-              >
-                <ClipboardPaste className="h-4 w-4" />
-                <span className="hidden sm:inline">Item Yapıştır</span>
-              </button>
-
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                rows={1}
-                placeholder="Build, pasif ağaç rotası sor veya oyundan Ctrl+C ile kopyaladığın item'ları yapıştır..."
-                className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-2 py-2.5 text-sm leading-5 text-[#f0e5d8] placeholder:text-[#7f6365] focus:outline-none"
-              />
-
-              {isStreaming ? (
-                <button
-                  type="button"
-                  onClick={handleStop}
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-[#9e2b2b] bg-[#2c1113] px-3.5 text-xs font-semibold text-[#f5d4d4] transition hover:bg-[#3d171a]"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                  Durdur
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => sendMessage()}
-                  disabled={!input.trim()}
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-transparent bg-gradient-to-r from-[#8f2424] to-[#b53333] px-4 text-xs font-semibold text-white shadow-[0_0_16px_rgba(181,51,51,0.35)] transition hover:brightness-110 disabled:opacity-40 disabled:shadow-none"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Gönder
-                </button>
+            <div
+              className={`rounded-lg border p-2 shadow-[0_8px_32px_rgba(0,0,0,0.75)] transition ${
+                isDragOver
+                  ? "border-2 border-dashed border-[#e2b66d] bg-[#1c0e10]"
+                  : "border-[#4a2023] bg-[#0f090a]/95 focus-within:border-[#8f2929]"
+              }`}
+            >
+              {isDragOver && (
+                <div className="mb-2 rounded border border-[#e2b66d]/40 bg-[#23150b] px-3 py-1.5 text-center text-xs font-medium text-[#f3dca4]">
+                  Buraya bırak — Neon bu builddeki rolünü analiz etsin!
+                </div>
               )}
+
+              {/* Sürüklenen / Seçilen Mobalytics Item & Skill Chip'leri */}
+              {attachedElements.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-1.5 px-1">
+                  {attachedElements.map((el) => (
+                    <div
+                      key={`${el.kind}-${el.name}`}
+                      className="inline-flex items-center gap-2 rounded border border-[#7a5828]/70 bg-[#1a110a] py-1 pl-1.5 pr-2 text-xs text-[#f3dca4]"
+                    >
+                      {el.icon_url && (
+                        <img
+                          src={el.icon_url}
+                          alt={el.name}
+                          className="h-6 w-6 rounded border border-[#3a1c1e] bg-[#080506] object-contain"
+                        />
+                      )}
+                      <div className="leading-tight">
+                        <div className="font-semibold">{el.name}</div>
+                        <div className="text-[10px] text-[#b89f78]">{el.subtitle}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAttachedElements((prev) =>
+                            prev.filter((x) => !(x.kind === el.kind && x.name === el.name))
+                          )
+                        }
+                        className="ml-0.5 rounded p-0.5 text-[#a88e68] hover:bg-[#2a150e] hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setItemModalOpen(true)}
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-[#4a2023] bg-[#1b0e10] px-3 text-xs font-medium text-[#e2b66d] transition hover:border-[#8f2929] hover:text-[#f3d49a]"
+                  title="Oyundan Ctrl+C ile kopyaladığın PoE 2 item metnini yapıştır"
+                >
+                  <ClipboardPaste className="h-4 w-4" />
+                  <span className="hidden sm:inline">Item Yapıştır</span>
+                </button>
+
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  rows={1}
+                  placeholder={
+                    attachedElements.length > 0
+                      ? "Bu item/skill hakkında sor (ör. 'Bu neden burda, ne işe yarıyor?') veya direkt Gönder'e bas..."
+                      : "Build, pasif ağaç sor, sağdan item sürükle veya Ctrl+C item yapıştır..."
+                  }
+                  className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-2 py-2.5 text-sm leading-5 text-[#f0e5d8] placeholder:text-[#7f6365] focus:outline-none"
+                />
+
+                {isStreaming ? (
+                  <button
+                    type="button"
+                    onClick={handleStop}
+                    className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-[#9e2b2b] bg-[#2c1113] px-3.5 text-xs font-semibold text-[#f5d4d4] transition hover:bg-[#3d171a]"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    Durdur
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => sendMessage()}
+                    disabled={!input.trim() && attachedElements.length === 0}
+                    className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded border border-transparent bg-gradient-to-r from-[#8f2424] to-[#b53333] px-4 text-xs font-semibold text-white shadow-[0_0_16px_rgba(181,51,51,0.35)] transition hover:brightness-110 disabled:opacity-40 disabled:shadow-none"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Gönder
+                  </button>
+                )}
+              </div>
             </div>
             <p className="mt-2 text-center text-[11px] text-[#7a6163]">
-              <span className="text-[#e0a8d4]">+ Mobalytics</span> modunu sadece build karşılaştırması için kullan;{" "}
-              <span className="text-[#e2b66d]">Sadece Wiki</span> tüm PoE 2 item, pasif, skill ve mekaniklerini kapsar.
+              Sağ panelden Mobalytics build linki yükleyip item/skill kartlarını sohbete sürükleyebilirsin.
             </p>
           </div>
         </footer>
       </div>
+
+      {/* Sağ Mobalytics Görsel Build Paneli */}
+      {inspectorOpen && (
+        <MobalyticsPanel
+          sessionId={activeSessionId}
+          build={loadedBuild}
+          activeVariantIdx={activeVariantIdx}
+          onBuildLoaded={setLoadedBuild}
+          onVariantChange={setActiveVariantIdx}
+          onSelectElement={attachElement}
+          onClose={() => setInspectorOpen(false)}
+        />
+      )}
 
       <ItemPasteModal
         isOpen={itemModalOpen}

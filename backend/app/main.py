@@ -17,6 +17,7 @@ from app.agent import stream_poe2_chat
 from app.cache import cache
 from app.config import get_settings
 from app.item_parser import parse_poe2_items
+from app.mobalytics_parser import fetch_and_parse_mobalytics_build
 from app.passive_tree import get_passive_tree
 from app.sessions import session_store
 
@@ -54,6 +55,13 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(..., min_length=1, max_length=50)
     mode: Literal["auto", "fast", "deep"] = "auto"
     sources_mode: Literal["full", "wiki_only"] = "wiki_only"
+    session_id: str | None = None
+    attached_elements: list[dict] | None = None
+    loaded_build: dict | None = None
+
+
+class ParseMobalyticsRequest(BaseModel):
+    url: str = Field(..., min_length=10, max_length=500)
     session_id: str | None = None
 
 
@@ -137,6 +145,26 @@ async def delete_session_endpoint(session_id: str):
     return {"deleted": True}
 
 
+@app.post("/api/mobalytics/parse")
+async def parse_mobalytics_endpoint(req: ParseMobalyticsRequest):
+    try:
+        build = await fetch_and_parse_mobalytics_build(req.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Mobalytics sayfası okunamadı: {exc}")
+
+    if req.session_id:
+        session = session_store.get_session(req.session_id, include_messages=False)
+        if session:
+            mem = dict(session["character_memory"])
+            mem["mobalytics_build_url"] = build["url"]
+            mem["mobalytics_build_title"] = build["title"]
+            session_store.update_session(req.session_id, character_memory=mem)
+
+    return build
+
+
 @app.post("/api/chat")
 async def chat_endpoint(req: ChatRequest):
     history = [m.model_dump() for m in req.messages]
@@ -147,6 +175,8 @@ async def chat_endpoint(req: ChatRequest):
             mode=req.mode,
             sources_mode=req.sources_mode,
             session_id=req.session_id,
+            attached_elements=req.attached_elements,
+            loaded_build=req.loaded_build,
         ):
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 

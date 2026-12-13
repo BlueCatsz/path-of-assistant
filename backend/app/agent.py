@@ -234,6 +234,8 @@ async def stream_poe2_chat(
     mode: str = "auto",
     sources_mode: str = "wiki_only",
     session_id: str | None = None,
+    attached_elements: list[dict[str, Any]] | None = None,
+    loaded_build: dict[str, Any] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Run Gemini 4 Neon via `agy` CLI with full multi-turn tool use + persistent session memory."""
     settings = get_settings()
@@ -298,6 +300,58 @@ async def stream_poe2_chat(
                 "domain": "poe2wiki.net",
             }
         )
+
+    # Inject dragged-and-dropped Mobalytics items/skills/passives & active build context
+    if attached_elements:
+        precomputed_blocks.append(
+            "### DRAGGED / SELECTED MOBALYTICS BUILD ELEMENTS THE USER IS ASKING ABOUT\n"
+            "Explain specifically WHY each selected item/skill/node is in this build, "
+            "what synergies it has with the build's skills/passives, and what budget or endgame alternatives exist.\n"
+            "```json\n"
+            + json.dumps(attached_elements, indent=2, ensure_ascii=False)[:4500]
+            + "\n```"
+        )
+
+    if loaded_build:
+        compact_build = {
+            "title": loaded_build.get("title"),
+            "url": loaded_build.get("url"),
+            "tags": loaded_build.get("tags"),
+            "variant": loaded_build.get("active_variant_title"),
+            "items": [
+                {
+                    "slot": i.get("slot_label"),
+                    "name": i.get("name"),
+                    "rarity": i.get("rarity"),
+                    "stats": i.get("stats"),
+                    "modifiers": i.get("modifiers"),
+                }
+                for i in (loaded_build.get("items") or [])
+            ],
+            "skills": [
+                {
+                    "name": s.get("name"),
+                    "supports": [sub.get("name") for sub in (s.get("supports") or [])],
+                }
+                for s in (loaded_build.get("skills") or [])
+            ],
+            "keystones": [k.get("name") for k in ((loaded_build.get("passives") or {}).get("keystones") or [])],
+            "notables": [n.get("name") for n in ((loaded_build.get("passives") or {}).get("notables") or [])[:20]],
+            "guide_notes": (loaded_build.get("guide_notes") or "")[:1500],
+        }
+        precomputed_blocks.append(
+            "### LOADED MOBALYTICS BUILD CONTEXT\n```json\n"
+            + json.dumps(compact_build, indent=2, ensure_ascii=False)[:6500]
+            + "\n```"
+        )
+        if loaded_build.get("url"):
+            sources.append(
+                {
+                    "title": loaded_build.get("title") or "Mobalytics Build",
+                    "url": loaded_build["url"],
+                    "domain": "mobalytics.gg",
+                }
+            )
 
     # Persist user message + auto-update session memory
     if session_id and active_session:
