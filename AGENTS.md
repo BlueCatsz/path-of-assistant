@@ -1,0 +1,27 @@
+# AGENTS.md — PoE 2 Build & Mechanics Oracle
+
+This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI backend + Next.js static frontend) powered by the local `agy` CLI (`Gemini 4 Neon`) and deterministic PoE 2 tools.
+
+## Key Guides & Skills
+- **First-time setup or environment troubleshooting:** Follow [`SETUP.md`](SETUP.md) step by step. Do **not** ask for `ANTHROPIC_API_KEY` on `main` (the legacy Claude API version lives on the `api-web` branch).
+- **PoE 2 Data & Mechanics Skill:** Read [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) whenever querying PoE 2 passives, items, skills, wiki data, or debugging build imports.
+
+## Architecture Quick Map
+- `backend/app/agent.py` — Streams responses from `agy` CLI (`stream-json`) and injects deterministic PoE 2 precomputations, Build Memory, and dragged build elements.
+- `backend/app/main.py` — FastAPI API (`/api/chat`, `/api/sessions`, `/api/mobalytics/parse`, `/api/pob/import`, `/api/pob/refresh`, `/api/passive-tree/layout`) + serves static `frontend/out`.
+- `backend/app/passive_tree.py` + `backend/data/tree.json` — PoE 2 v1.0 Passive Skill Tree (5,422 nodes, BFS shortest-path & stat aggregation).
+- `backend/app/item_parser.py` — Deterministic PoE 2 `Ctrl+C` item DPS & resistance parser.
+- `backend/app/pob_parser.py` — Path of Building 2 share code, `pobb.in`, and local XML importer + `poe2wiki.net` artwork enrichment.
+- `backend/app/mobalytics_parser.py` — Visual Mobalytics build inspector (optional `FIRECRAWL_API_KEY`).
+- `backend/app/sessions.py` — SQLite Build Environments & persistent chat memory (`backend/data/sessions.db`, gitignored).
+- `backend/scripts/poe2_tool.py` — Deterministic CLI for `tree-search`, `tree-path`, `tree-nearby`, `wiki-search`, `wiki-page`, `items`, and `skills`.
+- `frontend/src/components/` — `ChatInterface.tsx`, `EquipmentPaperdoll.tsx`, `SkillsGrid.tsx`, `PassiveTreeCanvas.tsx`, `MobalyticsPanel.tsx`, `BuildMemoryModal.tsx`, `ItemPasteModal.tsx`.
+
+## Commands
+- **Run backend tests:**
+  - Windows: `cd backend && .\.venv\Scripts\pytest.exe -v`
+  - macOS/Linux: `cd backend && ./.venv/bin/pytest -v`
+- **Build static frontend:**
+  - Windows: `cd frontend && $env:NEXT_PUBLIC_API_URL=""; npm run build`
+  - macOS/Linux: `cd frontend && NEXT_PUBLIC_API_URL="" npm run build`
+- **Never commit secrets or local personal state:** Keep `backend/.env` and `backend/data/sessions.db` untracked.

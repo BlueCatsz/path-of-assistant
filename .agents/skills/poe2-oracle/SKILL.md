@@ -1,0 +1,57 @@
+---
+name: poe2-oracle
+description: Deterministic Path of Exile 2 (PoE 2) passive skill tree pathing, poe2wiki.net MediaWiki/Cargo item & skill lookups, PoB2 character import, and Ctrl+C item DPS parsing using the repo's local CLI tools.
+---
+
+# PoE 2 Oracle Skill
+
+Use this skill whenever answering Path of Exile 2 build/mechanics questions, debugging build parsers, or verifying PoE 2 stats inside this repository. Never guess PoE 2 passive node distances, gem/item stats, or weapon DPS mentally — always query the deterministic local tools first.
+
+## 1. Local Deterministic CLI (`backend/scripts/poe2_tool.py`)
+
+Run from the `backend/` directory using the project's virtual environment Python (`.\.venv\Scripts\python.exe` on Windows, `./.venv/bin/python` on macOS/Linux):
+
+### Passive Skill Tree (PoE 2 v1.0 — 5,422 nodes, local `data/tree.json`)
+- **Search nodes:**
+  ```bash
+  python scripts/poe2_tool.py tree-search --query "lightning damage" --type notable --class-origin Ranger --limit 12
+  ```
+  `--type` accepts: `all`, `keystone`, `notable`, `ascendancy`, `small`.
+  Optional: `--ascendancy <Name>`.
+- **Exact BFS shortest path & summed stats:**
+  ```bash
+  python scripts/poe2_tool.py tree-path --start Ranger --targets "Acrobatics" "Falcon Dive"
+  ```
+- **Nearby Keystones & Notables:**
+  ```bash
+  python scripts/poe2_tool.py tree-nearby --anchor Ranger --max-distance 8 --filter "attack speed"
+  ```
+
+### Official `poe2wiki.net` MediaWiki & Cargo API (Cached)
+- **Wiki search & full page (preserves stat tables):**
+  ```bash
+  python scripts/poe2_tool.py wiki-search "Lightning Arrow"
+  python scripts/poe2_tool.py wiki-page "Lightning Arrow"
+  ```
+- **Structured Items (Cargo DB):**
+  ```bash
+  python scripts/poe2_tool.py items --name "Widowhail" --item-class Bow --rarity Unique
+  ```
+  Optional: `--stat "Spirit"`
+- **Structured Skills (Cargo DB):**
+  ```bash
+  python scripts/poe2_tool.py skills --name "Spark" --weapon Wand --stat "Projectile"
+  ```
+
+## 2. Updating the Passive Tree for Newer PoE 2 Patches
+
+```bash
+cd backend
+python scripts/update_tree.py 1_0
+```
+
+## 3. Rules
+- Always query in **English** PoE 2 terminology (even if the user asks in Turkish or another language).
+- Never confuse **PoE 1** mechanics with **PoE 2** mechanics.
+- Trust deterministic numbers from `poe2_tool.py`, `backend/app/item_parser.py`, and `backend/app/pob_parser.py`.
+- Keep official PoE 2 item, skill, ascendancy, and passive node names in English when replying in another language.
