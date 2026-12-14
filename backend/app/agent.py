@@ -232,6 +232,103 @@ def _format_character_memory(mem: dict[str, Any] | None, max_chars: int = 4000) 
     return block
 
 
+def _format_pob_calculated_stats(
+    pob_stats: dict[str, Any] | None,
+    pob_config: dict[str, Any] | None,
+) -> list[str]:
+    if not pob_stats and not pob_config:
+        return []
+
+    lines: list[str] = [
+        "\n### PoB2 Calculated Stats (Authoritative — datamined & computed by Path of Building 2; use these directly instead of manually summing resistances/DPS)"
+    ]
+
+    if pob_stats:
+        off = pob_stats.get("offence") or {}
+        defn = pob_stats.get("defence") or {}
+        res = pob_stats.get("resistances") or {}
+        attrs = pob_stats.get("attributes") or {}
+
+        off_parts: list[str] = []
+        if off.get("dps") is not None:
+            src = f" ({off['dps_source']})" if off.get("dps_source") else ""
+            off_parts.append(f"DPS: {off['dps']:,.1f}{src}" if isinstance(off["dps"], float) else f"DPS: {off['dps']:,}{src}")
+        if off.get("speed") is not None:
+            off_parts.append(f"Rate: {off['speed']}/s")
+        if off.get("crit_chance") is not None:
+            off_parts.append(f"Crit: {off['crit_chance']}%")
+        if off.get("crit_multiplier") is not None:
+            off_parts.append(f"Crit Multi: {off['crit_multiplier']}%")
+        if off.get("hit_chance") is not None:
+            off_parts.append(f"Hit: {off['hit_chance']}%")
+        if off_parts:
+            lines.append("- **Offence:** " + " | ".join(off_parts))
+
+        def_parts: list[str] = []
+        for label, key in (
+            ("Life", "life"),
+            ("ES", "energy_shield"),
+            ("Mana", "mana"),
+            ("Spirit", "spirit"),
+            ("Armour", "armour"),
+            ("Evasion", "evasion"),
+            ("Block", "block_chance"),
+            ("EHP", "ehp"),
+        ):
+            val = defn.get(key)
+            if val is not None and val != 0:
+                suffix = "%" if key == "block_chance" else ""
+                fmt = f"{val:,.0f}" if isinstance(val, (int, float)) and val >= 1000 else f"{val}"
+                def_parts.append(f"{label}: {fmt}{suffix}")
+        if def_parts:
+            lines.append("- **Defence & Pools:** " + " | ".join(def_parts))
+
+        res_parts: list[str] = []
+        for label, key, oc_key in (
+            ("Fire", "fire", "fire_overcap"),
+            ("Cold", "cold", "cold_overcap"),
+            ("Lightning", "lightning", "lightning_overcap"),
+            ("Chaos", "chaos", "chaos_overcap"),
+        ):
+            val = res.get(key)
+            if val is not None:
+                oc = res.get(oc_key)
+                if oc is not None and oc > 0:
+                    res_parts.append(f"{label}: {val}% (+{oc}% overcap)")
+                else:
+                    res_parts.append(f"{label}: {val}%")
+        if res_parts:
+            lines.append("- **Resistances (incl. PoB2 Act penalty):** " + " | ".join(res_parts))
+
+        attr_parts = [
+            f"{label}: {attrs[key]}"
+            for label, key in (("Str", "str"), ("Dex", "dex"), ("Int", "int"))
+            if attrs.get(key) is not None
+        ]
+        if attr_parts:
+            lines.append("- **Attributes:** " + " | ".join(attr_parts))
+
+    if pob_config:
+        cfg_parts: list[str] = []
+        if pob_config.get("resistance_penalty") is not None:
+            cfg_parts.append(f"Res Penalty: {pob_config['resistance_penalty']}%")
+        if pob_config.get("enemy_level") is not None:
+            cfg_parts.append(f"Enemy Lv: {pob_config['enemy_level']}")
+        if pob_config.get("enemy_is_boss"):
+            cfg_parts.append(f"Boss: {pob_config['enemy_is_boss']}")
+        extra_flags = [
+            k
+            for k, v in (pob_config.get("inputs") or {}).items()
+            if v is True and k not in {"resistancePenalty", "enemyLevel", "enemyIsBoss"}
+        ][:8]
+        if extra_flags:
+            cfg_parts.append("Flags: " + ", ".join(extra_flags))
+        if cfg_parts:
+            lines.append("- **PoB2 Config:** " + " | ".join(cfg_parts))
+
+    return lines
+
+
 def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 5500) -> str:
     if not loaded_build:
         return ""
@@ -248,6 +345,13 @@ def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 
         lines.append(f"- **Source:** {url}")
     if tags:
         lines.append("- **Tags:** " + ", ".join(str(t) for t in tags[:10]))
+
+    lines.extend(
+        _format_pob_calculated_stats(
+            loaded_build.get("pob_stats"),
+            loaded_build.get("pob_config"),
+        )
+    )
 
     items = loaded_build.get("items") or []
     if items:

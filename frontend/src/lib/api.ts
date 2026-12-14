@@ -129,12 +129,72 @@ export interface TreeLayoutData {
   edges: [string, string][];
 }
 
+export interface PoBCalculatedStats {
+  offence?: {
+    dps?: number | null;
+    dps_source?: string;
+    full_dps?: number | null;
+    combined_dps?: number | null;
+    total_dps?: number | null;
+    average_hit?: number | null;
+    speed?: number | null;
+    crit_chance?: number | null;
+    crit_multiplier?: number | null;
+    hit_chance?: number | null;
+  };
+  defence?: {
+    life?: number | null;
+    life_unreserved?: number | null;
+    energy_shield?: number | null;
+    mana?: number | null;
+    mana_unreserved?: number | null;
+    spirit?: number | null;
+    spirit_unreserved?: number | null;
+    armour?: number | null;
+    evasion?: number | null;
+    block_chance?: number | null;
+    ehp?: number | null;
+    phys_max_hit?: number | null;
+    fire_max_hit?: number | null;
+    cold_max_hit?: number | null;
+    lightning_max_hit?: number | null;
+    chaos_max_hit?: number | null;
+  };
+  resistances?: {
+    fire?: number | null;
+    fire_overcap?: number | null;
+    cold?: number | null;
+    cold_overcap?: number | null;
+    lightning?: number | null;
+    lightning_overcap?: number | null;
+    chaos?: number | null;
+    chaos_overcap?: number | null;
+  };
+  attributes?: {
+    str?: number | null;
+    dex?: number | null;
+    int?: number | null;
+  };
+  movement_speed_mod?: number | null;
+  raw?: Record<string, number>;
+}
+
+export interface PoBConfigSummary {
+  title?: string;
+  resistance_penalty?: number | string | null;
+  enemy_level?: number | null;
+  enemy_is_boss?: string | null;
+  inputs?: Record<string, unknown>;
+}
+
 export interface MobalyticsBuild {
   url: string;
   title: string;
   author: string;
   tags: string[];
   guide_notes: string;
+  pob_stats?: PoBCalculatedStats;
+  pob_config?: PoBConfigSummary;
   variants: MobalyticsVariant[];
   cached?: boolean;
   session?: SessionDetail;

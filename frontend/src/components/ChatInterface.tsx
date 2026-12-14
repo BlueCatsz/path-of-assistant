@@ -534,6 +534,8 @@ export default function ChatInterface() {
             url: loadedBuild.url,
             tags: loadedBuild.tags,
             guide_notes: loadedBuild.guide_notes,
+            pob_stats: loadedBuild.pob_stats,
+            pob_config: loadedBuild.pob_config,
             active_variant_title: activeVariant.title,
             items: activeVariant.items,
             skills: activeVariant.skills,
@@ -905,6 +907,91 @@ export default function ChatInterface() {
               </div>
             )}
           </div>
+
+          {/* PoB2 Authoritative Calculated Stats Strip */}
+          {loadedBuild?.pob_stats && (loadedBuild.pob_stats.offence || loadedBuild.pob_stats.defence || loadedBuild.pob_stats.resistances) && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[#2a1618] bg-[#0e0809]/95 px-4 py-2 text-[11px]">
+              {loadedBuild.pob_stats.offence?.dps != null && (
+                <div className="flex items-center gap-1.5" title={`Source: ${loadedBuild.pob_stats.offence.dps_source || "PoB2"}`}>
+                  <span className="text-[#9c8985]">DPS</span>
+                  <span className="font-semibold text-[#f3cf88]">
+                    {Math.round(loadedBuild.pob_stats.offence.dps).toLocaleString()}
+                  </span>
+                </div>
+              )}
+              {loadedBuild.pob_stats.defence?.life != null && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#9c8985]">Life</span>
+                  <span className="font-semibold text-[#ef8a8a]">
+                    {Math.round(loadedBuild.pob_stats.defence.life).toLocaleString()}
+                  </span>
+                </div>
+              )}
+              {loadedBuild.pob_stats.defence?.energy_shield != null && loadedBuild.pob_stats.defence.energy_shield > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#9c8985]">ES</span>
+                  <span className="font-semibold text-[#8fc7f8]">
+                    {Math.round(loadedBuild.pob_stats.defence.energy_shield).toLocaleString()}
+                  </span>
+                </div>
+              )}
+              {loadedBuild.pob_stats.defence?.spirit != null && loadedBuild.pob_stats.defence.spirit > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#9c8985]">Spirit</span>
+                  <span className="font-semibold text-[#d8b8ff]">
+                    {Math.round(loadedBuild.pob_stats.defence.spirit)}
+                  </span>
+                </div>
+              )}
+              {loadedBuild.pob_stats.defence?.ehp != null && loadedBuild.pob_stats.defence.ehp > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#9c8985]">EHP</span>
+                  <span className="font-semibold text-[#e6dfd7]">
+                    {Math.round(loadedBuild.pob_stats.defence.ehp).toLocaleString()}
+                  </span>
+                </div>
+              )}
+              {loadedBuild.pob_stats.resistances && (
+                <div className="flex items-center gap-2 border-l border-[#2c191b] pl-3">
+                  {(
+                    [
+                      ["F", loadedBuild.pob_stats.resistances.fire, loadedBuild.pob_stats.resistances.fire_overcap, "text-[#f28c6b]"],
+                      ["C", loadedBuild.pob_stats.resistances.cold, loadedBuild.pob_stats.resistances.cold_overcap, "text-[#7cc7f7]"],
+                      ["L", loadedBuild.pob_stats.resistances.lightning, loadedBuild.pob_stats.resistances.lightning_overcap, "text-[#f5db73]"],
+                      ["Ch", loadedBuild.pob_stats.resistances.chaos, loadedBuild.pob_stats.resistances.chaos_overcap, "text-[#d28cf5]"],
+                    ] as const
+                  )
+                    .filter(([, val]) => val != null)
+                    .map(([lbl, val, oc, cls]) => (
+                      <span
+                        key={lbl}
+                        className="inline-flex items-center gap-0.5"
+                        title={oc != null && oc > 0 ? `Overcap: +${oc}%` : undefined}
+                      >
+                        <span className={cls}>{lbl}</span>
+                        <span className={lbl !== "Ch" && (val as number) < 75 ? "font-semibold text-[#ff6b6b]" : "font-medium text-[#e6dfd7]"}>
+                          {val}%
+                        </span>
+                      </span>
+                    ))}
+                </div>
+              )}
+              {loadedBuild.pob_config && (loadedBuild.pob_config.resistance_penalty != null || loadedBuild.pob_config.enemy_is_boss) && (
+                <div className="ml-auto flex items-center gap-1.5 text-[10px] text-[#9c8985]">
+                  {loadedBuild.pob_config.resistance_penalty != null && (
+                    <span className="rounded border border-[#321b1d] bg-[#160b0c] px-1.5 py-0.5">
+                      Pen: {loadedBuild.pob_config.resistance_penalty}%
+                    </span>
+                  )}
+                  {loadedBuild.pob_config.enemy_is_boss && (
+                    <span className="rounded border border-[#321b1d] bg-[#160b0c] px-1.5 py-0.5">
+                      {loadedBuild.pob_config.enemy_is_boss}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Görsel Build Sahnesi */}
           <div className="flex-1 overflow-y-auto px-4 py-3">

@@ -172,6 +172,155 @@ def _parse_pob_item_block(raw_text: str) -> dict[str, Any]:
     }
 
 
+def _to_number(raw: str | None) -> int | float | None:
+    if raw is None:
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        val = float(s)
+        if not (val == val):  # NaN guard
+            return None
+        return int(val) if val.is_integer() else round(val, 2)
+    except ValueError:
+        return None
+
+
+def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
+    """Extract PoB2's datamined/calculated <PlayerStat> values directly from <Build>."""
+    if build_el is None:
+        return {}
+
+    raw_stats: dict[str, int | float] = {}
+    for ps in build_el.findall("PlayerStat"):
+        stat_name = (ps.attrib.get("stat") or "").strip()
+        num = _to_number(ps.attrib.get("value"))
+        if stat_name and num is not None:
+            raw_stats[stat_name] = num
+
+    if not raw_stats:
+        return {}
+
+    def pick(*keys: str) -> int | float | None:
+        for k in keys:
+            if k in raw_stats:
+                return raw_stats[k]
+        return None
+
+    def pick_positive(*keys: str) -> int | float | None:
+        for k in keys:
+            v = raw_stats.get(k)
+            if v is not None and v > 0:
+                return v
+        return pick(*keys)
+
+    dps = pick_positive("FullDPS", "CombinedDPS", "TotalDPS", "AverageDamage")
+    dps_source = next(
+        (k for k in ("FullDPS", "CombinedDPS", "TotalDPS", "AverageDamage") if raw_stats.get(k, 0) > 0),
+        "",
+    )
+
+    structured: dict[str, Any] = {
+        "offence": {
+            "dps": dps,
+            "dps_source": dps_source,
+            "full_dps": pick("FullDPS"),
+            "combined_dps": pick("CombinedDPS"),
+            "total_dps": pick("TotalDPS"),
+            "average_hit": pick("AverageDamage", "AverageHit"),
+            "speed": pick("Speed"),
+            "crit_chance": pick("CritChance"),
+            "crit_multiplier": pick("CritMultiplier"),
+            "hit_chance": pick("HitChance"),
+        },
+        "defence": {
+            "life": pick("Life"),
+            "life_unreserved": pick("LifeUnreserved"),
+            "energy_shield": pick("EnergyShield"),
+            "mana": pick("Mana"),
+            "mana_unreserved": pick("ManaUnreserved"),
+            "spirit": pick("Spirit"),
+            "spirit_unreserved": pick("SpiritUnreserved"),
+            "armour": pick("Armour"),
+            "evasion": pick("Evasion"),
+            "block_chance": pick("BlockChance", "EffectiveBlockChance"),
+            "ehp": pick("TotalEHP"),
+            "phys_max_hit": pick("PhysicalMaximumHitTaken"),
+            "fire_max_hit": pick("FireMaximumHitTaken"),
+            "cold_max_hit": pick("ColdMaximumHitTaken"),
+            "lightning_max_hit": pick("LightningMaximumHitTaken"),
+            "chaos_max_hit": pick("ChaosMaximumHitTaken"),
+        },
+        "resistances": {
+            "fire": pick("FireResist"),
+            "fire_overcap": pick("FireResistOverCap"),
+            "cold": pick("ColdResist"),
+            "cold_overcap": pick("ColdResistOverCap"),
+            "lightning": pick("LightningResist"),
+            "lightning_overcap": pick("LightningResistOverCap"),
+            "chaos": pick("ChaosResist"),
+            "chaos_overcap": pick("ChaosResistOverCap"),
+        },
+        "attributes": {
+            "str": pick("Str"),
+            "dex": pick("Dex"),
+            "int": pick("Int"),
+        },
+        "movement_speed_mod": pick("EffectiveMovementSpeedMod"),
+        "raw": raw_stats,
+    }
+    return structured
+
+
+def _parse_pob_config(root: ET.Element) -> dict[str, Any]:
+    """Extract active PoB2 <Config> settings (Act/resistance penalty, enemy level, boss, charges, etc.)."""
+    config_el = root.find("Config")
+    if config_el is None:
+        return {}
+
+    active_id = config_el.attrib.get("activeConfigSet")
+    config_sets = config_el.findall("ConfigSet")
+    target_set = None
+    for cset in config_sets:
+        if active_id and cset.attrib.get("id") == active_id:
+            target_set = cset
+            break
+    if target_set is None and config_sets:
+        target_set = config_sets[0]
+
+    input_parent = target_set if target_set is not None else config_el
+    inputs: dict[str, Any] = {}
+    for inp in input_parent.findall("Input"):
+        name = (inp.attrib.get("name") or "").strip()
+        if not name:
+            continue
+        if "boolean" in inp.attrib:
+            val = inp.attrib["boolean"].strip().lower() == "true"
+            if val:
+                inputs[name] = True
+        elif "number" in inp.attrib:
+            num = _to_number(inp.attrib["number"])
+            if num is not None:
+                inputs[name] = num
+        elif "string" in inp.attrib:
+            sval = inp.attrib["string"].strip()
+            if sval:
+                inputs[name] = sval
+
+    if not inputs:
+        return {}
+
+    summary: dict[str, Any] = {
+        "title": (target_set.attrib.get("title") if target_set is not None else "") or "Default",
+        "resistance_penalty": inputs.get("resistancePenalty"),
+        "enemy_level": inputs.get("enemyLevel"),
+        "enemy_is_boss": inputs.get("enemyIsBoss"),
+        "inputs": inputs,
+    }
+    return summary
+
+
 def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     """Parse PoB2 XML into the exact same visual build schema used by MobalyticsPaperdoll/Skills/Tree."""
     try:
@@ -185,6 +334,9 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     level = (build_el.attrib.get("level") if build_el is not None else "") or ""
     if ascendancy.lower() in {"none", ""}:
         ascendancy = ""
+
+    pob_stats = _parse_pob_player_stats(build_el)
+    pob_config = _parse_pob_config(root)
 
     # 1. Parse Items & Active ItemSet slots
     items_by_id: dict[str, dict[str, Any]] = {}
@@ -328,6 +480,8 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
         "class_name": class_name,
         "ascendancy": ascendancy,
         "level": level,
+        "pob_stats": pob_stats,
+        "pob_config": pob_config,
         "variants": [
             {
                 "id": "pob-main",
