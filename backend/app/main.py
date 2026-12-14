@@ -103,9 +103,13 @@ class ParseItemRequest(BaseModel):
 @app.get("/api/health")
 async def health():
     tree = get_passive_tree()
+    active_bin = settings.active_cli_bin()
     return {
         "status": "ok",
-        "backend_engine": "agy-cli",
+        "backend_engine": f"{settings.cli_provider}-cli",
+        "cli_provider": settings.cli_provider,
+        "cli_bin": active_bin,
+        "cli_found": bool(shutil.which(active_bin)),
         "agy_cli_found": bool(shutil.which(settings.agy_bin)),
         "tavily_configured": bool(settings.tavily_api_key),
         "firecrawl_configured": bool(settings.firecrawl_api_key),
@@ -114,11 +118,7 @@ async def health():
             "version": tree.version,
             "nodes": len(tree.nodes),
         },
-        "models": {
-            "fast": settings.agy_fast_model,
-            "auto": settings.agy_auto_model,
-            "deep": settings.agy_deep_model,
-        },
+        "models": settings.active_cli_models(),
     }
 
 

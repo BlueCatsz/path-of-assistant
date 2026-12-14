@@ -66,15 +66,35 @@ def select_model(
     user_message: str, mode: str, sources_mode: str = "wiki_only"
 ) -> tuple[str, str]:
     settings = get_settings()
+    models = settings.active_cli_models()
     if mode == "fast":
-        return settings.agy_fast_model, "Fast"
+        return models["fast"], "Fast"
     if mode == "deep":
-        return settings.agy_deep_model, "Deep"
+        return models["deep"], "Deep"
     if sources_mode == "full" or (
         is_poe_item_text(user_message) and len(parse_poe2_items(user_message)) >= 2
     ):
-        return settings.agy_deep_model, "Auto (Deep)"
-    return settings.agy_auto_model, "Auto (Balanced)"
+        return models["deep"], "Auto (Deep)"
+    return models["auto"], "Auto (Balanced)"
+
+
+def _decode_provider_conv_id(provider: str, stored: str) -> str:
+    """Return the raw CLI conversation/session ID only if it belongs to the active provider."""
+    stored = (stored or "").strip()
+    if not stored:
+        return ""
+    prefix = f"{provider}:"
+    if stored.startswith(prefix):
+        return stored[len(prefix) :].strip()
+    # Backwards compatibility with legacy unprefixed agy conversation IDs in sessions.db
+    if ":" not in stored and provider == "agy":
+        return stored
+    return ""
+
+
+def _encode_provider_conv_id(provider: str, raw_id: str) -> str:
+    raw_id = (raw_id or "").strip()
+    return f"{provider}:{raw_id}" if raw_id else ""
 
 
 def _detect_class_and_nodes(text: str) -> tuple[str | None, str | None, list[str]]:
@@ -568,6 +588,465 @@ async def _run_agy_turn(
         }
 
 
+async def _run_gemini_turn(
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Execute one turn via Google Gemini CLI (`gemini --output-format stream-json --yolo`)."""
+    cmd = [bin_path, "--output-format", "stream-json", "--yolo"]
+    if model:
+        cmd.extend(["-m", model])
+    if conversation_id:
+        cmd.extend(["--resume", conversation_id])
+
+    proc: asyncio.subprocess.Process | None = None
+    captured_conv_id = conversation_id or ""
+    streamed_any_delta = False
+    collected_text: list[str] = []
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(BACKEND_DIR),
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        while True:
+            raw_line = await asyncio.wait_for(
+                proc.stdout.readline(), timeout=timeout_seconds
+            )
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            ev_type = ev.get("type")
+            if ev_type == "init":
+                sid = str(ev.get("session_id") or "").strip()
+                if sid:
+                    captured_conv_id = sid
+            elif ev_type == "message" and ev.get("role") == "assistant":
+                chunk = ev.get("content") or ""
+                if isinstance(chunk, str) and chunk:
+                    streamed_any_delta = True
+                    collected_text.append(chunk)
+                    yield {"type": "token", "text": chunk}
+            elif ev_type == "tool_use":
+                tname = str(ev.get("tool_name") or ev.get("name") or "tool")
+                tparams = ev.get("parameters") if isinstance(ev.get("parameters"), dict) else {}
+                yield {
+                    "type": "status",
+                    "tool": tname,
+                    "label": _describe_agy_tool(tname, tparams),
+                }
+            elif ev_type == "error":
+                msg = str(ev.get("message") or ev.get("error") or "Gemini CLI returned an error.")
+                yield {
+                    "type": "_turn_error",
+                    "message": msg,
+                    "streamed_any_delta": streamed_any_delta,
+                }
+                return
+            elif ev_type == "result":
+                sid = str(ev.get("session_id") or "").strip()
+                if sid:
+                    captured_conv_id = sid
+                if str(ev.get("status") or "").lower() == "error":
+                    yield {
+                        "type": "_turn_error",
+                        "message": str(ev.get("error") or "Gemini CLI returned an error."),
+                        "streamed_any_delta": streamed_any_delta,
+                    }
+                    return
+                stats = ev.get("stats") or ev.get("usage") or {}
+                yield {
+                    "type": "_turn_result",
+                    "conversation_id": captured_conv_id,
+                    "response": str(ev.get("response") or "".join(collected_text)),
+                    "usage": {
+                        "input_tokens": stats.get("input_tokens", 0) or 0,
+                        "output_tokens": stats.get("output_tokens", 0) or 0,
+                        "cache_read_tokens": stats.get("cached", 0) or 0,
+                    },
+                    "streamed_any_delta": streamed_any_delta,
+                }
+                break
+
+        await proc.wait()
+        if proc.returncode and proc.returncode != 0 and not streamed_any_delta:
+            stderr_text = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if proc.stderr
+                else ""
+            )
+            yield {
+                "type": "_turn_error",
+                "message": f"Gemini CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "streamed_any_delta": streamed_any_delta,
+            }
+        elif not collected_text and proc.returncode == 0:
+            yield {
+                "type": "_turn_result",
+                "conversation_id": captured_conv_id,
+                "response": "",
+                "usage": {},
+                "streamed_any_delta": streamed_any_delta,
+            }
+
+    except asyncio.TimeoutError:
+        if proc and proc.returncode is None:
+            proc.kill()
+        yield {
+            "type": "_turn_error",
+            "message": "Request timed out. Try again or shorten the query.",
+            "streamed_any_delta": streamed_any_delta,
+        }
+    except Exception as exc:
+        if proc and proc.returncode is None:
+            proc.kill()
+        logger.exception("Error streaming from gemini CLI")
+        yield {
+            "type": "_turn_error",
+            "message": f"Gemini CLI error: {exc}",
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+
+async def _run_codex_turn(
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Execute one turn via OpenAI Codex CLI (`codex exec --json --skip-git-repo-check --search -`)."""
+    del conversation_id  # Codex exec runs statelessly with recent history in prompt
+    cmd = [bin_path, "exec", "--json", "--skip-git-repo-check", "--search"]
+    if model:
+        cmd.extend(["-m", model])
+    cmd.append("-")
+
+    proc: asyncio.subprocess.Process | None = None
+    streamed_any_delta = False
+    collected_text: list[str] = []
+    usage: dict[str, int] = {}
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(BACKEND_DIR),
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        while True:
+            raw_line = await asyncio.wait_for(
+                proc.stdout.readline(), timeout=timeout_seconds
+            )
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            ev_type = ev.get("type")
+            if ev_type in ("item.delta", "agent_message_delta"):
+                delta = str(ev.get("delta") or "")
+                if delta:
+                    streamed_any_delta = True
+                    collected_text.append(delta)
+                    yield {"type": "token", "text": delta}
+            elif ev_type == "item.started":
+                item = ev.get("item") or {}
+                itype = str(item.get("type") or "")
+                if itype == "command_execution":
+                    cmd_str = str(item.get("command") or "")
+                    yield {
+                        "type": "status",
+                        "tool": "run_command",
+                        "label": _describe_agy_tool("run_command", {"CommandLine": cmd_str}),
+                    }
+                elif itype == "web_search":
+                    q = str(item.get("query") or "")
+                    yield {
+                        "type": "status",
+                        "tool": "search_web",
+                        "label": f"Searching web: {q[:60]}..." if q else "Searching web...",
+                    }
+            elif ev_type == "item.completed":
+                item = ev.get("item") or {}
+                if item.get("type") == "agent_message":
+                    text = str(item.get("text") or "")
+                    if text and not streamed_any_delta:
+                        streamed_any_delta = True
+                        collected_text.append(text)
+                        yield {"type": "token", "text": text}
+            elif ev_type == "turn.completed":
+                u = ev.get("usage") or {}
+                usage = {
+                    "input_tokens": u.get("input_tokens", 0) or 0,
+                    "output_tokens": u.get("output_tokens", 0) or 0,
+                    "cache_read_tokens": u.get("cached_input_tokens", 0) or 0,
+                }
+            elif ev_type in ("turn.failed", "error"):
+                err = ev.get("error")
+                msg = (
+                    err.get("message")
+                    if isinstance(err, dict)
+                    else str(err or ev.get("message") or "Codex CLI returned an error.")
+                )
+                yield {
+                    "type": "_turn_error",
+                    "message": msg,
+                    "streamed_any_delta": streamed_any_delta,
+                }
+                return
+
+        await proc.wait()
+        if proc.returncode and proc.returncode != 0 and not streamed_any_delta:
+            stderr_text = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if proc.stderr
+                else ""
+            )
+            yield {
+                "type": "_turn_error",
+                "message": f"Codex CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "streamed_any_delta": streamed_any_delta,
+            }
+            return
+
+        yield {
+            "type": "_turn_result",
+            "conversation_id": "",
+            "response": "".join(collected_text),
+            "usage": usage,
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+    except asyncio.TimeoutError:
+        if proc and proc.returncode is None:
+            proc.kill()
+        yield {
+            "type": "_turn_error",
+            "message": "Request timed out. Try again or shorten the query.",
+            "streamed_any_delta": streamed_any_delta,
+        }
+    except Exception as exc:
+        if proc and proc.returncode is None:
+            proc.kill()
+        logger.exception("Error streaming from codex CLI")
+        yield {
+            "type": "_turn_error",
+            "message": f"Codex CLI error: {exc}",
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+
+async def _run_claude_turn(
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Execute one turn via Claude Code CLI (`claude -p --output-format stream-json --verbose`)."""
+    cmd = [
+        bin_path,
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--dangerously-skip-permissions",
+    ]
+    if model:
+        cmd.extend(["--model", model])
+    if conversation_id:
+        cmd.extend(["--resume", conversation_id])
+
+    proc: asyncio.subprocess.Process | None = None
+    captured_conv_id = conversation_id or ""
+    streamed_any_delta = False
+    collected_text: list[str] = []
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(BACKEND_DIR),
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        while True:
+            raw_line = await asyncio.wait_for(
+                proc.stdout.readline(), timeout=timeout_seconds
+            )
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            ev_type = ev.get("type")
+            if ev_type == "system" and ev.get("subtype") == "init":
+                sid = str(ev.get("session_id") or "").strip()
+                if sid:
+                    captured_conv_id = sid
+            elif ev_type == "stream_event":
+                inner = ev.get("event") or {}
+                if inner.get("type") == "content_block_delta":
+                    delta_obj = inner.get("delta") or {}
+                    if delta_obj.get("type") == "text_delta":
+                        chunk = str(delta_obj.get("text") or "")
+                        if chunk:
+                            streamed_any_delta = True
+                            collected_text.append(chunk)
+                            yield {"type": "token", "text": chunk}
+            elif ev_type == "assistant":
+                msg = ev.get("message") or {}
+                for block in msg.get("content") or []:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "tool_use":
+                        tname = str(block.get("name") or "tool")
+                        tinput = block.get("input") if isinstance(block.get("input"), dict) else {}
+                        norm_name = "run_command" if tname.lower() == "bash" else tname
+                        norm_params = (
+                            {"CommandLine": tinput.get("command", "")}
+                            if norm_name == "run_command"
+                            else tinput
+                        )
+                        yield {
+                            "type": "status",
+                            "tool": tname,
+                            "label": _describe_agy_tool(norm_name, norm_params),
+                        }
+            elif ev_type == "result":
+                sid = str(ev.get("session_id") or "").strip()
+                if sid:
+                    captured_conv_id = sid
+                if ev.get("is_error") or ev.get("subtype") == "error_during_execution":
+                    yield {
+                        "type": "_turn_error",
+                        "message": str(ev.get("result") or "Claude CLI returned an error."),
+                        "streamed_any_delta": streamed_any_delta,
+                    }
+                    return
+                u = ev.get("usage") or {}
+                yield {
+                    "type": "_turn_result",
+                    "conversation_id": captured_conv_id,
+                    "response": str(ev.get("result") or "".join(collected_text)),
+                    "usage": {
+                        "input_tokens": u.get("input_tokens", 0) or 0,
+                        "output_tokens": u.get("output_tokens", 0) or 0,
+                        "cache_read_tokens": u.get("cache_read_input_tokens", 0) or 0,
+                    },
+                    "streamed_any_delta": streamed_any_delta,
+                }
+                break
+
+        await proc.wait()
+        if proc.returncode and proc.returncode != 0 and not streamed_any_delta:
+            stderr_text = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if proc.stderr
+                else ""
+            )
+            yield {
+                "type": "_turn_error",
+                "message": f"Claude CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "streamed_any_delta": streamed_any_delta,
+            }
+
+    except asyncio.TimeoutError:
+        if proc and proc.returncode is None:
+            proc.kill()
+        yield {
+            "type": "_turn_error",
+            "message": "Request timed out. Try again or shorten the query.",
+            "streamed_any_delta": streamed_any_delta,
+        }
+    except Exception as exc:
+        if proc and proc.returncode is None:
+            proc.kill()
+        logger.exception("Error streaming from claude CLI")
+        yield {
+            "type": "_turn_error",
+            "message": f"Claude CLI error: {exc}",
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+
+async def _run_cli_turn(
+    provider: str,
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    if provider == "gemini":
+        runner = _run_gemini_turn
+    elif provider == "codex":
+        runner = _run_codex_turn
+    elif provider == "claude":
+        runner = _run_claude_turn
+    else:
+        runner = _run_agy_turn
+
+    async for ev in runner(
+        bin_path,
+        model=model,
+        prompt=prompt,
+        timeout_seconds=timeout_seconds,
+        conversation_id=conversation_id,
+    ):
+        yield ev
+
+
 async def stream_poe2_chat(
     history: list[dict[str, str]],
     mode: str = "auto",
@@ -576,13 +1055,18 @@ async def stream_poe2_chat(
     attached_elements: list[dict[str, Any]] | None = None,
     loaded_build: dict[str, Any] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Run Gemini 4 Neon via `agy` CLI over stdin (`stream-json`) with stateful `--conversation` resume + smart context budgeting."""
+    """Run the configured local CLI (`agy`, `gemini`, `codex`, or `claude`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
-    agy_path = shutil.which(settings.agy_bin)
-    if not agy_path:
+    provider = settings.cli_provider
+    cli_bin = settings.active_cli_bin()
+    bin_path = shutil.which(cli_bin)
+    if not bin_path:
         yield {
             "type": "error",
-            "message": f"`{settings.agy_bin}` CLI was not found in PATH. Install it and sign in first.",
+            "message": (
+                f"`{cli_bin}` CLI (CLI_PROVIDER={provider}) was not found in PATH. "
+                "Install it and sign in, or switch CLI_PROVIDER in backend/.env."
+            ),
         }
         return
 
@@ -592,20 +1076,22 @@ async def stream_poe2_chat(
 
     latest_user_text = history[-1].get("content", "")
     model, route_reason = select_model(latest_user_text, mode, sources_mode=sources_mode)
-    yield {"type": "meta", "model": model, "route_reason": route_reason}
+    display_model = model or f"{provider} (default)"
+    yield {"type": "meta", "model": display_model, "route_reason": route_reason}
 
-    # Load existing session memory & agy conversation state
+    # Load existing session memory & provider-scoped CLI conversation state
     active_session = (
         session_store.get_session(session_id, include_messages=False)
         if session_id
         else None
     )
     char_mem = active_session["character_memory"] if active_session else None
-    existing_conv_id = (
+    stored_conv_id = (
         str(active_session.get("agy_conversation_id") or "").strip()
         if active_session
         else ""
     )
+    existing_conv_id = _decode_provider_conv_id(provider, stored_conv_id)
     existing_ctx_hash = (
         str(active_session.get("agy_context_hash") or "").strip()
         if active_session
@@ -698,12 +1184,12 @@ async def stream_poe2_chat(
 
     yield {
         "type": "status",
-        "tool": "agy",
+        "tool": provider,
         "label": "Analyzing build data and live PoE 2 sources...",
     }
 
     current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode)
-    use_resume = bool(existing_conv_id)
+    use_resume = bool(existing_conv_id) and provider in ("agy", "gemini", "claude")
 
     if use_resume:
         prompt = _build_resumed_prompt(
@@ -732,12 +1218,14 @@ async def stream_poe2_chat(
     captured_conv_id = existing_conv_id
     turn_succeeded = False
     retry_fresh = False
+    cli_timeout = settings.active_cli_timeout()
 
-    async for ev in _run_agy_turn(
-        agy_path=agy_path,
+    async for ev in _run_cli_turn(
+        provider=provider,
+        bin_path=bin_path,
         model=model,
         prompt=prompt,
-        timeout_seconds=settings.agy_timeout_seconds,
+        timeout_seconds=cli_timeout,
         conversation_id=existing_conv_id if use_resume else None,
     ):
         etype = ev.get("type")
@@ -761,7 +1249,8 @@ async def stream_poe2_chat(
         elif etype == "_turn_error":
             if use_resume and not ev.get("streamed_any_delta"):
                 logger.warning(
-                    "Resuming agy conversation %s failed (%s); falling back to a fresh session.",
+                    "Resuming %s conversation %s failed (%s); falling back to a fresh session.",
+                    provider,
                     existing_conv_id,
                     ev.get("message"),
                 )
@@ -780,11 +1269,12 @@ async def stream_poe2_chat(
             loaded_build=loaded_build,
             precomputed_blocks=precomputed_blocks,
         )
-        async for ev in _run_agy_turn(
-            agy_path=agy_path,
+        async for ev in _run_cli_turn(
+            provider=provider,
+            bin_path=bin_path,
             model=model,
             prompt=fresh_prompt,
-            timeout_seconds=settings.agy_timeout_seconds,
+            timeout_seconds=cli_timeout,
             conversation_id=None,
         ):
             etype = ev.get("type")
@@ -810,7 +1300,11 @@ async def stream_poe2_chat(
                 return
 
     if turn_succeeded and session_id and active_session and captured_conv_id:
-        session_store.set_agy_state(session_id, captured_conv_id, current_ctx_hash)
+        session_store.set_agy_state(
+            session_id,
+            _encode_provider_conv_id(provider, captured_conv_id),
+            current_ctx_hash,
+        )
 
     sources = _dedupe_sources(sources)
     final_answer = "".join(collected_tokens).strip()

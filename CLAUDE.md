@@ -6,7 +6,7 @@ See [`AGENTS.md`](AGENTS.md) for the full architecture map and commands, and [`S
 Use [`.claude/skills/poe2-oracle/SKILL.md`](.claude/skills/poe2-oracle/SKILL.md) whenever working with PoE 2 passive tree pathing, wiki/Cargo lookups, PoB2 imports, or item DPS parsing.
 
 ## Core Rules
-- This repo uses the local `agy` CLI (`Gemini 4 Neon`) and free local PoE 2 engines — do **not** configure `ANTHROPIC_API_KEY`.
+- This repo runs locally via a user-selected CLI (`agy`, `gemini`, `codex`, or `claude` via `CLI_PROVIDER` in `backend/.env`) and free local PoE 2 engines — during setup, always follow [`SETUP.md`](SETUP.md) and ask the user which CLI runtime they want to use.
 - Always run backend pytest (`backend/.venv/Scripts/pytest.exe -v` on Windows or `backend/.venv/bin/pytest -v` on macOS/Linux) after editing `backend/`.
 - Rebuild the static frontend (`NEXT_PUBLIC_API_URL="" npm run build` in `frontend/`) after editing `frontend/` so the single-server desktop app serves the updated UI.
 - Never commit `backend/.env` or `backend/data/sessions.db`.

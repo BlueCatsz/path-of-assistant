@@ -2,14 +2,19 @@
 
 > **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / Gemini CLI):**
 > Read this file from top to bottom and execute every step in order for the user's operating system.
-> - Do **NOT** configure `ANTHROPIC_API_KEY` or paid Anthropic API calls — `main` runs **100% locally via the `agy` CLI (`Gemini 4 Neon`)** plus free deterministic PoE 2 tools.
+> - **REQUIRED FIRST STEP — ASK THE USER:** Before configuring `backend/.env`, **always ask the user** which local AI CLI they want to use as the app's runtime (`agy`, `gemini`, `codex`, or `claude`). Do **NOT** auto-pick silently.
+> - Do **NOT** ask for paid LLM API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.) — this app runs **100% locally via the user's chosen CLI** plus free deterministic PoE 2 tools.
 > - After setup, use the bundled PoE 2 Oracle skill (`.agents/skills/poe2-oracle/SKILL.md` / `.claude/skills/poe2-oracle/SKILL.md`) whenever working on PoE 2 data, passive tree queries, or build debugging.
 
 ---
 
 ## 1. Architecture Overview
 
-- **LLM Engine (`backend/app/agent.py`):** Local **`agy` CLI** (`gemini-4-neon-low` / `medium` / `high`) invoked by FastAPI via `stream-json` with multi-turn tool use (`search_web`, `read_url_content`, and local `backend/scripts/poe2_tool.py`).
+- **LLM Engine (`backend/app/agent.py`):** Configurable local AI CLI runtime (`CLI_PROVIDER` in `backend/.env`), supporting:
+  - **`agy`** — Antigravity CLI (`gemini-4-neon-low` / `medium` / `high`) via `stream-json` *(default)*
+  - **`gemini`** — Google Gemini CLI (`gemini-2.5-flash` / `gemini-2.5-pro`) via `stream-json`
+  - **`codex`** — OpenAI Codex CLI (`codex exec --json`)
+  - **`claude`** — Claude Code CLI (`claude -p --output-format stream-json`) *(see ToS warning below)*
 - **Deterministic PoE 2 Engines (100% Free, Local):**
   - `backend/data/tree.json`: Full PoE 2 v1.0 Passive Skill Tree (5,422 nodes, x/y coordinates, BFS shortest-path & stat aggregation).
   - `backend/app/item_parser.py`: Deterministic PoE 2 `Ctrl+C` item DPS & resistance calculator.
@@ -22,16 +27,42 @@
 
 ---
 
-## 2. Prerequisites Check
+## 2. Choose Your Local CLI Runtime & Prerequisites Check
 
-Verify all 3 runtimes are installed and authenticated before proceeding:
+### Step 2.1 — Ask the User Which Local CLI Runtime to Use
+**AI Agent Instruction:** Ask the user directly which CLI runtime they want to configure for this app, and wait for their answer before writing `backend/.env`:
+
+1. **Antigravity (`agy`)** *(Recommended — default, Gemini 4 Neon, permitted local binary usage)*
+2. **Google Gemini CLI (`gemini`)** *(Open-source Google CLI, free Google account tier available)*
+3. **OpenAI Codex CLI (`codex`)** *(Uses your local Codex CLI installation)*
+4. **Claude Code CLI (`claude`)** *(⚠️ **Anthropic ToS Warning:** Anthropic prohibits routing consumer Claude Pro/Max OAuth subscriptions through third-party apps and may suspend accounts. Only choose `claude` if you accept this risk or authenticate Claude Code via `ANTHROPIC_API_KEY`.)*
+
+### Step 2.2 — Verify Base Runtimes & Chosen CLI
+Verify Python, Node.js, and the **user's chosen CLI** are installed and authenticated before proceeding:
 
 ```bash
 python --version    # Requires Python 3.11+ (use python3 on macOS/Linux)
 node --version      # Requires Node.js 20+
-agy --version       # Requires Antigravity CLI (agy)
-agy models          # Must list gemini-4-neon-low / medium / high (if not logged in, ask the user to run `agy login`)
 ```
+
+Then verify **only the CLI the user selected**:
+- If **`agy`**:
+  ```bash
+  agy --version
+  agy models          # Must list gemini-4-neon-low / medium / high (if not logged in, ask the user to run `agy login`)
+  ```
+- If **`gemini`**:
+  ```bash
+  gemini --version    # If not logged in, ask the user to run `gemini` once to complete Google login
+  ```
+- If **`codex`**:
+  ```bash
+  codex --version     # If not logged in, ask the user to run `codex login`
+  ```
+- If **`claude`**:
+  ```bash
+  claude --version    # Confirm the user acknowledges the Anthropic ToS warning above
+  ```
 
 ---
 
@@ -56,21 +87,58 @@ cp .env.example .env
 ```
 
 ### Configure `backend/.env`
-Ensure `backend/.env` contains:
+Write the block matching the **user's chosen CLI** into `backend/.env`:
+
+- **Option A — Antigravity (`agy`):**
 ```env
+CLI_PROVIDER=agy
 AGY_BIN=agy
 AGY_FAST_MODEL=gemini-4-neon-low
 AGY_AUTO_MODEL=gemini-4-neon-medium
 AGY_DEEP_MODEL=gemini-4-neon-high
 AGY_TIMEOUT_SECONDS=120
+```
 
+- **Option B — Google Gemini CLI (`gemini`):**
+```env
+CLI_PROVIDER=gemini
+GEMINI_BIN=gemini
+GEMINI_FAST_MODEL=gemini-2.5-flash
+GEMINI_AUTO_MODEL=gemini-2.5-pro
+GEMINI_DEEP_MODEL=gemini-2.5-pro
+CLI_TIMEOUT_SECONDS=120
+```
+
+- **Option C — OpenAI Codex CLI (`codex`):**
+```env
+CLI_PROVIDER=codex
+CODEX_BIN=codex
+# Leave model values blank to use your Codex CLI default model, or override them
+CODEX_FAST_MODEL=
+CODEX_AUTO_MODEL=
+CODEX_DEEP_MODEL=
+CLI_TIMEOUT_SECONDS=120
+```
+
+- **Option D — Claude Code CLI (`claude`):**
+```env
+CLI_PROVIDER=claude
+CLAUDE_BIN=claude
+CLAUDE_FAST_MODEL=haiku
+CLAUDE_AUTO_MODEL=sonnet
+CLAUDE_DEEP_MODEL=opus
+CLI_TIMEOUT_SECONDS=120
+```
+
+Common settings (keep in `backend/.env` for all options):
+```env
 # Optional
 REDIS_URL=
 CACHE_TTL_SECONDS=43200
 MAX_PAGE_CHARS=12000
 CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:8765
 ```
-*(Do NOT ask for or configure an `ANTHROPIC_API_KEY`.)*
+*(Do NOT ask for or configure paid LLM API keys.)*
 
 ### Refresh PoE 2 Passive Skill Tree (Optional — `tree.json` is already bundled)
 To update `backend/data/tree.json` for a newer PoE 2 patch:
@@ -88,7 +156,7 @@ To update `backend/data/tree.json` for a newer PoE 2 patch:
 # macOS / Linux
 ./.venv/bin/pytest -v
 ```
-Expected: All tests pass (`test_item_parser.py`, `test_passive_tree.py`, `test_pob_parser.py`, `test_sessions.py`).
+Expected: All tests pass (`test_cli_providers.py`, `test_item_parser.py`, `test_passive_tree.py`, `test_pob_parser.py`, `test_sessions.py`).
 
 ---
 
@@ -159,7 +227,7 @@ curl -s http://127.0.0.1:8765/api/passive-tree/layout | head -c 300
 ```
 *(On Windows PowerShell, use `Invoke-WebRequest -Uri http://127.0.0.1:8765/api/health -UseBasicParsing`.)*
 
-- `backend_engine` must be `"agy-cli"` and `agy_cli_found` must be `true`.
+- `backend_engine` must match `<chosen-provider>-cli` (e.g. `"agy-cli"`, `"gemini-cli"`, `"codex-cli"`, or `"claude-cli"`) and `cli_found` must be `true`.
 - `passive_tree.nodes` must be `> 4000`.
 
 ---

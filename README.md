@@ -1,6 +1,6 @@
 # PoE 2 Assistant
 
-An open-source, local-first **Path of Exile 2** build strategist, visual character workspace, and mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** (powered locally via Antigravity `agy` CLI + Gemini 4 Neon, plus deterministic PoE 2 engines).
+An open-source, local-first **Path of Exile 2** build strategist, visual character workspace, and mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `gemini`, `codex`, or `claude`) plus deterministic PoE 2 engines.
 
 ![PoE 2 Assistant Workspace](assets/screenshot.jpg)
 
@@ -23,8 +23,10 @@ An open-source, local-first **Path of Exile 2** build strategist, visual charact
   - **Passive Tree Graph Engine:** Exact BFS shortest-path point cost and summed route stats across all 5,422 nodes.
   - **`Ctrl+C` Item DPS & Resistance Parser:** Deterministic pDPS, eDPS, Total DPS, Crit, and Resistance calculations before the LLM analyzes your gear.
   - **`poe2wiki.net` MediaWiki + Cargo API:** Live structured item & skill database queries with 12-hour caching.
-- **Multi-Agent Ready (Antigravity, Claude Code, Codex, Cursor, Gemini CLI):**
-  - Includes [`SETUP.md`](SETUP.md), [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md), and cross-agent skills in [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) and [`.claude/skills/poe2-oracle/SKILL.md`](.claude/skills/poe2-oracle/SKILL.md).
+- **Pluggable Local CLI Runtime (`CLI_PROVIDER`):**
+  - Choose your local CLI during setup: **Antigravity (`agy`)** *(recommended default)*, **Google Gemini CLI (`gemini`)**, **OpenAI Codex CLI (`codex`)**, or **Claude Code CLI (`claude`)** *(⚠️ note: Anthropic's Consumer ToS prohibits routing Pro/Max OAuth subscriptions through third-party apps; use `claude` CLI at your own risk or with API auth)*.
+- **Multi-Agent Ready for Setup & Development (Antigravity, Claude Code, Codex, Cursor, Gemini CLI):**
+  - Includes [`SETUP.md`](SETUP.md) (your agent asks which local CLI you want to use), [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md), and cross-agent skills in [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) and [`.claude/skills/poe2-oracle/SKILL.md`](.claude/skills/poe2-oracle/SKILL.md).
 
 ---
 
@@ -44,7 +46,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (takes ~2 minutes on Windows, macOS, o
 poe2-assistant/
 ├── backend/
 │   ├── app/
-│   │   ├── agent.py              # agy CLI streaming agent + tool orchestration
+│   │   ├── agent.py              # Local CLI streaming agent (agy/gemini/codex/claude) + tool orchestration
 │   │   ├── main.py               # FastAPI server + static frontend host
 │   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS parser

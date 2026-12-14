@@ -1,13 +1,13 @@
 # AGENTS.md — PoE 2 Build & Mechanics Oracle
 
-This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI backend + Next.js static frontend) powered by the local `agy` CLI (`Gemini 4 Neon`) and deterministic PoE 2 tools.
+This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI backend + Next.js static frontend) powered by a configurable local AI CLI (`agy`, `gemini`, `codex`, or `claude` via `CLI_PROVIDER`) and deterministic PoE 2 tools.
 
 ## Key Guides & Skills
-- **First-time setup or environment troubleshooting:** Follow [`SETUP.md`](SETUP.md) step by step. Do **not** ask for or configure `ANTHROPIC_API_KEY` (this repo uses the local `agy` CLI).
+- **First-time setup or environment troubleshooting:** Follow [`SETUP.md`](SETUP.md) step by step — **ask the user** which local CLI runtime (`agy`, `gemini`, `codex`, or `claude`) they want to use before configuring `backend/.env`. Do **not** ask for paid LLM API keys.
 - **PoE 2 Data & Mechanics Skill:** Read [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) whenever querying PoE 2 passives, items, skills, wiki data, or debugging build imports.
 
 ## Architecture Quick Map
-- `backend/app/agent.py` — Streams responses from `agy` CLI (`stream-json`) and injects deterministic PoE 2 precomputations, Build Memory, and dragged build elements.
+- `backend/app/agent.py` — Streams responses from the configured local CLI (`agy`, `gemini`, `codex`, or `claude`) and injects deterministic PoE 2 precomputations, Build Memory, and dragged build elements.
 - `backend/app/main.py` — FastAPI API (`/api/chat`, `/api/sessions`, `/api/mobalytics/parse`, `/api/pob/import`, `/api/pob/refresh`, `/api/passive-tree/layout`) + serves static `frontend/out`.
 - `backend/app/passive_tree.py` + `backend/data/tree.json` — PoE 2 v1.0 Passive Skill Tree (5,422 nodes, BFS shortest-path & stat aggregation).
 - `backend/app/item_parser.py` — Deterministic PoE 2 `Ctrl+C` item DPS & resistance parser.
