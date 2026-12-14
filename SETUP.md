@@ -17,7 +17,7 @@
   - `backend/app/tools/wiki.py`: Official `poe2wiki.net` MediaWiki + Cargo JSON API (12h cache).
   - `backend/app/sessions.py`: Local SQLite database (`backend/data/sessions.db`, gitignored) storing isolated **Build Environments**, chat sessions, and pinned character memory.
 - **Visual Mobalytics Build Inspector (`backend/app/mobalytics_parser.py`):**
-  - Optional: extracts `.avif` item artwork, skill/support links, and passive nodes from any `https://mobalytics.gg/poe-2/builds/...` URL via Firecrawl v2 (free tier available at `firecrawl.dev`).
+  - Extracts `.avif` item artwork, skill/support links, and passive nodes from `https://mobalytics.gg/poe-2/builds/...` URLs (12h cache).
 - **Single-Server Desktop App:** Next.js frontend is exported statically to `frontend/out` and served directly by FastAPI on `http://127.0.0.1:8765`.
 
 ---
@@ -64,17 +64,13 @@ AGY_AUTO_MODEL=gemini-4-neon-medium
 AGY_DEEP_MODEL=gemini-4-neon-high
 AGY_TIMEOUT_SECONDS=120
 
-# Optional: Required ONLY to visually extract items/images from Mobalytics build URLs (free tier at firecrawl.dev)
-FIRECRAWL_API_KEY=
-
 # Optional
-TAVILY_API_KEY=
 REDIS_URL=
 CACHE_TTL_SECONDS=43200
 MAX_PAGE_CHARS=12000
 CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:8765
 ```
-*(If the user provides a `FIRECRAWL_API_KEY`, write it into `backend/.env`. Do NOT ask for an `ANTHROPIC_API_KEY`.)*
+*(Do NOT ask for or configure an `ANTHROPIC_API_KEY`.)*
 
 ### Refresh PoE 2 Passive Skill Tree (Optional — `tree.json` is already bundled)
 To update `backend/data/tree.json` for a newer PoE 2 patch:

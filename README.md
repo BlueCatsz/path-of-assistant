@@ -16,7 +16,7 @@ An open-source, local-first **Path of Exile 2** build strategist, visual charact
   - Import from a PoB2 share code, `pobb.in` link, or **1-click local PoB2 XML refresh** directly from your PC.
   - Automatically enriches items, skills, and support gems with real `poe2wiki.net` artwork and syncs your character into Build Memory.
 - **Visual Mobalytics Build Inspector:**
-  - Paste any `mobalytics.gg/poe-2/builds/...` URL to extract items, skills, passives, and guide notes (optional `FIRECRAWL_API_KEY`).
+  - Paste any `mobalytics.gg/poe-2/builds/...` URL to extract items, skills, passives, and guide notes.
 - **Build Environments & Persistent Memory (SQLite):**
   - Organize separate builds/characters into isolated environments with persistent chat history, stateful `agy` CLI conversation resume, smart context budgeting, and pinned Build Memory (`backend/data/sessions.db`).
 - **Deterministic Local PoE 2 Tools (`backend/scripts/poe2_tool.py`):**
