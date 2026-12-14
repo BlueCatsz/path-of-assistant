@@ -5,6 +5,7 @@ import base64
 import logging
 import os
 import re
+import sys
 import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
@@ -537,22 +538,73 @@ async def _enrich_pob_icons(build: dict[str, Any]) -> None:
         logger.warning("PoB2 wiki icon enrichment failed (non-fatal): %s", exc)
 
 
+def _get_windows_documents_dirs() -> list[Path]:
+    """Resolve the real Windows Documents directory regardless of OS language or OneDrive redirection."""
+    dirs: list[Path] = []
+    if sys.platform != "win32":
+        return dirs
+
+    # 1. Windows Shell API (CSIDL_PERSONAL = 5) — handles localized folders (Belgeler, Dokumente, etc.) & OneDrive
+    try:
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0 and buf.value:
+            dirs.append(Path(buf.value))
+    except Exception:
+        pass
+
+    # 2. Windows Registry User Shell Folders / Shell Folders ("Personal")
+    try:
+        import winreg
+
+        for subkey in (
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders",
+        ):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+                    val, _ = winreg.QueryValueEx(key, "Personal")
+                    if val:
+                        dirs.append(Path(os.path.expandvars(str(val))))
+            except OSError:
+                continue
+    except Exception:
+        pass
+
+    return dirs
+
+
 def find_local_pob2_builds() -> list[dict[str, Any]]:
-    """Find saved Path of Building 2 .xml build files in the user's Documents folder."""
+    """Find saved Path of Building 2 .xml build files across OS-localized Documents and PoB2 folders."""
     home = Path.home()
-    candidate_dirs = [
-        home / "Documents" / "Path of Building (PoE2)" / "Builds",
-        home / "OneDrive" / "Documents" / "Path of Building (PoE2)" / "Builds",
-    ]
+    candidate_dirs: list[Path] = []
+
+    # Optional explicit override via env var
+    custom_dir = os.environ.get("POB2_BUILDS_DIR", "").strip()
+    if custom_dir:
+        candidate_dirs.append(Path(os.path.expandvars(custom_dir)))
+
+    # Real Windows Documents folder(s) (handles Turkish 'Belgeler', German 'Dokumente', OneDrive, etc.)
+    for docs_dir in _get_windows_documents_dirs():
+        candidate_dirs.append(docs_dir / "Path of Building (PoE2)" / "Builds")
+        candidate_dirs.append(docs_dir / "Path of Building Community (PoE2)" / "Builds")
+
+    # Standard fallbacks (English Windows, macOS, Linux, OneDrive, AppData)
+    base_homes = [home]
     userprofile = os.environ.get("USERPROFILE")
     if userprofile:
-        up = Path(userprofile)
-        candidate_dirs.extend(
-            [
-                up / "Documents" / "Path of Building (PoE2)" / "Builds",
-                up / "OneDrive" / "Documents" / "Path of Building (PoE2)" / "Builds",
-            ]
-        )
+        base_homes.append(Path(userprofile))
+
+    for base in base_homes:
+        for docs_sub in ("Documents", "OneDrive/Documents", "Belgeler", "OneDrive/Belgeler"):
+            candidate_dirs.append(base / docs_sub / "Path of Building (PoE2)" / "Builds")
+            candidate_dirs.append(base / docs_sub / "Path of Building Community (PoE2)" / "Builds")
+
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        candidate_dirs.append(Path(appdata) / "Path of Building Community (PoE2)" / "Builds")
+        candidate_dirs.append(Path(appdata) / "Path of Building (PoE2)" / "Builds")
 
     found: list[dict[str, Any]] = []
     seen: set[str] = set()

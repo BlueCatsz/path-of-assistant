@@ -243,7 +243,7 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"PoB2 dosyası okunamadı: {exc}")
+        raise HTTPException(status_code=500, detail=f"Failed to read PoB2 file: {exc}")
 
     v0 = build["variants"][0] if build.get("variants") else {}
     passives = v0.get("passives") or {}
@@ -291,7 +291,7 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
 
     if updated_session is None:
         updated_session = session_store.create_session(
-            title=f"{env_title} — Karakter",
+            title=f"{env_title} — Character",
             character_memory=mem,
             env_key=env_key,
             env_title=env_title,
