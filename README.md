@@ -1,10 +1,10 @@
-# PoE 2 Assistant (Path of Assistant)
+# Path of Assistant (PoE 2 Assistant)
 
-**Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev)
+**Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/)
 
-An open-source, local-first **Path of Exile 2** build strategist, visual character workspace, and mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `gemini`, `codex`, or `claude`) plus deterministic PoE 2 engines.
+**Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `gemini`, `codex`, or `claude`) plus deterministic PoE 2 engines.
 
-![PoE 2 Assistant Workspace](assets/screenshot.jpg)
+![Path of Assistant Workspace](assets/screenshot.jpg)
 
 ---
 
@@ -46,7 +46,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (takes ~2 minutes on Windows, macOS, o
 ## Project Structure
 
 ```text
-poe2-assistant/
+path-of-assistant/
 ├── backend/
 │   ├── app/
 │   │   ├── agent.py              # Local CLI streaming agent (agy/gemini/codex/claude) + tool orchestration

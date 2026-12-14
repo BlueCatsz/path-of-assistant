@@ -1,7 +1,13 @@
 User-agent: *
 Allow: /
 
-# Explicitly welcome AI search & GEO crawlers
+# Search & AI/GEO crawlers
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
 User-agent: GPTBot
 Allow: /
 

@@ -3,8 +3,8 @@
 > Open-source, local-first Path of Exile 2 build guide workspace, Path of Building 2 (PoB2) companion, and AI build strategist with zero paid LLM API keys required.
 
 - Website: https://pathofassistant.ariftahab.dev/
-- GitHub Repository: https://github.com/ariftahab/poe2-assistant
-- Setup Guide: https://github.com/ariftahab/poe2-assistant/blob/main/SETUP.md
+- GitHub Repository: https://github.com/ariftahab/path-of-assistant
+- Setup Guide: https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md
 - Path of Building Community (PoE 2): https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2
 - License: MIT
 
@@ -17,5 +17,5 @@ Path of Assistant (also known as PoE 2 Assistant) is a single-server desktop web
 - **Visual Build Workspace:** Equipment Paperdoll with real `poe2wiki.net` item artwork, 3-column Skills & Support Gems grid, and an interactive 5,422-node Path of Exile 2 v1.0 Passive Skill Tree canvas. Any item, skill, gem, or passive node can be dragged or clicked directly into chat.
 - **Mobalytics Build Guide Inspector:** Imports `mobalytics.gg/poe-2/builds/...` build guides into isolated environments with gear, skill links, passives, and guide notes.
 - **Deterministic Local PoE 2 Engines:** Exact BFS shortest-path passive tree routing, `Ctrl+C` in-game item DPS & resistance parser, and live `poe2wiki.net` MediaWiki/Cargo API queries.
-- **Zero Paid API Keys:** Powered by the user's chosen local CLI runtime (`agy`, `codex`, or `claude`).
+- **Zero Paid API Keys:** Powered by the user's chosen local CLI runtime (`agy`, `gemini`, `codex`, or `claude`).
 - **1-Prompt Setup:** Ships with `SETUP.md`, `AGENTS.md`, `CLAUDE.md`, and cross-agent skills so coding agents can install and configure the entire app automatically.
