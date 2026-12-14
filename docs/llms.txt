@@ -13,9 +13,9 @@
 Path of Assistant (also known as PoE 2 Assistant) is a single-server desktop web application (FastAPI + Next.js static export) built for Path of Exile 2 players who want an interactive build guide, character analyzer, and mechanics advisor running locally on their machine.
 
 ### Core Capabilities
-- **Authoritative Path of Building 2 (PoB2) Sync:** Imports PoB2 share codes, `pobb.in` links, and local PoB2 XML files with 1-click refresh. Reads PoB2's datamined `<PlayerStat>` and active `<Config>` values directly (DPS, Life, Energy Shield, Spirit, EHP, and resistances including the active Act resistance penalty and overcap).
+- **Authoritative Path of Building 2 (PoB2) Sync:** Imports PoB2 share codes and local PoB2 XML files with 1-click refresh. Reads PoB2's datamined `<PlayerStat>` and active `<Config>` values directly (DPS, Life, Energy Shield, Spirit, EHP, and resistances including the active Act resistance penalty and overcap).
 - **Visual Build Workspace:** Equipment Paperdoll with real `poe2wiki.net` item artwork, 3-column Skills & Support Gems grid, and an interactive 5,422-node Path of Exile 2 v1.0 Passive Skill Tree canvas. Any item, skill, gem, or passive node can be dragged or clicked directly into chat.
 - **Mobalytics Build Guide Inspector:** Imports `mobalytics.gg/poe-2/builds/...` build guides into isolated environments with gear, skill links, passives, and guide notes.
 - **Deterministic Local PoE 2 Engines:** Exact BFS shortest-path passive tree routing, `Ctrl+C` in-game item DPS & resistance parser, and live `poe2wiki.net` MediaWiki/Cargo API queries.
-- **Zero Paid API Keys:** Powered by the user's chosen local CLI runtime (`agy`, `gemini`, `codex`, or `claude`).
+- **Zero Paid API Keys:** Powered by the user's chosen local CLI runtime (`agy`, `codex`, or `claude`).
 - **1-Prompt Setup:** Ships with `SETUP.md`, `AGENTS.md`, `CLAUDE.md`, and cross-agent skills so coding agents can install and configure the entire app automatically.

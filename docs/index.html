@@ -67,13 +67,13 @@
           "https://pathofassistant.ariftahab.dev/assets/screen-tree.png"
         ],
         "featureList": [
-          "Path of Building 2 (PoB2) share code, pobb.in, and 1-click local XML import",
+          "Path of Building 2 (PoB2) share code and 1-click local XML import",
           "Authoritative PoB2 PlayerStat and Config extraction including Act resistance penalties",
           "Visual Equipment Paperdoll and 3-column Skills and Support Gems grid with poe2wiki.net artwork",
           "Interactive 5,422-node Path of Exile 2 Passive Skill Tree with BFS shortest-path routing",
           "Mobalytics Path of Exile 2 build guide inspector",
           "Deterministic Ctrl+C item DPS and resistance parser",
-          "Zero paid API keys — works with local agy, gemini, codex, or claude CLI"
+          "Zero paid API keys — works with local agy, codex, or claude CLI"
         ]
       },
       {
@@ -97,10 +97,10 @@
           },
           {
             "@type": "Question",
-            "name": "Can I import Path of Exile 2 build guides from Mobalytics or pobb.in?",
+            "name": "Can I import Path of Exile 2 build guides from Mobalytics or Path of Building 2?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. You can paste a Mobalytics PoE 2 build guide URL, a pobb.in link, a raw Path of Building 2 share code, or use 1-click Refresh PoB2 to sync directly from your local Path of Building 2 Builds folder."
+              "text": "Yes. You can paste a Mobalytics PoE 2 build guide URL or a raw Path of Building 2 share code, or use 1-click Refresh PoB2 to sync directly from your local Path of Building 2 Builds folder."
             }
           },
           {
@@ -108,7 +108,7 @@
             "name": "Does PoE 2 Assistant require paid LLM API keys?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. Path of Assistant runs locally as a single FastAPI server and connects to the local AI CLI you choose during setup: Antigravity (agy), Google Gemini CLI (gemini), OpenAI Codex CLI (codex), or Claude Code CLI (claude)."
+              "text": "No. Path of Assistant runs locally as a single FastAPI server and connects to the local AI CLI you choose during setup: Antigravity (agy), OpenAI Codex CLI (codex), or Claude Code CLI (claude)."
             }
           }
         ]
@@ -597,8 +597,8 @@
     /* CLI Runtime Table */
     .cli-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
       margin-top: 24px;
     }
 
@@ -1001,7 +1001,7 @@
           <div class="ledger-main">
             <h3>Authoritative PoB2 PlayerStat &amp; Act Penalty Sync</h3>
             <p>
-              Import via a <strong>pobb.in</strong> share link, raw PoB2 export code, or <strong>1-click Refresh PoB2</strong> directly from your local saved builds folder. Every import reads PoB2's computed <code>&lt;PlayerStat&gt;</code> and active <code>&lt;Config&gt;</code> entries — including your selected Act resistance penalty, boss preset, and overcap values.
+              Import via a raw PoB2 export code or <strong>1-click Refresh PoB2</strong> directly from your local saved builds folder. Every import reads PoB2's computed <code>&lt;PlayerStat&gt;</code> and active <code>&lt;Config&gt;</code> entries — including your selected Act resistance penalty, boss preset, and overcap values.
             </p>
             <div class="stat-preview" aria-label="Sample PoB2 calculated stats bar">
               <span class="s-dps">DPS<b>145,230</b></span>
@@ -1089,14 +1089,6 @@
               <span class="cli-cmd">agy</span>
             </div>
             <p>Recommended default runtime with stateful conversation resume and Gemini 4 Neon model routing.</p>
-          </div>
-
-          <div class="cli-item">
-            <div class="cli-name">
-              <span>Gemini CLI</span>
-              <span class="cli-cmd">gemini</span>
-            </div>
-            <p>Open-source Google Gemini CLI supporting streaming JSON output with a free Google account tier.</p>
           </div>
 
           <div class="cli-item">
@@ -1201,16 +1193,16 @@
           </details>
 
           <details class="faq-item">
-            <summary>Can I import Path of Exile 2 build guides from Mobalytics or pobb.in?</summary>
+            <summary>Can I import Path of Exile 2 build guides from Mobalytics or Path of Building 2?</summary>
             <p>
-              Yes. Paste any Mobalytics PoE 2 build guide URL, a <code>pobb.in</code> link, or a raw PoB2 share code, or click Refresh PoB2 to sync directly from your local Path of Building 2 Builds folder while preserving your chat history.
+              Yes. Paste any Mobalytics PoE 2 build guide URL or a raw PoB2 share code, or click Refresh PoB2 to sync directly from your local Path of Building 2 Builds folder while preserving your chat history.
             </p>
           </details>
 
           <details class="faq-item">
             <summary>Does PoE 2 Assistant require paid LLM API keys?</summary>
             <p>
-              No. It runs locally as a single FastAPI server and uses whichever local AI CLI you choose during setup: Antigravity (<code>agy</code>), Google Gemini CLI (<code>gemini</code>), OpenAI Codex CLI (<code>codex</code>), or Claude Code CLI (<code>claude</code>).
+              No. It runs locally as a single FastAPI server and uses whichever local AI CLI you choose during setup: Antigravity (<code>agy</code>), OpenAI Codex CLI (<code>codex</code>), or Claude Code CLI (<code>claude</code>).
             </p>
           </details>
         </div>
@@ -1230,7 +1222,6 @@
           <a href="https://github.com/ariftahab/poe2-assistant/blob/main/SETUP.md" target="_blank" rel="noopener noreferrer">Setup Guide</a>
           <a href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" target="_blank" rel="noopener noreferrer">Path of Building 2</a>
           <a href="https://www.poe2wiki.net" target="_blank" rel="noopener noreferrer">poe2wiki.net</a>
-          <a href="https://pobb.in" target="_blank" rel="noopener noreferrer">pobb.in</a>
         </div>
       </div>
       <p class="disclaimer">
