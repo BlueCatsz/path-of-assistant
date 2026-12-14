@@ -1361,7 +1361,7 @@
 
         <div class="feedback-card">
           <form class="feedback-form" id="feedback-form" novalidate>
-            <input type="text" name="_honey" class="feedback-honey" tabindex="-1" autocomplete="off" aria-hidden="true" />
+            <input type="checkbox" name="botcheck" class="feedback-honey" tabindex="-1" autocomplete="off" aria-hidden="true" />
 
             <div class="feedback-row">
               <div class="field">
@@ -1531,7 +1531,7 @@
           var messageEl = document.getElementById("fb-message");
           var categoryEl = document.getElementById("fb-category");
           var contactEl = document.getElementById("fb-contact");
-          var honeyEl = feedbackForm.querySelector('input[name="_honey"]');
+          var honeyEl = feedbackForm.querySelector('input[name="botcheck"]');
 
           var message = (messageEl.value || "").trim();
           if (!message) {
@@ -1547,16 +1547,16 @@
           feedbackStatus.className = "feedback-status";
 
           var payload = {
+            access_key: "37ee980b-cd71-4c21-b929-90e291323f21",
+            subject: "Path of Assistant Feedback: " + categoryEl.value,
+            from_name: "Path of Assistant Website",
             category: categoryEl.value,
             contact: (contactEl.value || "").trim() || "Not provided",
             message: message,
-            _subject: "Path of Assistant Feedback: " + categoryEl.value,
-            _captcha: "false",
-            _template: "table",
-            _honey: honeyEl ? honeyEl.value : ""
+            botcheck: honeyEl ? Boolean(honeyEl.checked) : false
           };
 
-          fetch("https://formsubmit.co/ajax/ariftahabulbul@gmail.com", {
+          fetch("https://api.web3forms.com/submit", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -1566,7 +1566,7 @@
           })
             .then(function (res) {
               return res.json().then(function (data) {
-                if (!res.ok || data.success === "false" || data.success === false) {
+                if (!res.ok || !data.success) {
                   throw new Error(data.message || "Unable to send feedback.");
                 }
                 feedbackForm.reset();
