@@ -3,19 +3,119 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PoE 2 Assistant — Local-First Path of Exile 2 Build Workspace</title>
+  <title>Path of Assistant (PoE 2 Assistant) — Path of Exile 2 Build Guide, Planner &amp; AI Strategist</title>
   <meta
     name="description"
-    content="Open-source, local-first Path of Exile 2 build workspace powered by Path of Building 2 datamined stats, an interactive 5,422-node passive tree, and your own local AI CLI."
+    content="Path of Assistant (PoE 2 Assistant) is an open-source, local-first Path of Exile 2 build guide workspace and Path of Building 2 (PoB2) companion. Inspect gear, skills, 5,422 passive tree nodes, and Act-adjusted PoB2 stats with your own local AI CLI."
   />
-  <meta property="og:title" content="PoE 2 Assistant" />
+  <meta
+    name="keywords"
+    content="Path of Assistant, PoE 2 Assistant, Path of Exile 2 Assistant, Path of Exile 2 build guide, PoE 2 build guide, PoE 2 build planner, Path of Building 2, PoB2, PoE 2 passive tree, PoE 2 DPS calculator, Mobalytics PoE 2"
+  />
+  <meta name="author" content="Arif Taha" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <link rel="canonical" href="https://pathofassistant.ariftahab.dev/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Path of Assistant" />
+  <meta property="og:title" content="Path of Assistant (PoE 2 Assistant) — Path of Exile 2 Build Guide &amp; PoB2 Workspace" />
   <meta
     property="og:description"
-    content="Visual Path of Exile 2 build workspace with Path of Building 2 PlayerStat & Act penalty sync, Equipment Paperdoll, Skills Grid, and 5,422-node Passive Tree."
+    content="Local-first Path of Exile 2 build guide workspace with Path of Building 2 datamined PlayerStat &amp; Act penalty sync, Equipment Paperdoll, Skills Grid, and interactive 5,422-node Passive Tree."
   />
-  <meta property="og:image" content="https://pathofassistant.ariftahab.dev/assets/screen-equipment.png" />
-  <meta property="og:url" content="https://pathofassistant.ariftahab.dev" />
+  <meta property="og:image" content="https://pathofassistant.ariftahab.dev/assets/screen-equipment.png?v=2" />
+  <meta property="og:image:width" content="2880" />
+  <meta property="og:image:height" content="1800" />
+  <meta property="og:image:alt" content="Path of Assistant (PoE 2 Assistant) workspace showing Equipment Paperdoll, PoB2 calculated stats, and AI build guide chat" />
+  <meta property="og:url" content="https://pathofassistant.ariftahab.dev/" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Path of Assistant (PoE 2 Assistant) — Path of Exile 2 Build Guide &amp; PoB2 Workspace" />
+  <meta
+    name="twitter:description"
+    content="Open-source Path of Exile 2 build workspace powered by Path of Building 2 datamined stats, a 5,422-node passive tree, and your local AI CLI."
+  />
+  <meta name="twitter:image" content="https://pathofassistant.ariftahab.dev/assets/screen-equipment.png?v=2" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Path of Assistant",
+        "alternateName": [
+          "PoE 2 Assistant",
+          "Path of Exile 2 Assistant",
+          "PoE 2 Build Guide Assistant"
+        ],
+        "url": "https://pathofassistant.ariftahab.dev/",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Windows, macOS, Linux",
+        "license": "https://github.com/ariftahab/poe2-assistant/blob/main/LICENSE",
+        "description": "Open-source, local-first Path of Exile 2 build guide workspace and Path of Building 2 (PoB2) companion with interactive 5,422-node passive tree, Equipment Paperdoll, Skills Grid, Ctrl+C item DPS parser, and local AI CLI support.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "softwareHelp": "https://github.com/ariftahab/poe2-assistant/blob/main/SETUP.md",
+        "downloadUrl": "https://github.com/ariftahab/poe2-assistant",
+        "sameAs": [
+          "https://github.com/ariftahab/poe2-assistant"
+        ],
+        "screenshot": [
+          "https://pathofassistant.ariftahab.dev/assets/screen-equipment.png",
+          "https://pathofassistant.ariftahab.dev/assets/screen-skills.png",
+          "https://pathofassistant.ariftahab.dev/assets/screen-tree.png"
+        ],
+        "featureList": [
+          "Path of Building 2 (PoB2) share code, pobb.in, and 1-click local XML import",
+          "Authoritative PoB2 PlayerStat and Config extraction including Act resistance penalties",
+          "Visual Equipment Paperdoll and 3-column Skills and Support Gems grid with poe2wiki.net artwork",
+          "Interactive 5,422-node Path of Exile 2 Passive Skill Tree with BFS shortest-path routing",
+          "Mobalytics Path of Exile 2 build guide inspector",
+          "Deterministic Ctrl+C item DPS and resistance parser",
+          "Zero paid API keys — works with local agy, gemini, codex, or claude CLI"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is Path of Assistant (PoE 2 Assistant)?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Path of Assistant (PoE 2 Assistant) is a free, open-source, local-first Path of Exile 2 build guide workspace and Path of Building 2 companion. It displays your gear paperdoll, linked skills, and 5,422-node passive skill tree alongside an AI build strategist running on your local CLI."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Path of Assistant calculate DPS and Act resistance penalties?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Instead of letting an LLM guess or manually sum resistances from raw item text, Path of Assistant reads Path of Building 2's datamined PlayerStat and Config XML values directly—including your selected Act resistance penalty, overcap resistances, EHP, Life, Energy Shield, Spirit, and DPS."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I import Path of Exile 2 build guides from Mobalytics or pobb.in?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. You can paste a Mobalytics PoE 2 build guide URL, a pobb.in link, a raw Path of Building 2 share code, or use 1-click Refresh PoB2 to sync directly from your local Path of Building 2 Builds folder."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does PoE 2 Assistant require paid LLM API keys?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Path of Assistant runs locally as a single FastAPI server and connects to the local AI CLI you choose during setup: Antigravity (agy), Google Gemini CLI (gemini), OpenAI Codex CLI (codex), or Claude Code CLI (claude)."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <link rel="icon" href="assets/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -590,6 +690,59 @@
       word-break: break-word;
     }
 
+    /* FAQ */
+    .faq-list {
+      display: grid;
+      gap: 12px;
+      max-width: 900px;
+    }
+
+    .faq-item {
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      background: var(--bg-surface);
+      padding: 16px 20px;
+    }
+
+    .faq-item[open] {
+      border-color: var(--border-brass);
+      background: var(--bg-elevated);
+    }
+
+    .faq-item summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 15px;
+      color: var(--ink);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .faq-item summary::after {
+      content: "+";
+      color: var(--gold);
+      font-size: 18px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .faq-item[open] summary::after {
+      content: "−";
+    }
+
+    .faq-item p {
+      margin: 12px 0 0;
+      font-size: 14.5px;
+      color: var(--ink-muted);
+    }
+
     /* Footer */
     footer {
       border-top: 1px solid var(--border-subtle);
@@ -702,8 +855,8 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <a href="#" class="brand">
-        <img src="assets/logo.png" alt="PoE 2 Assistant emblem" />
-        <span>PoE 2 Assistant</span>
+        <img src="assets/logo.png" alt="Path of Assistant (PoE 2 Assistant) emblem" />
+        <span>Path of Assistant</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary">
@@ -711,6 +864,7 @@
         <a href="#pob2">PoB2 Engine</a>
         <a href="#runtimes">Local CLIs</a>
         <a href="#setup">Setup</a>
+        <a href="#faq">FAQ</a>
       </nav>
 
       <div class="nav-actions">
@@ -740,9 +894,9 @@
   <main>
     <section class="hero">
       <div class="container">
-        <h1>A local-first Path of Exile 2 build workspace powered by PoB2 math</h1>
+        <h1>Path of Assistant — your local Path of Exile 2 build guide &amp; PoB2 workspace</h1>
         <p class="hero-sub">
-          Inspect your gear, linked support gems, and 5,422-node passive skill tree alongside an AI strategist that reads Path of Building 2's datamined stats directly — with zero paid API keys.
+          Inspect your gear, linked support gems, and 5,422-node passive skill tree alongside an AI build strategist that reads Path of Building 2's datamined stats and Mobalytics build guides directly — with zero paid API keys.
         </p>
 
         <div class="hero-actions">
@@ -774,7 +928,7 @@
               class="stage-tab active"
               role="tab"
               aria-selected="true"
-              data-src="assets/screen-equipment.png"
+              data-src="assets/screen-equipment.png?v=2"
               data-title="Equipment Paperdoll &amp; Live PoB2 Stats"
               data-desc="Full gear paperdoll with real poe2wiki.net artwork, authoritative PoB2 DPS/EHP/resistances including your Act penalty, and drag-to-chat analysis."
             >
@@ -785,7 +939,7 @@
               class="stage-tab"
               role="tab"
               aria-selected="false"
-              data-src="assets/screen-skills.png"
+              data-src="assets/screen-skills.png?v=2"
               data-title="Skills &amp; Support Gems Grid"
               data-desc="3-column skill setup showing every active gem and linked support gem with real icons. Click or drag any card into chat to inspect synergies."
             >
@@ -796,7 +950,7 @@
               class="stage-tab"
               role="tab"
               aria-selected="false"
-              data-src="assets/screen-tree.png"
+              data-src="assets/screen-tree.png?v=2"
               data-title="Interactive Passive Skill Tree (5,422 Nodes)"
               data-desc="Pan and zoom the full PoE 2 v1.0 Passive Skill Tree with your allocated build path highlighted and exact BFS shortest-path point routing."
             >
@@ -818,7 +972,7 @@
             <div class="stage-viewport" id="stage-viewport">
               <img
                 id="stage-img"
-                src="assets/screen-equipment.png"
+                src="assets/screen-equipment.png?v=2"
                 alt="PoE 2 Assistant desktop workspace showing Equipment Paperdoll, PoB2 stats bar, and AI Assistant chat"
               />
             </div>
@@ -892,24 +1046,24 @@
         </div>
 
         <div class="gallery-grid">
-          <div class="gallery-item" data-zoom="assets/screen-equipment.png" data-alt="Equipment Paperdoll and PoB2 Stats Strip">
-            <img src="assets/screen-equipment.png" alt="Equipment Paperdoll and PoB2 Stats Strip" loading="lazy" />
+          <div class="gallery-item" data-zoom="assets/screen-equipment.png?v=2" data-alt="Equipment Paperdoll and PoB2 Stats Strip">
+            <img src="assets/screen-equipment.png?v=2" alt="Equipment Paperdoll and PoB2 Stats Strip" loading="lazy" />
             <div class="gallery-meta">
               <h3>Equipment Paperdoll</h3>
               <p>Equipped gear, flasks, charms, and PoB2's calculated DPS, EHP, and resistances in one view.</p>
             </div>
           </div>
 
-          <div class="gallery-item" data-zoom="assets/screen-skills.png" data-alt="3-Column Skills and Support Gems Grid">
-            <img src="assets/screen-skills.png" alt="3-Column Skills and Support Gems Grid" loading="lazy" />
+          <div class="gallery-item" data-zoom="assets/screen-skills.png?v=2" data-alt="3-Column Skills and Support Gems Grid">
+            <img src="assets/screen-skills.png?v=2" alt="3-Column Skills and Support Gems Grid" loading="lazy" />
             <div class="gallery-meta">
               <h3>Skills &amp; Support Gems</h3>
               <p>3-column gem layout with wiki artwork and instant drag-or-click synergy questions.</p>
             </div>
           </div>
 
-          <div class="gallery-item" data-zoom="assets/screen-tree.png" data-alt="Interactive 5,422-Node Passive Skill Tree Canvas">
-            <img src="assets/screen-tree.png" alt="Interactive 5,422-Node Passive Skill Tree Canvas" loading="lazy" />
+          <div class="gallery-item" data-zoom="assets/screen-tree.png?v=2" data-alt="Interactive 5,422-Node Passive Skill Tree Canvas">
+            <img src="assets/screen-tree.png?v=2" alt="Interactive 5,422-Node Passive Skill Tree Canvas" loading="lazy" />
             <div class="gallery-meta">
               <h3>Interactive Passive Tree</h3>
               <p>All 5,422 PoE 2 passive nodes with glowing allocated paths and clickable node inspection.</p>
@@ -1018,6 +1172,47 @@
           <button type="button" class="btn btn-secondary btn-compact" id="copy-prompt-btn">
             Copy prompt
           </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <h2>Frequently asked questions</h2>
+          <p>
+            How Path of Assistant works with Path of Building 2, Path of Exile 2 build guides, and local AI CLIs.
+          </p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>What is Path of Assistant (PoE 2 Assistant)?</summary>
+            <p>
+              Path of Assistant (PoE 2 Assistant) is a free, open-source, local-first Path of Exile 2 build guide workspace and Path of Building 2 companion. It pairs a visual Equipment Paperdoll, 3-column Skills &amp; Support Gems grid, and 5,422-node Passive Skill Tree with a local AI build strategist.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary>How does Path of Assistant calculate DPS and Act resistance penalties?</summary>
+            <p>
+              Instead of asking an LLM to guess or manually sum resistances from raw gear text, Path of Assistant reads Path of Building 2's datamined <code>&lt;PlayerStat&gt;</code> and active <code>&lt;Config&gt;</code> XML values directly — including your selected Act resistance penalty, overcap resistances, EHP, Life, Energy Shield, Spirit, and DPS.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Can I import Path of Exile 2 build guides from Mobalytics or pobb.in?</summary>
+            <p>
+              Yes. Paste any Mobalytics PoE 2 build guide URL, a <code>pobb.in</code> link, or a raw PoB2 share code, or click Refresh PoB2 to sync directly from your local Path of Building 2 Builds folder while preserving your chat history.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Does PoE 2 Assistant require paid LLM API keys?</summary>
+            <p>
+              No. It runs locally as a single FastAPI server and uses whichever local AI CLI you choose during setup: Antigravity (<code>agy</code>), Google Gemini CLI (<code>gemini</code>), OpenAI Codex CLI (<code>codex</code>), or Claude Code CLI (<code>claude</code>).
+            </p>
+          </details>
         </div>
       </div>
     </section>

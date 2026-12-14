@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+>
+  <url>
+    <loc>https://pathofassistant.ariftahab.dev/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://pathofassistant.ariftahab.dev/assets/screen-equipment.png</image:loc>
+      <image:title>Path of Assistant — PoE 2 Equipment Paperdoll and PoB2 Calculated Stats</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://pathofassistant.ariftahab.dev/assets/screen-skills.png</image:loc>
+      <image:title>Path of Assistant — PoE 2 Skills and Support Gems Grid</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://pathofassistant.ariftahab.dev/assets/screen-tree.png</image:loc>
+      <image:title>Path of Assistant — Interactive 5,422-Node Path of Exile 2 Passive Skill Tree</image:title>
+    </image:image>
+  </url>
+</urlset>
