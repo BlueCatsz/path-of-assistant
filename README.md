@@ -1,4 +1,4 @@
-# PoE 2 Build & Mechanics Oracle (Hybrid Workspace)
+# PoE 2 Assistant
 
 An open-source, local-first **Path of Exile 2** build strategist, visual character workspace, and mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** (powered locally via Antigravity `agy` CLI + Gemini 4 Neon, plus deterministic PoE 2 engines).
 
@@ -64,3 +64,12 @@ poe2-assistant/
 ├── launch_app.ps1 / .vbs         # Silent Windows desktop app launcher
 └── stop_app.ps1                  # Stop background server
 ```
+
+---
+
+## Credits & Acknowledgements
+
+- **[Path of Building Community (PoE 2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2):** Passive Skill Tree data (`tree.json` via `scripts/update_tree.py`) and Path of Building 2 XML / share-code build import & local sync support.
+- **[PoE 2 Wiki (poe2wiki.net)](https://www.poe2wiki.net):** Community-maintained MediaWiki & Cargo API for structured item/skill data and real in-game item & gem artwork.
+- **[pobb.in](https://pobb.in) & [Mobalytics](https://mobalytics.gg/poe-2):** Supported build link sources for importing builds into the visual workspace.
+- **Disclaimer:** This is an independent, fan-made open-source project and is not affiliated with, endorsed, or sponsored by **Grinding Gear Games**. Path of Exile 2 is a trademark of Grinding Gear Games.
