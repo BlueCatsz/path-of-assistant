@@ -4,6 +4,7 @@ from app.agent import (
     _build_fresh_prompt,
     _build_resumed_prompt,
     _compute_context_hash,
+    _extract_attached_pasted_items,
     _format_compact_build,
 )
 from app.sessions import SessionStore
@@ -122,3 +123,37 @@ def test_session_store_persists_agy_conversation_state(tmp_path: Path):
     assert cleared is not None
     assert cleared["agy_conversation_id"] == ""
     assert cleared["agy_context_hash"] == ""
+
+
+def test_extract_attached_pasted_items_parses_raw_text_and_keeps_dragged():
+    raw_bow = """Item Class: Bows
+Rarity: Rare
+Storm Song
+Dualstring Bow
+--------
+Physical Damage: 80-160 (augmented)
+Attacks per Second: 1.50
+--------
+Item Level: 80
+"""
+    pasted, remaining = _extract_attached_pasted_items(
+        [
+            {
+                "kind": "item",
+                "name": "Storm Song",
+                "subtitle": "Rare • Dualstring Bow",
+                "data": {"source": "pasted_item", "raw_text": raw_bow},
+            },
+            {
+                "kind": "skill",
+                "name": "Lightning Arrow",
+                "subtitle": "Active Skill",
+                "data": {"supports": ["Martial Tempo"]},
+            },
+        ]
+    )
+    assert len(pasted) == 1
+    assert pasted[0]["name"] == "Storm Song"
+    assert pasted[0]["dps"]["physical_dps"] == 180.0
+    assert len(remaining) == 1
+    assert remaining[0]["name"] == "Lightning Arrow"

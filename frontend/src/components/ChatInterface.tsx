@@ -31,6 +31,7 @@ import {
   CharacterMemory,
   MobalyticsBuild,
   ModelMode,
+  ParsedPoEItem,
   SessionSummary,
   SourceCitation,
   SourcesMode,
@@ -40,6 +41,7 @@ import {
   importPoB2Build,
   listSessions,
   parseMobalyticsBuild,
+  parsePoE2Items,
   streamChat,
   syncLocalPoB2Build,
   updateSession,
@@ -56,6 +58,7 @@ interface UIMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  attachedElements?: AttachedBuildElement[];
   statuses?: string[];
   sources?: SourceCitation[];
   isStreaming?: boolean;
@@ -94,6 +97,110 @@ function summarizeMemory(mem?: CharacterMemory): string {
   if (itemCount > 0) parts.push(`${itemCount} ${itemCount === 1 ? "item" : "items"}`);
   if (nodeCount > 0) parts.push(`${nodeCount} ${nodeCount === 1 ? "node" : "nodes"}`);
   return parts.join(" • ");
+}
+
+function isPoeItemText(text: string): boolean {
+  return text.includes("Rarity:") && text.includes("--------");
+}
+
+function splitPoeItemChunks(rawText: string): string[] {
+  const normalized = rawText.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return [];
+  const parts = normalized
+    .split(/(?=(?:^|\n)Item Class:)/)
+    .map((p) => p.trim())
+    .filter((p) => p && isPoeItemText(p));
+  return parts.length > 0 ? parts : isPoeItemText(normalized) ? [normalized] : [];
+}
+
+function quickParseItemPreview(rawText: string): ParsedPoEItem {
+  const firstSection = rawText.replace(/\r\n/g, "\n").split("--------")[0] || "";
+  const lines = firstSection
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  let item_class = "";
+  let rarity = "";
+  const rest: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith("Item Class:")) {
+      item_class = line.slice("Item Class:".length).trim();
+    } else if (line.startsWith("Rarity:")) {
+      rarity = line.slice("Rarity:".length).trim();
+    } else {
+      rest.push(line);
+    }
+  }
+  const name = rest[0] || item_class || "PoE 2 Item";
+  const base_type = rest[1] || rest[0] || item_class || "";
+  return {
+    item_class: item_class || undefined,
+    rarity: rarity || undefined,
+    name,
+    base_type: base_type || undefined,
+  };
+}
+
+function rarityTheme(rarity?: string): {
+  border: string;
+  bg: string;
+  title: string;
+  badge: string;
+} {
+  const r = (rarity || "").toLowerCase();
+  if (r === "unique") {
+    return {
+      border: "border-[#9c5221]/80",
+      bg: "bg-[#1a0f09]",
+      title: "text-[#e99552]",
+      badge: "border-[#9c5221]/50 bg-[#2a150b] text-[#e99552]",
+    };
+  }
+  if (r === "rare") {
+    return {
+      border: "border-[#8a6a2e]/80",
+      bg: "bg-[#171209]",
+      title: "text-[#f3dca4]",
+      badge: "border-[#7a5828]/50 bg-[#241b0c] text-[#dfba78]",
+    };
+  }
+  if (r === "magic") {
+    return {
+      border: "border-[#3c568f]/80",
+      bg: "bg-[#0d1220]",
+      title: "text-[#9bb8ff]",
+      badge: "border-[#3c568f]/50 bg-[#131d36] text-[#9bb8ff]",
+    };
+  }
+  return {
+    border: "border-[#543a33]/80",
+    bg: "bg-[#140d0c]",
+    title: "text-[#ebe2d8]",
+    badge: "border-[#4a312c]/60 bg-[#1e1312] text-[#c7b8b2]",
+  };
+}
+
+function formatPastedItemStatBadge(parsed?: ParsedPoEItem): string | null {
+  if (!parsed) return null;
+  if (parsed.dps?.total_dps) {
+    return `${Math.round(parsed.dps.total_dps)} DPS`;
+  }
+  if (parsed.resistances?.total_elemental_res) {
+    return `${parsed.resistances.total_elemental_res}% Ele Res`;
+  }
+  if (parsed.defences) {
+    const entries = Object.entries(parsed.defences);
+    if (entries.length > 0) {
+      const [k, v] = entries[0];
+      const short = k.replace(/_/g, " ").replace(/energy shield/i, "ES");
+      return `${v} ${short}`;
+    }
+  }
+  if (parsed.item_level) {
+    return `iLvl ${parsed.item_level}`;
+  }
+  return null;
 }
 
 const MIN_CHAT_WIDTH = 340;
@@ -476,12 +583,24 @@ export default function ChatInterface() {
     if ((!rawContent && attachedElements.length === 0) || isStreaming) return;
 
     const currentAttached = [...attachedElements];
-    const attachedNames = currentAttached.map((e) => `${e.name} (${e.subtitle})`).join(", ");
-    const content =
-      rawContent ||
-      `Why is ${attachedNames} used in this build, how does it synergize with the rest of the setup, and what are good budget or endgame alternatives?`;
+    const pastedAttached = currentAttached.filter((e) => e.data?.source === "pasted_item");
+    const buildAttached = currentAttached.filter((e) => e.data?.source !== "pasted_item");
+    const attachedNames = buildAttached.map((e) => `${e.name} (${e.subtitle})`).join(", ");
+
+    let content = rawContent;
+    if (!content) {
+      if (pastedAttached.length > 0 && buildAttached.length === 0) {
+        content =
+          pastedAttached.length >= 2
+            ? "Compare these Path of Exile 2 items and tell me which one is better for my build."
+            : "Analyze this Path of Exile 2 item, save it to build memory, and compare it against my build.";
+      } else {
+        content = `Why is ${attachedNames} used in this build, how does it synergize with the rest of the setup, and what are good budget or endgame alternatives?`;
+      }
+    }
+
     const displayContent =
-      currentAttached.length > 0 && rawContent
+      buildAttached.length > 0 && rawContent && pastedAttached.length === 0
         ? `[Selected: ${attachedNames}]\n${rawContent}`
         : content;
 
@@ -508,6 +627,7 @@ export default function ChatInterface() {
       id: crypto.randomUUID(),
       role: "user",
       content: displayContent,
+      attachedElements: currentAttached.length > 0 ? currentAttached : undefined,
     };
     const assistantId = crypto.randomUUID();
     const assistantPlaceholder: UIMessage = {
@@ -623,12 +743,86 @@ export default function ChatInterface() {
     }
   };
 
+  const attachPastedItemText = (rawItemText: string) => {
+    const chunks = splitPoeItemChunks(rawItemText);
+    if (chunks.length === 0) return;
+
+    const newCards = chunks.map((chunk) => {
+      const preview = quickParseItemPreview(chunk);
+      const cardId = crypto.randomUUID();
+      const subtitleParts = [preview.rarity, preview.base_type !== preview.name ? preview.base_type : preview.item_class].filter(Boolean);
+      const card: AttachedBuildElement = {
+        kind: "item",
+        name: preview.name || preview.base_type || "PoE 2 Item",
+        subtitle: subtitleParts.join(" • ") || "PoE 2 Item",
+        data: {
+          source: "pasted_item",
+          card_id: cardId,
+          raw_text: chunk,
+          parsed: preview,
+          parsing: true,
+        },
+      };
+      return { cardId, chunk, card };
+    });
+
+    setAttachedElements((prev) => [...prev, ...newCards.map((c) => c.card)]);
+    textareaRef.current?.focus();
+
+    for (const { cardId, chunk } of newCards) {
+      parsePoE2Items(chunk)
+        .then((items) => {
+          const parsed = items[0];
+          if (!parsed) return;
+          const subtitleParts = [
+            parsed.rarity,
+            parsed.base_type && parsed.base_type !== parsed.name
+              ? parsed.base_type
+              : parsed.item_class,
+          ].filter(Boolean);
+          setAttachedElements((prev) =>
+            prev.map((el) =>
+              el.data?.card_id === cardId
+                ? {
+                    ...el,
+                    name: parsed.name || parsed.base_type || el.name,
+                    subtitle: subtitleParts.join(" • ") || el.subtitle,
+                    data: {
+                      ...el.data,
+                      parsed,
+                      parsing: false,
+                    },
+                  }
+                : el
+            )
+          );
+        })
+        .catch(() => {
+          setAttachedElements((prev) =>
+            prev.map((el) =>
+              el.data?.card_id === cardId
+                ? { ...el, data: { ...el.data, parsing: false } }
+                : el
+            )
+          );
+        });
+    }
+  };
+
+  const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = e.clipboardData?.getData("text/plain") || "";
+    if (isPoeItemText(pasted)) {
+      e.preventDefault();
+      attachPastedItemText(pasted);
+    }
+  };
+
   const handleInsertItem = (rawItemText: string) => {
-    setInput((prev) =>
-      prev.trim()
-        ? `${prev.trim()}\n\n${rawItemText}`
-        : `Here is my Path of Exile 2 item. Save it to build memory and compare it against my loaded build:\n\n${rawItemText}`
-    );
+    if (isPoeItemText(rawItemText)) {
+      attachPastedItemText(rawItemText);
+      return;
+    }
+    setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${rawItemText}` : rawItemText));
   };
 
   const memSummary = summarizeMemory(activeMemory);
@@ -1228,7 +1422,44 @@ export default function ChatInterface() {
                   className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                 >
                   {msg.role === "user" ? (
-                    <div className="max-w-[90%] rounded-lg border border-[#4a1f22] bg-[#160c0d] px-3.5 py-2.5 text-sm leading-relaxed text-[#efe5dc]">
+                    <div className="max-w-[90%] space-y-2 rounded-lg border border-[#4a1f22] bg-[#160c0d] px-3.5 py-2.5 text-sm leading-relaxed text-[#efe5dc]">
+                      {msg.attachedElements && msg.attachedElements.some((el) => el.data?.source === "pasted_item") && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {msg.attachedElements
+                            .filter((el) => el.data?.source === "pasted_item")
+                            .map((el, idx) => {
+                              const parsed = el.data?.parsed as ParsedPoEItem | undefined;
+                              const theme = rarityTheme(parsed?.rarity);
+                              const statBadge = formatPastedItemStatBadge(parsed);
+                              return (
+                                <div
+                                  key={String(el.data?.card_id || `${el.name}-${idx}`)}
+                                  title={(parsed?.mods || []).join("\n") || el.subtitle}
+                                  className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs ${theme.border} ${theme.bg}`}
+                                >
+                                  {parsed?.dps ? (
+                                    <Swords className={`h-3.5 w-3.5 shrink-0 ${theme.title}`} />
+                                  ) : (
+                                    <Shield className={`h-3.5 w-3.5 shrink-0 ${theme.title}`} />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className={`max-w-[180px] truncate font-semibold leading-tight ${theme.title}`}>
+                                      {el.name}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 text-[10px] text-[#9e8c88]">
+                                      <span className="max-w-[130px] truncate">{el.subtitle}</span>
+                                      {statBadge && (
+                                        <span className={`rounded border px-1 py-0.2 font-mono text-[10px] ${theme.badge}`}>
+                                          {statBadge}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
                       <div className="whitespace-pre-wrap">{msg.content}</div>
                     </div>
                   ) : (
@@ -1313,33 +1544,102 @@ export default function ChatInterface() {
               )}
 
               {attachedElements.length > 0 && (
-                <div className="mb-2 flex flex-wrap gap-1.5">
-                  {attachedElements.map((el) => (
-                    <div
-                      key={`${el.kind}-${el.name}`}
-                      className="inline-flex items-center gap-1.5 rounded border border-[#7a5828]/70 bg-[#1a110a] py-1 pl-1.5 pr-2 text-xs text-[#f3dca4]"
-                    >
-                      {el.icon_url && (
-                        <img
-                          src={el.icon_url}
-                          alt={el.name}
-                          className="h-5 w-5 rounded border border-[#3a1c1e] bg-[#080506] object-contain"
-                        />
-                      )}
-                      <span className="max-w-[150px] truncate font-medium">{el.name}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAttachedElements((prev) =>
-                            prev.filter((x) => !(x.kind === el.kind && x.name === el.name))
-                          )
-                        }
-                        className="text-[#a88e68] hover:text-white"
+                <div className="mb-2.5 flex flex-wrap gap-2">
+                  {attachedElements.map((el, idx) => {
+                    const isPastedItem = el.data?.source === "pasted_item";
+                    const cardKey = String(el.data?.card_id || `${el.kind}-${el.name}-${idx}`);
+
+                    if (isPastedItem) {
+                      const parsed = el.data?.parsed as ParsedPoEItem | undefined;
+                      const isParsing = Boolean(el.data?.parsing);
+                      const theme = rarityTheme(parsed?.rarity);
+                      const statBadge = formatPastedItemStatBadge(parsed);
+                      const modPreview = (parsed?.mods || []).slice(0, 6).join("\n");
+
+                      return (
+                        <div
+                          key={cardKey}
+                          title={modPreview || el.subtitle}
+                          className={`group relative flex min-w-[190px] max-w-[260px] items-center gap-2.5 rounded-lg border p-2 pr-7 shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition ${theme.border} ${theme.bg}`}
+                        >
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${theme.badge}`}
+                          >
+                            {isParsing ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : parsed?.dps ? (
+                              <Swords className="h-4 w-4" />
+                            ) : (
+                              <Shield className="h-4 w-4" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className={`truncate text-xs font-semibold leading-snug ${theme.title}`}>
+                              {el.name}
+                            </div>
+                            <div className="truncate text-[11px] text-[#9e8c88]">
+                              {el.subtitle}
+                            </div>
+                            {statBadge && (
+                              <div className="mt-0.5 flex items-center gap-1.5">
+                                <span
+                                  className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[10px] leading-none ${theme.badge}`}
+                                >
+                                  {statBadge}
+                                </span>
+                                {parsed?.mods && parsed.mods.length > 0 && (
+                                  <span className="text-[10px] text-[#7f6d6a]">
+                                    {parsed.mods.length} mods
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttachedElements((prev) =>
+                                prev.filter((x) => x.data?.card_id !== el.data?.card_id)
+                              )
+                            }
+                            aria-label={`Remove ${el.name}`}
+                            className="absolute right-1.5 top-1.5 rounded-full p-0.5 text-[#9c8985] transition hover:bg-black/40 hover:text-white"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={cardKey}
+                        className="inline-flex items-center gap-1.5 rounded border border-[#7a5828]/70 bg-[#1a110a] py-1 pl-1.5 pr-2 text-xs text-[#f3dca4]"
                       >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        {el.icon_url && (
+                          <img
+                            src={el.icon_url}
+                            alt={el.name}
+                            className="h-5 w-5 rounded border border-[#3a1c1e] bg-[#080506] object-contain"
+                          />
+                        )}
+                        <span className="max-w-[150px] truncate font-medium">{el.name}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachedElements((prev) =>
+                              prev.filter((x) => !(x.kind === el.kind && x.name === el.name))
+                            )
+                          }
+                          className="text-[#a88e68] hover:text-white"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1358,13 +1658,14 @@ export default function ChatInterface() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
+                  onPaste={handleTextareaPaste}
                   rows={1}
                   placeholder={
                     attachedElements.length > 0
-                      ? "Ask why this is in the build, or press Send..."
+                      ? "Ask about the attached item(s), or press Enter to analyze..."
                       : buildStageOpen
-                      ? "Ask a question or drag an item..."
-                      : "Ask about PoE 2 builds, mechanics, passives, or paste a Ctrl+C item..."
+                      ? "Ask a question, drag an item, or Ctrl+V a PoE 2 item..."
+                      : "Ask about PoE 2 builds, mechanics, passives, or Ctrl+V a PoE 2 item..."
                   }
                   className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-1.5 py-2.5 text-sm leading-5 text-[#f3e9dc] placeholder:text-[#7f6966] focus:outline-none"
                 />

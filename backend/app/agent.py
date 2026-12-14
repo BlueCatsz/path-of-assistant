@@ -1320,6 +1320,25 @@ async def _run_cli_turn(
         yield ev
 
 
+def _extract_attached_pasted_items(
+    attached_elements: list[dict[str, Any]] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Separate Ctrl+C pasted item cards from dragged build elements and parse them deterministically."""
+    pasted_parsed: list[dict[str, Any]] = []
+    remaining: list[dict[str, Any]] = []
+    for el in attached_elements or []:
+        data = el.get("data") if isinstance(el, dict) else None
+        if isinstance(data, dict) and data.get("source") == "pasted_item":
+            raw_text = str(data.get("raw_text") or "").strip()
+            if raw_text and is_poe_item_text(raw_text):
+                pasted_parsed.extend(parse_poe2_items(raw_text))
+            elif isinstance(data.get("parsed"), dict):
+                pasted_parsed.append(data["parsed"])
+        else:
+            remaining.append(el)
+    return pasted_parsed, remaining
+
+
 async def stream_poe2_chat(
     history: list[dict[str, str]],
     mode: str = "auto",
@@ -1377,18 +1396,25 @@ async def stream_poe2_chat(
 
     parsed_items: list[dict[str, Any]] = []
     if is_poe_item_text(latest_user_text):
-        parsed_items = parse_poe2_items(latest_user_text)
-        if parsed_items:
-            yield {
-                "type": "status",
-                "tool": "item_parser",
-                "label": f"Computed exact DPS & stats for {len(parsed_items)} item(s)...",
-            }
-            precomputed_blocks.append(
-                "### Deterministic PoE 2 Item Parser Output\n```json\n"
-                + json.dumps(parsed_items, indent=2, ensure_ascii=False)
-                + "\n```"
-            )
+        parsed_items.extend(parse_poe2_items(latest_user_text))
+
+    attached_pasted_items, other_attached_elements = _extract_attached_pasted_items(
+        attached_elements
+    )
+    if attached_pasted_items:
+        parsed_items.extend(attached_pasted_items)
+
+    if parsed_items:
+        yield {
+            "type": "status",
+            "tool": "item_parser",
+            "label": f"Computed exact DPS & stats for {len(parsed_items)} item(s)...",
+        }
+        precomputed_blocks.append(
+            "### Deterministic PoE 2 Item Parser Output\n```json\n"
+            + json.dumps(parsed_items, indent=2, ensure_ascii=False)
+            + "\n```"
+        )
 
     detected_cls, detected_asc, matched_nodes = _detect_class_and_nodes(latest_user_text)
     active_cls = detected_cls or ((char_mem or {}).get("class_name") or None)
@@ -1410,13 +1436,13 @@ async def stream_poe2_chat(
         )
 
     # Inject dragged-and-dropped items/skills/passives (always kept intact)
-    if attached_elements:
+    if other_attached_elements:
         precomputed_blocks.append(
             "### DRAGGED / SELECTED BUILD ELEMENTS THE USER IS ASKING ABOUT\n"
             "Explain specifically WHY each selected item/skill/node is in this build, "
             "what synergies it has with the build's skills/passives, and what budget or endgame alternatives exist.\n"
             "```json\n"
-            + json.dumps(attached_elements, indent=2, ensure_ascii=False)[:4500]
+            + json.dumps(other_attached_elements, indent=2, ensure_ascii=False)[:4500]
             + "\n```"
         )
 
