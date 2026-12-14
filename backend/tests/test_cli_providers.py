@@ -9,9 +9,13 @@ import pytest
 from app.agent import (
     _decode_provider_conv_id,
     _encode_provider_conv_id,
+    _run_amp_turn,
     _run_claude_turn,
     _run_codex_turn,
+    _run_copilot_turn,
+    _run_cursor_turn,
     _run_gemini_turn,
+    _run_goose_turn,
     _run_opencode_turn,
 )
 from app.config import Settings
@@ -29,8 +33,16 @@ class _FakeStream:
         self._idx += 1
         return out
 
-    async def read(self) -> bytes:
-        return b""
+    async def read(self, n: int = -1) -> bytes:
+        if self._idx >= len(self._lines):
+            return b""
+        if n and n > 0:
+            out = self._lines[self._idx]
+            self._idx += 1
+            return out
+        rest = b"".join(self._lines[self._idx :])
+        self._idx = len(self._lines)
+        return rest
 
 
 class _FakeStdin:
@@ -82,6 +94,17 @@ def test_settings_active_cli_resolution():
     s_opencode = Settings(_env_file=None, cli_provider="opencode")
     assert s_opencode.active_cli_bin() == "opencode"
     assert s_opencode.active_cli_models()["auto"] == ""
+
+    for prov, expected_bin in (
+        ("cursor", "agent"),
+        ("copilot", "copilot"),
+        ("qwen", "qwen"),
+        ("amp", "amp"),
+        ("goose", "goose"),
+    ):
+        s = Settings(_env_file=None, cli_provider=prov)
+        assert s.active_cli_bin() == expected_bin
+        assert s.active_cli_models()["auto"] == ""
 
 
 def test_provider_scoped_conversation_id():
@@ -355,3 +378,99 @@ def test_opencode_turn_error_event():
     errors = [e for e in events if e["type"] == "_turn_error"]
     assert len(errors) == 1
     assert "Model not configured" in errors[0]["message"]
+
+
+def test_cursor_turn_streaming():
+    lines = [
+        json.dumps({"type": "system", "subtype": "init", "session_id": "cur-99"}),
+        json.dumps(
+            {
+                "type": "assistant",
+                "timestamp_ms": 1700000001,
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "Use "}]},
+            }
+        ),
+        json.dumps(
+            {
+                "type": "assistant",
+                "timestamp_ms": 1700000002,
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "Acrobatics."}]},
+            }
+        ),
+        json.dumps(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "session_id": "cur-99",
+                "result": "Use Acrobatics.",
+                "usage": {"input_tokens": 50, "output_tokens": 10},
+            }
+        ),
+    ]
+    fake_proc = _FakeProcess(lines)
+
+    async def _collect():
+        with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=fake_proc)):
+            return [
+                ev
+                async for ev in _run_cursor_turn("agent", "", "test cursor", 30, None)
+            ]
+
+    events = asyncio.run(_collect())
+    tokens = [e["text"] for e in events if e["type"] == "token"]
+    results = [e for e in events if e["type"] == "_turn_result"]
+    assert "".join(tokens) == "Use Acrobatics."
+    assert results[0]["conversation_id"] == "cur-99"
+
+
+def test_copilot_amp_goose_turn_streaming():
+    # Copilot plain-text stream
+    cop_proc = _FakeProcess(["Hello from Copilot"])
+
+    async def _collect_cop():
+        with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=cop_proc)):
+            return [ev async for ev in _run_copilot_turn("copilot", "", "hi", 30, None)]
+
+    cop_events = asyncio.run(_collect_cop())
+    assert "Hello from Copilot" in "".join(e["text"] for e in cop_events if e["type"] == "token")
+
+    # Amp JSONL stream
+    amp_lines = [
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "text", "text": "Amp response."}]},
+            }
+        ),
+        json.dumps({"type": "result", "is_error": False, "result": "Amp response."}),
+    ]
+    amp_proc = _FakeProcess(amp_lines)
+
+    async def _collect_amp():
+        with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=amp_proc)):
+            return [ev async for ev in _run_amp_turn("amp", "", "hi", 30, None)]
+
+    amp_events = asyncio.run(_collect_amp())
+    assert "".join(e["text"] for e in amp_events if e["type"] == "token") == "Amp response."
+
+    # Goose JSONL stream
+    goose_lines = [
+        json.dumps(
+            {
+                "type": "message",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "Goose response."}],
+                },
+            }
+        )
+    ]
+    goose_proc = _FakeProcess(goose_lines)
+
+    async def _collect_goose():
+        with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=goose_proc)):
+            return [ev async for ev in _run_goose_turn("goose", "", "hi", 30, None)]
+
+    goose_events = asyncio.run(_collect_goose())
+    assert "".join(e["text"] for e in goose_events if e["type"] == "token") == "Goose response."

@@ -1291,6 +1291,501 @@ async def _run_opencode_turn(
         }
 
 
+async def _run_cursor_turn(
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Execute one turn via Cursor Agent CLI (`agent -p --output-format stream-json --stream-partial-output --force`)."""
+    cmd = [
+        bin_path,
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--stream-partial-output",
+        "--force",
+    ]
+    if model:
+        cmd.extend(["--model", model])
+    if conversation_id:
+        cmd.extend(["--resume", conversation_id])
+
+    proc: asyncio.subprocess.Process | None = None
+    captured_conv_id = conversation_id or ""
+    streamed_any_delta = False
+    collected_text: list[str] = []
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(BACKEND_DIR),
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        while True:
+            raw_line = await asyncio.wait_for(
+                proc.stdout.readline(), timeout=timeout_seconds
+            )
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            ev_type = ev.get("type")
+            if ev_type == "system" and ev.get("subtype") == "init":
+                sid = str(ev.get("session_id") or "").strip()
+                if sid:
+                    captured_conv_id = sid
+            elif ev_type == "assistant":
+                # With --stream-partial-output, incremental chunks carry timestamp_ms;
+                # skip the final duplicate summary block if deltas already streamed.
+                if streamed_any_delta and "timestamp_ms" not in ev:
+                    continue
+                msg = ev.get("message") or {}
+                for block in msg.get("content") or []:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "text":
+                        chunk = str(block.get("text") or "")
+                        if chunk:
+                            streamed_any_delta = True
+                            collected_text.append(chunk)
+                            yield {"type": "token", "text": chunk}
+            elif ev_type == "tool_call" and ev.get("subtype") == "started":
+                tc = ev.get("tool_call") or {}
+                tname = str(next(iter(tc.keys()), "tool")) if isinstance(tc, dict) else "tool"
+                yield {
+                    "type": "status",
+                    "tool": tname,
+                    "label": _describe_agy_tool(tname, {}),
+                }
+            elif ev_type == "result":
+                sid = str(ev.get("session_id") or "").strip()
+                if sid:
+                    captured_conv_id = sid
+                if ev.get("is_error") or ev.get("subtype") == "error":
+                    yield {
+                        "type": "_turn_error",
+                        "message": str(ev.get("result") or "Cursor CLI returned an error."),
+                        "streamed_any_delta": streamed_any_delta,
+                    }
+                    return
+                u = ev.get("usage") or {}
+                yield {
+                    "type": "_turn_result",
+                    "conversation_id": captured_conv_id,
+                    "response": str(ev.get("result") or "".join(collected_text)),
+                    "usage": {
+                        "input_tokens": u.get("input_tokens", 0) or 0,
+                        "output_tokens": u.get("output_tokens", 0) or 0,
+                        "cache_read_tokens": u.get("cache_read_input_tokens", 0) or 0,
+                    },
+                    "streamed_any_delta": streamed_any_delta,
+                }
+                break
+
+        await proc.wait()
+        if proc.returncode and proc.returncode != 0 and not streamed_any_delta:
+            stderr_text = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if proc.stderr
+                else ""
+            )
+            yield {
+                "type": "_turn_error",
+                "message": f"Cursor CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "streamed_any_delta": streamed_any_delta,
+            }
+
+    except asyncio.TimeoutError:
+        if proc and proc.returncode is None:
+            proc.kill()
+        yield {
+            "type": "_turn_error",
+            "message": "Request timed out. Try again or start a new chat.",
+            "streamed_any_delta": streamed_any_delta,
+        }
+    except Exception as exc:
+        if proc and proc.returncode is None:
+            proc.kill()
+        logger.exception("Error streaming from cursor CLI")
+        yield {
+            "type": "_turn_error",
+            "message": f"Cursor CLI error: {exc}",
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+
+async def _run_copilot_turn(
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Execute one turn via GitHub Copilot CLI (`copilot -p --allow-all-tools --silent`)."""
+    del conversation_id
+    cmd = [bin_path, "-p", "--allow-all-tools", "--silent"]
+    if model:
+        cmd.extend(["--model", model])
+
+    proc: asyncio.subprocess.Process | None = None
+    streamed_any_delta = False
+    collected_text: list[str] = []
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(BACKEND_DIR),
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        while True:
+            raw_chunk = await asyncio.wait_for(
+                proc.stdout.read(256), timeout=timeout_seconds
+            )
+            if not raw_chunk:
+                break
+            chunk = raw_chunk.decode("utf-8", errors="replace")
+            if chunk:
+                streamed_any_delta = True
+                collected_text.append(chunk)
+                yield {"type": "token", "text": chunk}
+
+        await proc.wait()
+        if proc.returncode and proc.returncode != 0 and not streamed_any_delta:
+            stderr_text = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if proc.stderr
+                else ""
+            )
+            yield {
+                "type": "_turn_error",
+                "message": f"Copilot CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "streamed_any_delta": streamed_any_delta,
+            }
+            return
+
+        yield {
+            "type": "_turn_result",
+            "conversation_id": "",
+            "response": "".join(collected_text),
+            "usage": {},
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+    except asyncio.TimeoutError:
+        if proc and proc.returncode is None:
+            proc.kill()
+        yield {
+            "type": "_turn_error",
+            "message": "Request timed out. Try again or start a new chat.",
+            "streamed_any_delta": streamed_any_delta,
+        }
+    except Exception as exc:
+        if proc and proc.returncode is None:
+            proc.kill()
+        logger.exception("Error streaming from copilot CLI")
+        yield {
+            "type": "_turn_error",
+            "message": f"Copilot CLI error: {exc}",
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+
+async def _run_amp_turn(
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Execute one turn via Sourcegraph Amp CLI (`amp -x --stream-json --dangerously-allow-all`)."""
+    del conversation_id
+    cmd = [bin_path, "-x", "--stream-json", "--dangerously-allow-all"]
+    if model:
+        cmd.extend(["--model", model])
+
+    proc: asyncio.subprocess.Process | None = None
+    streamed_any_delta = False
+    collected_text: list[str] = []
+    usage: dict[str, int] = {}
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(BACKEND_DIR),
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        while True:
+            raw_line = await asyncio.wait_for(
+                proc.stdout.readline(), timeout=timeout_seconds
+            )
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            ev_type = ev.get("type")
+            if ev_type == "assistant":
+                msg = ev.get("message") or {}
+                for block in msg.get("content") or []:
+                    if not isinstance(block, dict):
+                        continue
+                    btype = block.get("type")
+                    if btype == "text":
+                        chunk = str(block.get("text") or "")
+                        if chunk:
+                            streamed_any_delta = True
+                            collected_text.append(chunk)
+                            yield {"type": "token", "text": chunk}
+                    elif btype == "tool_use":
+                        tname = str(block.get("name") or "tool")
+                        tinput = block.get("input") if isinstance(block.get("input"), dict) else {}
+                        norm_name = "run_command" if tname.lower() in ("bash", "shell") else tname
+                        norm_params = (
+                            {"CommandLine": tinput.get("command", tinput.get("cmd", ""))}
+                            if norm_name == "run_command"
+                            else tinput
+                        )
+                        yield {
+                            "type": "status",
+                            "tool": tname,
+                            "label": _describe_agy_tool(norm_name, norm_params),
+                        }
+            elif ev_type == "result":
+                if ev.get("is_error") or ev.get("subtype") == "error_during_execution":
+                    yield {
+                        "type": "_turn_error",
+                        "message": str(ev.get("result") or ev.get("error") or "Amp CLI returned an error."),
+                        "streamed_any_delta": streamed_any_delta,
+                    }
+                    return
+                u = ev.get("usage") or {}
+                usage = {
+                    "input_tokens": u.get("input_tokens", 0) or 0,
+                    "output_tokens": u.get("output_tokens", 0) or 0,
+                    "cache_read_tokens": u.get("cache_read_input_tokens", 0) or 0,
+                }
+                res_text = str(ev.get("result") or "")
+                if res_text and not streamed_any_delta:
+                    streamed_any_delta = True
+                    collected_text.append(res_text)
+                    yield {"type": "token", "text": res_text}
+                break
+            elif ev_type == "error":
+                yield {
+                    "type": "_turn_error",
+                    "message": str(ev.get("message") or ev.get("error") or "Amp CLI returned an error."),
+                    "streamed_any_delta": streamed_any_delta,
+                }
+                return
+
+        await proc.wait()
+        if proc.returncode and proc.returncode != 0 and not streamed_any_delta:
+            stderr_text = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if proc.stderr
+                else ""
+            )
+            yield {
+                "type": "_turn_error",
+                "message": f"Amp CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "streamed_any_delta": streamed_any_delta,
+            }
+            return
+
+        yield {
+            "type": "_turn_result",
+            "conversation_id": "",
+            "response": "".join(collected_text),
+            "usage": usage,
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+    except asyncio.TimeoutError:
+        if proc and proc.returncode is None:
+            proc.kill()
+        yield {
+            "type": "_turn_error",
+            "message": "Request timed out. Try again or start a new chat.",
+            "streamed_any_delta": streamed_any_delta,
+        }
+    except Exception as exc:
+        if proc and proc.returncode is None:
+            proc.kill()
+        logger.exception("Error streaming from amp CLI")
+        yield {
+            "type": "_turn_error",
+            "message": f"Amp CLI error: {exc}",
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+
+async def _run_goose_turn(
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Execute one turn via Block Goose CLI (`goose run --output-format stream-json -q -i -`)."""
+    del conversation_id
+    cmd = [bin_path, "run", "--output-format", "stream-json", "-q", "-i", "-"]
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    if model:
+        env["GOOSE_MODEL"] = model
+
+    proc: asyncio.subprocess.Process | None = None
+    streamed_any_delta = False
+    collected_text: list[str] = []
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(BACKEND_DIR),
+            env=env,
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        while True:
+            raw_line = await asyncio.wait_for(
+                proc.stdout.readline(), timeout=timeout_seconds
+            )
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line:
+                continue
+            if not line.startswith("{"):
+                streamed_any_delta = True
+                collected_text.append(line + "\n")
+                yield {"type": "token", "text": line + "\n"}
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            ev_type = ev.get("type")
+            if ev_type == "message":
+                msg = ev.get("message") or {}
+                if msg.get("role") == "assistant":
+                    for item in msg.get("content") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        if item.get("type") == "text":
+                            chunk = str(item.get("text") or "")
+                            if chunk:
+                                streamed_any_delta = True
+                                collected_text.append(chunk)
+                                yield {"type": "token", "text": chunk}
+                        elif item.get("type") == "toolRequest":
+                            tc = item.get("toolCall") or {}
+                            val = tc.get("value") if isinstance(tc, dict) else {}
+                            tname = str((val or {}).get("name") or "tool")
+                            yield {
+                                "type": "status",
+                                "tool": tname,
+                                "label": _describe_agy_tool(tname, {}),
+                            }
+            elif ev_type == "error":
+                yield {
+                    "type": "_turn_error",
+                    "message": str(ev.get("error") or ev.get("message") or "Goose CLI returned an error."),
+                    "streamed_any_delta": streamed_any_delta,
+                }
+                return
+
+        await proc.wait()
+        if proc.returncode and proc.returncode != 0 and not streamed_any_delta:
+            stderr_text = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if proc.stderr
+                else ""
+            )
+            yield {
+                "type": "_turn_error",
+                "message": f"Goose CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "streamed_any_delta": streamed_any_delta,
+            }
+            return
+
+        yield {
+            "type": "_turn_result",
+            "conversation_id": "",
+            "response": "".join(collected_text),
+            "usage": {},
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+    except asyncio.TimeoutError:
+        if proc and proc.returncode is None:
+            proc.kill()
+        yield {
+            "type": "_turn_error",
+            "message": "Request timed out. Try again or start a new chat.",
+            "streamed_any_delta": streamed_any_delta,
+        }
+    except Exception as exc:
+        if proc and proc.returncode is None:
+            proc.kill()
+        logger.exception("Error streaming from goose CLI")
+        yield {
+            "type": "_turn_error",
+            "message": f"Goose CLI error: {exc}",
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+
 async def _run_cli_turn(
     provider: str,
     bin_path: str,
@@ -1299,7 +1794,7 @@ async def _run_cli_turn(
     timeout_seconds: int,
     conversation_id: str | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    if provider == "gemini":
+    if provider in ("gemini", "qwen"):
         runner = _run_gemini_turn
     elif provider == "codex":
         runner = _run_codex_turn
@@ -1307,6 +1802,14 @@ async def _run_cli_turn(
         runner = _run_claude_turn
     elif provider == "opencode":
         runner = _run_opencode_turn
+    elif provider == "cursor":
+        runner = _run_cursor_turn
+    elif provider == "copilot":
+        runner = _run_copilot_turn
+    elif provider == "amp":
+        runner = _run_amp_turn
+    elif provider == "goose":
+        runner = _run_goose_turn
     else:
         runner = _run_agy_turn
 
@@ -1347,7 +1850,7 @@ async def stream_poe2_chat(
     attached_elements: list[dict[str, Any]] | None = None,
     loaded_build: dict[str, Any] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, or `opencode`) with deterministic PoE 2 context & Build Memory."""
+    """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
     provider = settings.cli_provider
     cli_bin = settings.active_cli_bin()
@@ -1493,6 +1996,8 @@ async def stream_poe2_chat(
         "gemini",
         "claude",
         "opencode",
+        "cursor",
+        "qwen",
     )
 
     if use_resume:
@@ -1562,6 +2067,8 @@ async def stream_poe2_chat(
                     session_store.clear_agy_state(session_id)
                 retry_fresh = True
                 break
+            if session_id and active_session:
+                session_store.clear_agy_state(session_id)
             yield {"type": "error", "message": ev.get("message") or "Assistant CLI error."}
             return
 

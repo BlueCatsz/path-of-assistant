@@ -3,7 +3,18 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-CliProvider = Literal["agy", "gemini", "codex", "claude", "opencode"]
+CliProvider = Literal[
+    "agy",
+    "gemini",
+    "codex",
+    "claude",
+    "opencode",
+    "cursor",
+    "copilot",
+    "qwen",
+    "amp",
+    "goose",
+]
 
 
 class Settings(BaseSettings):
@@ -13,7 +24,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Local CLI runtime provider (selected during setup: agy | gemini | codex | claude | opencode)
+    # Local CLI runtime provider (agy | gemini | codex | claude | opencode | cursor | copilot | qwen | amp | goose)
     cli_provider: CliProvider = "agy"
     cli_timeout_seconds: int = 120
 
@@ -48,6 +59,36 @@ class Settings(BaseSettings):
     opencode_auto_model: str = ""
     opencode_deep_model: str = ""
 
+    # Cursor Agent CLI configuration (`agent` or `cursor-agent`; empty = Cursor CLI default model)
+    cursor_bin: str = "agent"
+    cursor_fast_model: str = ""
+    cursor_auto_model: str = ""
+    cursor_deep_model: str = ""
+
+    # GitHub Copilot CLI configuration (empty = Copilot CLI default model)
+    copilot_bin: str = "copilot"
+    copilot_fast_model: str = ""
+    copilot_auto_model: str = ""
+    copilot_deep_model: str = ""
+
+    # Qwen Code CLI configuration (empty = Qwen Code default model)
+    qwen_bin: str = "qwen"
+    qwen_fast_model: str = ""
+    qwen_auto_model: str = ""
+    qwen_deep_model: str = ""
+
+    # Sourcegraph Amp CLI configuration (empty = Amp default model)
+    amp_bin: str = "amp"
+    amp_fast_model: str = ""
+    amp_auto_model: str = ""
+    amp_deep_model: str = ""
+
+    # Block Goose CLI configuration (empty = Goose default model)
+    goose_bin: str = "goose"
+    goose_fast_model: str = ""
+    goose_auto_model: str = ""
+    goose_deep_model: str = ""
+
     # Optional external services (only used if + Mobalytics mode is toggled)
     redis_url: str = ""
     tavily_api_key: str = ""
@@ -70,38 +111,28 @@ class Settings(BaseSettings):
             "codex": self.codex_bin,
             "claude": self.claude_bin,
             "opencode": self.opencode_bin,
+            "cursor": self.cursor_bin,
+            "copilot": self.copilot_bin,
+            "qwen": self.qwen_bin,
+            "amp": self.amp_bin,
+            "goose": self.goose_bin,
         }[self.cli_provider]
 
     def active_cli_models(self) -> dict[str, str]:
-        if self.cli_provider == "gemini":
-            return {
-                "fast": self.gemini_fast_model,
-                "auto": self.gemini_auto_model,
-                "deep": self.gemini_deep_model,
-            }
-        if self.cli_provider == "codex":
-            return {
-                "fast": self.codex_fast_model,
-                "auto": self.codex_auto_model,
-                "deep": self.codex_deep_model,
-            }
-        if self.cli_provider == "claude":
-            return {
-                "fast": self.claude_fast_model,
-                "auto": self.claude_auto_model,
-                "deep": self.claude_deep_model,
-            }
-        if self.cli_provider == "opencode":
-            return {
-                "fast": self.opencode_fast_model,
-                "auto": self.opencode_auto_model,
-                "deep": self.opencode_deep_model,
-            }
-        return {
-            "fast": self.agy_fast_model,
-            "auto": self.agy_auto_model,
-            "deep": self.agy_deep_model,
+        model_map = {
+            "agy": (self.agy_fast_model, self.agy_auto_model, self.agy_deep_model),
+            "gemini": (self.gemini_fast_model, self.gemini_auto_model, self.gemini_deep_model),
+            "codex": (self.codex_fast_model, self.codex_auto_model, self.codex_deep_model),
+            "claude": (self.claude_fast_model, self.claude_auto_model, self.claude_deep_model),
+            "opencode": (self.opencode_fast_model, self.opencode_auto_model, self.opencode_deep_model),
+            "cursor": (self.cursor_fast_model, self.cursor_auto_model, self.cursor_deep_model),
+            "copilot": (self.copilot_fast_model, self.copilot_auto_model, self.copilot_deep_model),
+            "qwen": (self.qwen_fast_model, self.qwen_auto_model, self.qwen_deep_model),
+            "amp": (self.amp_fast_model, self.amp_auto_model, self.amp_deep_model),
+            "goose": (self.goose_fast_model, self.goose_auto_model, self.goose_deep_model),
         }
+        fast, auto, deep = model_map[self.cli_provider]
+        return {"fast": fast, "auto": auto, "deep": deep}
 
     def active_cli_timeout(self) -> int:
         if self.cli_provider == "agy":

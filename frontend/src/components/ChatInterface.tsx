@@ -1525,8 +1525,32 @@ export default function ChatInterface() {
                       ) : null}
 
                       {msg.error && (
-                        <div className="mt-2 rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-2 text-xs text-[#f2a7a7]">
-                          {msg.error}
+                        <div className="mt-2.5 space-y-2 rounded-md border border-[#8f2929]/70 bg-[#220c0e] px-3.5 py-3 text-xs text-[#f3d4d4]">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="space-y-1">
+                              <div className="font-semibold text-[#f8c8c8]">
+                                This chat ran into an issue
+                              </div>
+                              <p className="text-[11.5px] leading-relaxed text-[#d9b2b2]">
+                                Long conversations can hit context limits or time out. Start a new
+                                chat in this environment to continue cleanly — your imported build
+                                and Build Memory stay intact.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleNewSessionInEnv(activeEnvKey, activeEnvTitle)
+                              }
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:brightness-110"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Start New Chat
+                            </button>
+                          </div>
+                          <div className="border-t border-[#4f1d21] pt-1.5 font-mono text-[10.5px] text-[#c78f8f]">
+                            {msg.error}
+                          </div>
                         </div>
                       )}
 

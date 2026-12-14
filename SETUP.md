@@ -2,7 +2,7 @@
 
 > **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / Gemini CLI / OpenCode):**
 > Read this file from top to bottom and execute every step in order for the user's operating system.
-> - **REQUIRED FIRST STEP — ASK THE USER:** Before configuring `backend/.env`, **always ask the user** which local AI CLI they want to use as the app's runtime (`agy`, `gemini`, `codex`, `claude`, or `opencode`). Do **NOT** auto-pick silently.
+> - **REQUIRED FIRST STEP — ASK THE USER:** Before configuring `backend/.env`, **always ask the user** which local AI CLI they want to use as the app's runtime (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`). Do **NOT** auto-pick silently.
 > - Do **NOT** ask for paid LLM API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.) — this app runs **100% locally via the user's chosen CLI** plus free deterministic PoE 2 tools.
 > - After setup, use the bundled PoE 2 Oracle skill (`.agents/skills/poe2-oracle/SKILL.md` / `.claude/skills/poe2-oracle/SKILL.md`) whenever working on PoE 2 data, passive tree queries, or build debugging.
 
@@ -16,6 +16,11 @@
   - **`codex`** — OpenAI Codex CLI (`codex exec --json`)
   - **`claude`** — Claude Code CLI (`claude -p --output-format stream-json`) *(see ToS warning below)*
   - **`opencode`** — OpenCode CLI (`opencode run --format json`) *(open-source multi-provider CLI, supports session resume)*
+  - **`cursor`** — Cursor Agent CLI (`agent -p --output-format stream-json`) *(supports session resume)*
+  - **`copilot`** — GitHub Copilot CLI (`copilot -p --allow-all-tools --silent`)
+  - **`qwen`** — Qwen Code CLI (`qwen --output-format stream-json --yolo`) *(supports session resume)*
+  - **`amp`** — Sourcegraph Amp CLI (`amp -x --stream-json`)
+  - **`goose`** — Block Goose CLI (`goose run --output-format stream-json`)
 - **Deterministic PoE 2 Engines (100% Free, Local):**
   - `backend/data/tree.json`: Full PoE 2 v1.0 Passive Skill Tree (5,422 nodes, x/y coordinates, BFS shortest-path & stat aggregation).
   - `backend/app/item_parser.py`: Deterministic PoE 2 `Ctrl+C` item DPS & resistance calculator.
@@ -38,6 +43,11 @@
 3. **OpenAI Codex CLI (`codex`)** *(Uses your local Codex CLI installation)*
 4. **Claude Code CLI (`claude`)** *(⚠️ **Anthropic ToS Warning:** Anthropic prohibits routing consumer Claude Pro/Max OAuth subscriptions through third-party apps and may suspend accounts. Only choose `claude` if you accept this risk or authenticate Claude Code via `ANTHROPIC_API_KEY`.)*
 5. **OpenCode CLI (`opencode`)** *(Open-source multi-provider CLI — uses whichever provider/model you configured in OpenCode, or optional `provider/model` overrides)*
+6. **Cursor Agent CLI (`cursor`)** *(Uses your local Cursor CLI `agent` / `cursor-agent` binary)*
+7. **GitHub Copilot CLI (`copilot`)** *(Uses your local GitHub Copilot CLI installation)*
+8. **Qwen Code CLI (`qwen`)** *(Open-source Qwen Code CLI with session resume)*
+9. **Sourcegraph Amp CLI (`amp`)** *(Uses your local Amp CLI installation)*
+10. **Block Goose CLI (`goose`)** *(Open-source Goose CLI — uses your configured Goose provider/model)*
 
 ### Step 2.2 — Verify Base Runtimes & Chosen CLI
 Verify Python, Node.js, and the **user's chosen CLI** are installed and authenticated before proceeding:
@@ -146,6 +156,9 @@ OPENCODE_AUTO_MODEL=
 OPENCODE_DEEP_MODEL=
 CLI_TIMEOUT_SECONDS=120
 ```
+
+- **Option F — Cursor (`cursor`), GitHub Copilot (`copilot`), Qwen Code (`qwen`), Amp (`amp`), or Goose (`goose`):**
+  Set `CLI_PROVIDER=<provider>` (and uncomment the matching `<PROVIDER>_BIN` / model variables in `backend/.env.example`; leave models blank to use the CLI's default model).
 
 Common settings (keep in `backend/.env` for all options):
 ```env

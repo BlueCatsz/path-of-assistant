@@ -88,7 +88,7 @@
           "Interactive 5,422-node Path of Exile 2 Passive Skill Tree with BFS shortest-path routing",
           "Mobalytics Path of Exile 2 build guide inspector",
           "Deterministic Ctrl+C item DPS and resistance parser",
-          "Zero paid API keys — works with local agy, gemini, codex, claude, or opencode CLI"
+          "Zero paid API keys — works with 10 local AI CLIs (agy, gemini, codex, claude, opencode, cursor, copilot, qwen, amp, goose)"
         ]
       },
       {
@@ -123,7 +123,7 @@
             "name": "Does Path of Assistant require paid LLM API keys?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. Path of Assistant runs locally as a single FastAPI server and connects to the local AI CLI you choose during setup: Antigravity (agy), Google Gemini CLI (gemini), OpenAI Codex CLI (codex), OpenCode CLI (opencode), or Claude Code CLI (claude)."
+              "text": "No. Path of Assistant runs locally as a single FastAPI server and connects to the local AI CLI you choose during setup: Antigravity (agy), Google Gemini CLI (gemini), OpenAI Codex CLI (codex), OpenCode CLI (opencode), Cursor Agent CLI (cursor), GitHub Copilot CLI (copilot), Qwen Code CLI (qwen), Sourcegraph Amp CLI (amp), Block Goose CLI (goose), or Claude Code CLI (claude)."
             }
           }
         ]
@@ -612,16 +612,19 @@
     /* CLI Runtime Table */
     .cli-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 16px;
-      margin-top: 24px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin-top: 22px;
     }
 
     .cli-item {
-      padding: 18px;
+      padding: 12px 13px;
       border: 1px solid var(--border-subtle);
       border-radius: 8px;
       background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
     }
 
     .cli-item.recommended {
@@ -633,25 +636,27 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       font-weight: 600;
-      font-size: 15px;
+      font-size: 13.5px;
       color: var(--ink);
     }
 
     .cli-cmd {
       font-family: "JetBrains Mono", monospace;
-      font-size: 12px;
+      font-size: 11px;
       color: var(--gold);
       background: #090506;
       border: 1px solid var(--border-subtle);
-      padding: 2px 7px;
+      padding: 1px 6px;
       border-radius: 4px;
+      flex-shrink: 0;
     }
 
     .cli-item p {
-      margin: 8px 0 0;
-      font-size: 13.5px;
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.45;
       color: var(--ink-muted);
     }
 
@@ -1213,7 +1218,7 @@
               <span>Antigravity</span>
               <span class="cli-cmd">agy</span>
             </div>
-            <p>Recommended default runtime with stateful conversation resume and Gemini 4 Neon model routing.</p>
+            <p>Recommended default with session resume &amp; Gemini 4 Neon.</p>
           </div>
 
           <div class="cli-item">
@@ -1221,7 +1226,7 @@
               <span>Gemini CLI</span>
               <span class="cli-cmd">gemini</span>
             </div>
-            <p>Runs locally through Google Gemini CLI using your existing local login and default model setup.</p>
+            <p>Google Gemini CLI with local login &amp; session resume.</p>
           </div>
 
           <div class="cli-item">
@@ -1229,7 +1234,7 @@
               <span>Codex CLI</span>
               <span class="cli-cmd">codex</span>
             </div>
-            <p>Runs locally through OpenAI Codex CLI using your existing local installation and model defaults.</p>
+            <p>OpenAI Codex CLI using your local model defaults.</p>
           </div>
 
           <div class="cli-item">
@@ -1237,15 +1242,55 @@
               <span>Claude Code</span>
               <span class="cli-cmd">claude</span>
             </div>
-            <p>Supported via local CLI (API key authentication recommended per Anthropic's consumer OAuth terms).</p>
+            <p>Local CLI support (API key auth recommended).</p>
           </div>
 
           <div class="cli-item">
             <div class="cli-name">
-              <span>OpenCode CLI</span>
+              <span>OpenCode</span>
               <span class="cli-cmd">opencode</span>
             </div>
-            <p>Open-source multi-provider CLI with session resume — uses your configured OpenCode default model or any <code>provider/model</code>.</p>
+            <p>Multi-provider open-source CLI with session resume.</p>
+          </div>
+
+          <div class="cli-item">
+            <div class="cli-name">
+              <span>Cursor CLI</span>
+              <span class="cli-cmd">cursor</span>
+            </div>
+            <p>Headless Cursor <code>agent</code> CLI with session resume.</p>
+          </div>
+
+          <div class="cli-item">
+            <div class="cli-name">
+              <span>Copilot CLI</span>
+              <span class="cli-cmd">copilot</span>
+            </div>
+            <p>GitHub Copilot CLI in non-interactive prompt mode.</p>
+          </div>
+
+          <div class="cli-item">
+            <div class="cli-name">
+              <span>Qwen Code</span>
+              <span class="cli-cmd">qwen</span>
+            </div>
+            <p>Open-source Qwen Code CLI with session resume.</p>
+          </div>
+
+          <div class="cli-item">
+            <div class="cli-name">
+              <span>Amp CLI</span>
+              <span class="cli-cmd">amp</span>
+            </div>
+            <p>Sourcegraph Amp CLI via headless <code>stream-json</code>.</p>
+          </div>
+
+          <div class="cli-item">
+            <div class="cli-name">
+              <span>Goose CLI</span>
+              <span class="cli-cmd">goose</span>
+            </div>
+            <p>Block's open-source Goose CLI with your provider.</p>
           </div>
         </div>
       </div>
@@ -1343,7 +1388,7 @@
           <details class="faq-item">
             <summary>Does Path of Assistant require paid LLM API keys?</summary>
             <p>
-              No. It runs locally as a single FastAPI server and uses whichever local AI CLI you choose during setup: Antigravity (<code>agy</code>), Google Gemini CLI (<code>gemini</code>), OpenAI Codex CLI (<code>codex</code>), OpenCode CLI (<code>opencode</code>), or Claude Code CLI (<code>claude</code>).
+              No. It runs locally as a single FastAPI server and uses whichever local AI CLI you choose during setup: Antigravity (<code>agy</code>), Google Gemini CLI (<code>gemini</code>), OpenAI Codex CLI (<code>codex</code>), OpenCode CLI (<code>opencode</code>), Cursor Agent CLI (<code>cursor</code>), GitHub Copilot CLI (<code>copilot</code>), Qwen Code CLI (<code>qwen</code>), Sourcegraph Amp CLI (<code>amp</code>), Block Goose CLI (<code>goose</code>), or Claude Code CLI (<code>claude</code>).
             </p>
           </details>
         </div>
