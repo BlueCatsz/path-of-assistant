@@ -53,3 +53,41 @@ def test_parses_bow_dps_deterministically():
     assert bow["dps"]["total_dps"] == 255.0
     assert bow["dps"]["critical_hit_chance_pct"] == 6.5
     assert bow["resistances"]["lightning"] == 28
+
+
+SAMPLE_TURKISH_HELM = """Eşya Sınıfı: Başlık
+Nadirlik: Nadir
+Zebella Güneşlik
+Asker Büyük Miğferi
+--------
+Zırh: 154 (augmented)
+--------
+Gerektirdiği: Seviye 12, 19 Kuv
+--------
+Eşya Seviyesi: 19
+--------
+{ Ön Ek Değiştirici "Çivili" (Kademe: 7) — Zırh }
+Zırha +52(28-56)
+{ Ön Ek Değiştirici "Pekiştirilmiş" (Kademe: 7) — Zırh }
+%17(15-26) zırh artışı
+{ Son Ek Değiştirici "Bulut" (Kademe: 8) — Elemental, Yıldırım, Direnç }
+Yıldırım Direncine %+7(6-10)
+{ Son Ek Değiştirici "Parlaklık" (Kademe: 3) — Saldırı }
+İsabet oranına +17(10-20)
+%5 ışık yarıçapı artışı
+"""
+
+
+def test_parses_turkish_poe2_item():
+    assert is_poe_item_text(SAMPLE_TURKISH_HELM) is True
+    items = parse_poe2_items(SAMPLE_TURKISH_HELM)
+    assert len(items) == 1
+    helm = items[0]
+    assert helm["item_class"] == "Başlık"
+    assert helm["rarity"] == "Rare"
+    assert helm["name"] == "Zebella Güneşlik"
+    assert helm["base_type"] == "Asker Büyük Miğferi"
+    assert helm["item_level"] == 19
+    assert helm["defences"]["armour"] == 154.0
+    assert helm["resistances"]["lightning"] == 7
+    assert len(helm["mods"]) == 5

@@ -99,15 +99,42 @@ function summarizeMemory(mem?: CharacterMemory): string {
   return parts.join(" • ");
 }
 
+const ITEM_CLASS_PREFIXES = ["Item Class:", "Eşya Sınıfı:"];
+const RARITY_PREFIXES = [
+  "Rarity:",
+  "Nadirlik:",
+  "Seltenheit:",
+  "Rareté:",
+  "Rareza:",
+  "Raridade:",
+  "Редкость:",
+];
+
+const RARITY_NORMALIZE: Record<string, string> = {
+  nadir: "Rare",
+  eşsiz: "Unique",
+  benzersiz: "Unique",
+  büyülü: "Magic",
+  sihirli: "Magic",
+  normal: "Normal",
+  "para birimi": "Currency",
+  mücevher: "Gem",
+  taş: "Gem",
+};
+
 function isPoeItemText(text: string): boolean {
-  return text.includes("Rarity:") && text.includes("--------");
+  if (!text.includes("--------")) return false;
+  return (
+    RARITY_PREFIXES.some((p) => text.includes(p)) ||
+    ITEM_CLASS_PREFIXES.some((p) => text.includes(p))
+  );
 }
 
 function splitPoeItemChunks(rawText: string): string[] {
   const normalized = rawText.replace(/\r\n/g, "\n").trim();
   if (!normalized) return [];
   const parts = normalized
-    .split(/(?=(?:^|\n)Item Class:)/)
+    .split(/(?=(?:^|\n)(?:Item Class|Eşya Sınıfı):)/)
     .map((p) => p.trim())
     .filter((p) => p && isPoeItemText(p));
   return parts.length > 0 ? parts : isPoeItemText(normalized) ? [normalized] : [];
@@ -124,10 +151,13 @@ function quickParseItemPreview(rawText: string): ParsedPoEItem {
   let rarity = "";
   const rest: string[] = [];
   for (const line of lines) {
-    if (line.startsWith("Item Class:")) {
-      item_class = line.slice("Item Class:".length).trim();
-    } else if (line.startsWith("Rarity:")) {
-      rarity = line.slice("Rarity:".length).trim();
+    const clsPrefix = ITEM_CLASS_PREFIXES.find((p) => line.startsWith(p));
+    const rarPrefix = RARITY_PREFIXES.find((p) => line.startsWith(p));
+    if (clsPrefix) {
+      item_class = line.slice(clsPrefix.length).trim();
+    } else if (rarPrefix) {
+      const rawRar = line.slice(rarPrefix.length).trim();
+      rarity = RARITY_NORMALIZE[rawRar.toLowerCase()] || rawRar;
     } else {
       rest.push(line);
     }

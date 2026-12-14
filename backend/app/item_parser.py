@@ -9,11 +9,60 @@ RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)")
 NUMBER_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
 
 RES_PATTERNS = {
-    "fire": re.compile(r"\+(\d+)% to Fire Resistance", re.IGNORECASE),
-    "cold": re.compile(r"\+(\d+)% to Cold Resistance", re.IGNORECASE),
-    "lightning": re.compile(r"\+(\d+)% to Lightning Resistance", re.IGNORECASE),
-    "chaos": re.compile(r"\+(\d+)% to Chaos Resistance", re.IGNORECASE),
-    "all_elemental": re.compile(r"\+(\d+)% to all Elemental Resistances", re.IGNORECASE),
+    "fire": re.compile(
+        r"(?:\+(\d+)% to Fire Resistance|Ateş Direncine %\+?(\d+))", re.IGNORECASE
+    ),
+    "cold": re.compile(
+        r"(?:\+(\d+)% to Cold Resistance|Soğuk Direncine %\+?(\d+))", re.IGNORECASE
+    ),
+    "lightning": re.compile(
+        r"(?:\+(\d+)% to Lightning Resistance|Yıldırım Direncine %\+?(\d+))",
+        re.IGNORECASE,
+    ),
+    "chaos": re.compile(
+        r"(?:\+(\d+)% to Chaos Resistance|Kaos Direncine %\+?(\d+))", re.IGNORECASE
+    ),
+    "all_elemental": re.compile(
+        r"(?:\+(\d+)% to all Elemental Resistances|Tüm Elemental Dirençlere %\+?(\d+))",
+        re.IGNORECASE,
+    ),
+}
+
+ITEM_CLASS_PREFIXES = ("Item Class:", "Eşya Sınıfı:")
+RARITY_PREFIXES = (
+    "Rarity:",
+    "Nadirlik:",
+    "Seltenheit:",
+    "Rareté:",
+    "Rareza:",
+    "Raridade:",
+    "Редкость:",
+)
+
+RARITY_NORMALIZE = {
+    "nadir": "Rare",
+    "eşsiz": "Unique",
+    "benzersiz": "Unique",
+    "büyülü": "Magic",
+    "sihirli": "Magic",
+    "normal": "Normal",
+    "para birimi": "Currency",
+    "mücevher": "Gem",
+    "taş": "Gem",
+}
+
+DEFENCE_PREFIX_MAP = {
+    "Armour:": "armour",
+    "Zırh:": "armour",
+    "Evasion Rating:": "evasion_rating",
+    "Kaçınma Puanı:": "evasion_rating",
+    "Kaçınma:": "evasion_rating",
+    "Energy Shield:": "energy_shield",
+    "Enerji Kalkanı:": "energy_shield",
+    "Block Chance:": "block_chance",
+    "Blok Şansı:": "block_chance",
+    "Spirit:": "spirit",
+    "Ruh:": "spirit",
 }
 
 HIGHLIGHT_PATTERNS = {
@@ -38,8 +87,12 @@ def _extract_first_float(text: str) -> float | None:
 
 
 def is_poe_item_text(text: str) -> bool:
-    """Quickly detect whether a string contains a PoE 2 Ctrl+C item block."""
-    return "Rarity:" in text and SECTION_SEP in text
+    """Quickly detect whether a string contains a PoE 2 Ctrl+C item block (English, Turkish, or other locales)."""
+    if SECTION_SEP not in text:
+        return False
+    return any(prefix in text for prefix in RARITY_PREFIXES) or any(
+        prefix in text for prefix in ITEM_CLASS_PREFIXES
+    )
 
 
 def parse_single_item(raw_text: str) -> dict[str, Any]:
@@ -73,10 +126,11 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
     header = sections[0]
     remaining_header: list[str] = []
     for line in header:
-        if line.startswith("Item Class:"):
+        if line.startswith(ITEM_CLASS_PREFIXES):
             result["item_class"] = line.split(":", 1)[1].strip()
-        elif line.startswith("Rarity:"):
-            result["rarity"] = line.split(":", 1)[1].strip()
+        elif line.startswith(RARITY_PREFIXES):
+            raw_rarity = line.split(":", 1)[1].strip()
+            result["rarity"] = RARITY_NORMALIZE.get(raw_rarity.lower(), raw_rarity)
         else:
             remaining_header.append(line)
 
@@ -102,61 +156,96 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
         section_mods: list[str] = []
 
         for line in section:
-            if line.startswith("Quality:"):
+            if line.startswith(("Quality:", "Kalite:")):
                 val = _extract_first_float(line)
                 if val is not None:
                     result["quality"] = int(val)
                 is_meta_section = True
-            elif line.startswith("Physical Damage:"):
+            elif line.startswith(("Physical Damage:", "Fiziksel Hasar:")):
                 phys_avg = _avg_ranges(line)
                 result["properties"]["physical_damage"] = line.split(":", 1)[1].strip()
                 is_meta_section = True
-            elif line.startswith("Fire Damage:"):
+            elif line.startswith(("Fire Damage:", "Ateş Hasarı:")):
                 fire_avg += _avg_ranges(line)
                 result["properties"]["fire_damage"] = line.split(":", 1)[1].strip()
                 is_meta_section = True
-            elif line.startswith("Cold Damage:"):
+            elif line.startswith(("Cold Damage:", "Soğuk Hasarı:")):
                 cold_avg += _avg_ranges(line)
                 result["properties"]["cold_damage"] = line.split(":", 1)[1].strip()
                 is_meta_section = True
-            elif line.startswith("Lightning Damage:"):
+            elif line.startswith(("Lightning Damage:", "Yıldırım Hasarı:")):
                 lightning_avg += _avg_ranges(line)
                 result["properties"]["lightning_damage"] = line.split(":", 1)[1].strip()
                 is_meta_section = True
-            elif line.startswith("Elemental Damage:"):
+            elif line.startswith(("Elemental Damage:", "Elemental Hasar:")):
                 untyped_ele_avg += _avg_ranges(line)
                 result["properties"]["elemental_damage"] = line.split(":", 1)[1].strip()
                 is_meta_section = True
-            elif line.startswith("Chaos Damage:"):
+            elif line.startswith(("Chaos Damage:", "Kaos Hasarı:")):
                 chaos_avg += _avg_ranges(line)
                 result["properties"]["chaos_damage"] = line.split(":", 1)[1].strip()
                 is_meta_section = True
-            elif line.startswith("Attacks per Second:"):
+            elif line.startswith(("Attacks per Second:", "Saniye Başına Saldırı:")):
                 aps = _extract_first_float(line.split(":", 1)[1])
                 if aps is not None:
                     result["properties"]["attacks_per_second"] = aps
                 is_meta_section = True
-            elif line.startswith("Critical Hit Chance:") or line.startswith("Critical Strike Chance:"):
+            elif line.startswith(
+                (
+                    "Critical Hit Chance:",
+                    "Critical Strike Chance:",
+                    "Kritik Vuruş Şansı:",
+                )
+            ):
                 crit_chance = _extract_first_float(line.split(":", 1)[1])
                 if crit_chance is not None:
                     result["properties"]["critical_hit_chance_pct"] = crit_chance
                 is_meta_section = True
-            elif line.startswith(("Armour:", "Evasion Rating:", "Energy Shield:", "Block Chance:", "Spirit:")):
-                label, raw_val = line.split(":", 1)
+            elif line.startswith(tuple(DEFENCE_PREFIX_MAP.keys())):
+                label_prefix = next(
+                    p for p in DEFENCE_PREFIX_MAP if line.startswith(p)
+                )
+                raw_val = line.split(":", 1)[1]
                 num = _extract_first_float(raw_val)
                 if num is not None:
-                    result["defences"][label.strip().lower().replace(" ", "_")] = num
+                    result["defences"][DEFENCE_PREFIX_MAP[label_prefix]] = num
                 is_meta_section = True
-            elif line.startswith("Item Level:"):
+            elif line.startswith(("Item Level:", "Eşya Seviyesi:")):
                 val = _extract_first_float(line)
                 if val is not None:
                     result["item_level"] = int(val)
                 is_meta_section = True
-            elif line.startswith(("Requirements:", "Requires:", "Level:", "Str:", "Dex:", "Int:", "Sockets:", "Note:")):
+            elif line.startswith(
+                (
+                    "Requirements:",
+                    "Requires:",
+                    "Gerektirdiği:",
+                    "Gereksinimler:",
+                    "Level:",
+                    "Seviye:",
+                    "Str:",
+                    "Dex:",
+                    "Int:",
+                    "Sockets:",
+                    "Yuvalar:",
+                    "Note:",
+                    "Not:",
+                )
+            ):
                 is_meta_section = True
-            elif line.lower() in {"corrupted", "unidentified", "mirrored"}:
+            elif line.lower() in {
+                "corrupted",
+                "unidentified",
+                "mirrored",
+                "yozlaşmış",
+                "tanımlanmamış",
+                "aynalanmış",
+            }:
                 result["properties"][line.lower()] = True
                 is_meta_section = True
+            elif line.startswith("{") and line.endswith("}"):
+                # Skip Ctrl+Alt+C advanced mod tier headers (e.g. { Prefix Modifier ... })
+                continue
             else:
                 section_mods.append(line)
 
@@ -194,7 +283,7 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
     for mod in result["mods"]:
         all_ele_match = RES_PATTERNS["all_elemental"].search(mod)
         if all_ele_match:
-            val = int(all_ele_match.group(1))
+            val = int(all_ele_match.group(1) or all_ele_match.group(2))
             res_totals["fire"] += val
             res_totals["cold"] += val
             res_totals["lightning"] += val
@@ -202,7 +291,7 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
         for elem in ("fire", "cold", "lightning", "chaos"):
             m = RES_PATTERNS[elem].search(mod)
             if m:
-                res_totals[elem] += int(m.group(1))
+                res_totals[elem] += int(m.group(1) or m.group(2))
 
         for stat_key, pattern in HIGHLIGHT_PATTERNS.items():
             m = pattern.search(mod)
@@ -233,8 +322,8 @@ def parse_poe2_items(raw_text: str) -> list[dict[str, Any]]:
     if not normalized:
         return []
 
-    # Split when multiple items are pasted sequentially (each starts with Item Class: or Rarity:)
-    chunks = re.split(r"(?=(?:^|\n)Item Class:)", normalized)
+    # Split when multiple items are pasted sequentially (each starts with Item Class: or Eşya Sınıfı:)
+    chunks = re.split(r"(?=(?:^|\n)(?:Item Class|Eşya Sınıfı):)", normalized)
     items: list[dict[str, Any]] = []
     for chunk in chunks:
         chunk = chunk.strip()
