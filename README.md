@@ -2,8 +2,6 @@
 
 An open-source, local-first **Path of Exile 2** build strategist, visual character workspace, and mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** (powered locally via Antigravity `agy` CLI + Gemini 4 Neon, plus deterministic PoE 2 engines).
 
-> **Looking for the legacy Claude API + Docker web deployment?** Check out the [`api-web`](../../tree/api-web) branch.
-
 ---
 
 ## Features
@@ -18,7 +16,7 @@ An open-source, local-first **Path of Exile 2** build strategist, visual charact
 - **Visual Mobalytics Build Inspector:**
   - Paste any `mobalytics.gg/poe-2/builds/...` URL to extract items, skills, passives, and guide notes (optional `FIRECRAWL_API_KEY`).
 - **Build Environments & Persistent Memory (SQLite):**
-  - Organize separate builds/characters into isolated environments with persistent chat history and pinned Build Memory (`backend/data/sessions.db`).
+  - Organize separate builds/characters into isolated environments with persistent chat history, stateful `agy` CLI conversation resume, smart context budgeting, and pinned Build Memory (`backend/data/sessions.db`).
 - **Deterministic Local PoE 2 Tools (`backend/scripts/poe2_tool.py`):**
   - **Passive Tree Graph Engine:** Exact BFS shortest-path point cost and summed route stats across all 5,422 nodes.
   - **`Ctrl+C` Item DPS & Resistance Parser:** Deterministic pDPS, eDPS, Total DPS, Crit, and Resistance calculations before the LLM analyzes your gear.
@@ -41,7 +39,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (takes ~2 minutes on Windows, macOS, o
 ## Project Structure
 
 ```text
-poe2-rag/
+poe2-assistant/
 ├── backend/
 │   ├── app/
 │   │   ├── agent.py              # agy CLI streaming agent + tool orchestration
@@ -66,8 +64,3 @@ poe2-rag/
 ├── launch_app.ps1 / .vbs         # Silent Windows desktop app launcher
 └── stop_app.ps1                  # Stop background server
 ```
-
-## Branches
-
-- **`main`** — Hybrid Workspace (Desktop app, PoB2 import, Mobalytics Inspector, Passive Tree Canvas, Equipment Paperdoll, local `agy` CLI engine).
-- **`api-web`** — Original Claude API (`ANTHROPIC_API_KEY`) + Docker Compose web deployment.

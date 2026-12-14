@@ -131,6 +131,7 @@ foreach ($dir in @([Environment]::GetFolderPath('Desktop'), "$env:APPDATA\Micros
     $lnk.TargetPath = 'wscript.exe'
     $lnk.Arguments = "`"$RepoRoot\launch_app.vbs`""
     $lnk.WorkingDirectory = $RepoRoot
+    $lnk.IconLocation = "$RepoRoot\assets\poe2-oracle.ico,0"
     $lnk.Description = 'PoE 2 Build & Mechanics Oracle'
     $lnk.Save()
 }

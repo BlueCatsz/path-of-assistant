@@ -3,7 +3,7 @@
 This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI backend + Next.js static frontend) powered by the local `agy` CLI (`Gemini 4 Neon`) and deterministic PoE 2 tools.
 
 ## Key Guides & Skills
-- **First-time setup or environment troubleshooting:** Follow [`SETUP.md`](SETUP.md) step by step. Do **not** ask for `ANTHROPIC_API_KEY` on `main` (the legacy Claude API version lives on the `api-web` branch).
+- **First-time setup or environment troubleshooting:** Follow [`SETUP.md`](SETUP.md) step by step. Do **not** ask for or configure `ANTHROPIC_API_KEY` (this repo uses the local `agy` CLI).
 - **PoE 2 Data & Mechanics Skill:** Read [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) whenever querying PoE 2 passives, items, skills, wiki data, or debugging build imports.
 
 ## Architecture Quick Map
