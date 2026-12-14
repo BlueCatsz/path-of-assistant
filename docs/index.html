@@ -88,7 +88,7 @@
           "Interactive 5,422-node Path of Exile 2 Passive Skill Tree with BFS shortest-path routing",
           "Mobalytics Path of Exile 2 build guide inspector",
           "Deterministic Ctrl+C item DPS and resistance parser",
-          "Zero paid API keys — works with local agy, gemini, codex, or claude CLI"
+          "Zero paid API keys — works with local agy, gemini, codex, claude, or opencode CLI"
         ]
       },
       {
@@ -123,7 +123,7 @@
             "name": "Does Path of Assistant require paid LLM API keys?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. Path of Assistant runs locally as a single FastAPI server and connects to the local AI CLI you choose during setup: Antigravity (agy), Google Gemini CLI (gemini), OpenAI Codex CLI (codex), or Claude Code CLI (claude)."
+              "text": "No. Path of Assistant runs locally as a single FastAPI server and connects to the local AI CLI you choose during setup: Antigravity (agy), Google Gemini CLI (gemini), OpenAI Codex CLI (codex), OpenCode CLI (opencode), or Claude Code CLI (claude)."
             }
           }
         ]
@@ -758,6 +758,113 @@
       color: var(--ink-muted);
     }
 
+    /* Feedback Form */
+    .feedback-card {
+      max-width: 760px;
+      padding: 28px;
+      border: 1px solid var(--border-brass);
+      border-radius: 10px;
+      background: linear-gradient(180deg, #140a0b 0%, #0d0708 100%);
+    }
+
+    .feedback-form {
+      display: grid;
+      gap: 18px;
+    }
+
+    .feedback-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .field label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .field-hint {
+      font-weight: 400;
+      color: var(--ink-faint);
+      margin-left: 4px;
+    }
+
+    .field input,
+    .field select,
+    .field textarea {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: #090506;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 14.5px;
+      line-height: 1.5;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .field textarea {
+      min-height: 132px;
+      resize: vertical;
+    }
+
+    .field input::placeholder,
+    .field textarea::placeholder {
+      color: var(--ink-faint);
+    }
+
+    .field input:focus,
+    .field select:focus,
+    .field textarea:focus {
+      outline: none;
+      border-color: var(--gold-dim);
+      box-shadow: 0 0 0 2px rgba(223, 186, 120, 0.14);
+    }
+
+    .feedback-honey {
+      position: absolute;
+      left: -9999px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .feedback-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .feedback-status {
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      min-height: 20px;
+    }
+
+    .feedback-status.success {
+      color: #8ee0a1;
+    }
+
+    .feedback-status.error {
+      color: #f38b8b;
+    }
+
+    .btn[disabled] {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
     /* Footer */
     footer {
       border-top: 1px solid var(--border-subtle);
@@ -863,6 +970,8 @@
       .topbar-inner { height: auto; padding: 12px 0; flex-wrap: wrap; }
       .cli-grid { grid-template-columns: 1fr; }
       .prompt-box { flex-direction: column; align-items: stretch; }
+      .feedback-row { grid-template-columns: 1fr; }
+      .feedback-card { padding: 20px; }
     }
   </style>
 </head>
@@ -880,6 +989,7 @@
         <a href="#runtimes">Local CLIs</a>
         <a href="#setup">Setup</a>
         <a href="#faq">FAQ</a>
+        <a href="#feedback">Feedback</a>
       </nav>
 
       <div class="nav-actions">
@@ -1129,6 +1239,14 @@
             </div>
             <p>Supported via local CLI (API key authentication recommended per Anthropic's consumer OAuth terms).</p>
           </div>
+
+          <div class="cli-item">
+            <div class="cli-name">
+              <span>OpenCode CLI</span>
+              <span class="cli-cmd">opencode</span>
+            </div>
+            <p>Open-source multi-provider CLI with session resume — uses your configured OpenCode default model or any <code>provider/model</code>.</p>
+          </div>
         </div>
       </div>
     </section>
@@ -1225,9 +1343,67 @@
           <details class="faq-item">
             <summary>Does Path of Assistant require paid LLM API keys?</summary>
             <p>
-              No. It runs locally as a single FastAPI server and uses whichever local AI CLI you choose during setup: Antigravity (<code>agy</code>), Google Gemini CLI (<code>gemini</code>), OpenAI Codex CLI (<code>codex</code>), or Claude Code CLI (<code>claude</code>).
+              No. It runs locally as a single FastAPI server and uses whichever local AI CLI you choose during setup: Antigravity (<code>agy</code>), Google Gemini CLI (<code>gemini</code>), OpenAI Codex CLI (<code>codex</code>), OpenCode CLI (<code>opencode</code>), or Claude Code CLI (<code>claude</code>).
             </p>
           </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="feedback">
+      <div class="container">
+        <div class="section-head">
+          <h2>Send feedback</h2>
+          <p>
+            Request a feature, ask for another local CLI runtime, or report a bug — just write your message and hit send.
+          </p>
+        </div>
+
+        <div class="feedback-card">
+          <form class="feedback-form" id="feedback-form" novalidate>
+            <input type="text" name="_honey" class="feedback-honey" tabindex="-1" autocomplete="off" aria-hidden="true" />
+
+            <div class="feedback-row">
+              <div class="field">
+                <label for="fb-category">Topic</label>
+                <select id="fb-category" name="category">
+                  <option value="Feature Request">Feature Request</option>
+                  <option value="CLI Support">CLI / Runtime Request</option>
+                  <option value="Bug Report">Bug Report</option>
+                  <option value="General Feedback">General Feedback</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="fb-contact">Contact <span class="field-hint">(optional)</span></label>
+                <input
+                  id="fb-contact"
+                  name="contact"
+                  type="text"
+                  placeholder="Email, GitHub, or Discord handle"
+                  maxlength="120"
+                />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="fb-message">Message</label>
+              <textarea
+                id="fb-message"
+                name="message"
+                required
+                placeholder="Share your idea, issue, or request..."
+                maxlength="4000"
+              ></textarea>
+            </div>
+
+            <div class="feedback-footer">
+              <span class="feedback-status" id="feedback-status" role="status" aria-live="polite"></span>
+              <button type="submit" class="btn btn-primary" id="feedback-submit">
+                Send Feedback
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </section>
@@ -1245,6 +1421,7 @@
           <a href="https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md" target="_blank" rel="noopener noreferrer">Setup Guide</a>
           <a href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" target="_blank" rel="noopener noreferrer">Path of Building 2</a>
           <a href="https://www.poe2wiki.net" target="_blank" rel="noopener noreferrer">poe2wiki.net</a>
+          <a href="#feedback">Feedback</a>
         </div>
       </div>
       <p class="disclaimer">
@@ -1342,6 +1519,71 @@
           });
         }
       });
+
+      var feedbackForm = document.getElementById("feedback-form");
+      var feedbackSubmit = document.getElementById("feedback-submit");
+      var feedbackStatus = document.getElementById("feedback-status");
+
+      if (feedbackForm) {
+        feedbackForm.addEventListener("submit", function (e) {
+          e.preventDefault();
+
+          var messageEl = document.getElementById("fb-message");
+          var categoryEl = document.getElementById("fb-category");
+          var contactEl = document.getElementById("fb-contact");
+          var honeyEl = feedbackForm.querySelector('input[name="_honey"]');
+
+          var message = (messageEl.value || "").trim();
+          if (!message) {
+            feedbackStatus.textContent = "Please write a message before sending.";
+            feedbackStatus.className = "feedback-status error";
+            messageEl.focus();
+            return;
+          }
+
+          feedbackSubmit.disabled = true;
+          feedbackSubmit.textContent = "Sending...";
+          feedbackStatus.textContent = "";
+          feedbackStatus.className = "feedback-status";
+
+          var payload = {
+            category: categoryEl.value,
+            contact: (contactEl.value || "").trim() || "Not provided",
+            message: message,
+            _subject: "Path of Assistant Feedback: " + categoryEl.value,
+            _captcha: "false",
+            _template: "table",
+            _honey: honeyEl ? honeyEl.value : ""
+          };
+
+          fetch("https://formsubmit.co/ajax/ariftahabulbul@gmail.com", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json"
+            },
+            body: JSON.stringify(payload)
+          })
+            .then(function (res) {
+              return res.json().then(function (data) {
+                if (!res.ok || data.success === "false" || data.success === false) {
+                  throw new Error(data.message || "Unable to send feedback.");
+                }
+                feedbackForm.reset();
+                feedbackStatus.textContent = "Feedback sent — thank you!";
+                feedbackStatus.className = "feedback-status success";
+              });
+            })
+            .catch(function () {
+              feedbackStatus.textContent = "Could not send right now. Please try again in a moment.";
+              feedbackStatus.className = "feedback-status error";
+            })
+            .finally(function () {
+              feedbackSubmit.disabled = false;
+              feedbackSubmit.textContent = "Send Feedback";
+            });
+        });
+      }
     })();
   </script>
 </body>
