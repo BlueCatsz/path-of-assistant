@@ -637,6 +637,12 @@
       padding: 24px;
       background: rgba(5, 3, 4, 0.92);
       backdrop-filter: blur(8px);
+      overscroll-behavior: contain;
+    }
+
+    html.lightbox-locked,
+    body.lightbox-locked {
+      overflow: hidden;
     }
 
     .lightbox.open {
@@ -1076,13 +1082,22 @@
       var lightboxClose = document.getElementById("lightbox-close");
 
       function openLightbox(src, alt) {
+        var scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
         lightboxImg.src = src;
         lightboxImg.alt = alt || "Screenshot preview";
+        if (scrollbarWidth > 0) {
+          document.body.style.paddingRight = scrollbarWidth + "px";
+        }
+        document.documentElement.classList.add("lightbox-locked");
+        document.body.classList.add("lightbox-locked");
         lightbox.classList.add("open");
       }
 
       function closeLightbox() {
         lightbox.classList.remove("open");
+        document.documentElement.classList.remove("lightbox-locked");
+        document.body.classList.remove("lightbox-locked");
+        document.body.style.paddingRight = "";
       }
 
       stageViewport.addEventListener("click", function () {
