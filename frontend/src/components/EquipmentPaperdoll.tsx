@@ -114,9 +114,10 @@ export default function EquipmentPaperdoll({
       </div>
 
       {/* Authentic PoE 2 Character Equipment Paperdoll */}
-      <div className="relative rounded-xl border border-[#2c1517] bg-[#0b080c]/90 p-5 shadow-[0_16px_50px_rgba(0,0,0,0.75)]">
+      <div className="w-full overflow-x-auto pb-1">
+        <div className="relative mx-auto w-fit rounded-xl border border-[#2c1517] bg-[#0b080c]/90 p-5 shadow-[0_16px_50px_rgba(0,0,0,0.75)]">
         {/* Upper Gear Grid */}
-        <div className="grid grid-cols-[120px_58px_132px_58px_120px] grid-rows-[96px_64px_92px_52px] gap-2.5">
+        <div className="grid grid-cols-[104px_52px_118px_52px_104px] grid-rows-[92px_60px_88px_50px] gap-2">
           {/* Main Hand (col 1, rows 1-2) */}
           <SlotBox
             item={bySlot.mainHand}
@@ -251,6 +252,7 @@ export default function EquipmentPaperdoll({
             onSelect={onSelectElement}
             onHover={setHovered}
           />
+        </div>
         </div>
       </div>
 

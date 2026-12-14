@@ -96,6 +96,23 @@ function summarizeMemory(mem?: CharacterMemory): string {
   return parts.join(" • ");
 }
 
+const MIN_CHAT_WIDTH = 340;
+const ABSOLUTE_MAX_CHAT_WIDTH = 720;
+const MIN_BUILD_STAGE_WIDTH = 480;
+const SIDEBAR_WIDTH = 240;
+const RESIZE_HANDLE_WIDTH = 6;
+
+function computeMaxChatWidth(sidebarOpen: boolean): number {
+  if (typeof window === "undefined") return 560;
+  const available =
+    window.innerWidth - (sidebarOpen ? SIDEBAR_WIDTH : 0) - RESIZE_HANDLE_WIDTH;
+  const byRemainingStage = available - MIN_BUILD_STAGE_WIDTH;
+  return Math.max(
+    MIN_CHAT_WIDTH,
+    Math.min(ABSOLUTE_MAX_CHAT_WIDTH, byRemainingStage)
+  );
+}
+
 interface EnvGroup {
   envKey: string;
   envTitle: string;
@@ -122,8 +139,8 @@ export default function ChatInterface() {
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
 
-  // Resizable Right Chat Panel State (drag left border!)
-  const [chatWidth, setChatWidth] = useState(440);
+  // Resizable Right Chat Panel State (clamped so Build Stage never collapses)
+  const [chatWidth, setChatWidth] = useState(420);
   const [isResizing, setIsResizing] = useState(false);
 
   // Chat State
@@ -161,13 +178,23 @@ export default function ChatInterface() {
     return Array.from(map.values());
   }, [sessions]);
 
+  // Auto-clamp chat width when window resizes or sidebar toggles
+  useEffect(() => {
+    const clampWidth = () => {
+      const maxW = computeMaxChatWidth(sidebarOpen);
+      setChatWidth((prev) => Math.min(maxW, Math.max(MIN_CHAT_WIDTH, prev)));
+    };
+    clampWidth();
+    window.addEventListener("resize", clampWidth);
+    return () => window.removeEventListener("resize", clampWidth);
+  }, [sidebarOpen]);
+
   // Drag-resize handler for right chat panel
   useEffect(() => {
     if (!isResizing) return;
     const onMouseMove = (e: MouseEvent) => {
-      const minW = 340;
-      const maxW = Math.max(520, Math.floor(window.innerWidth * 0.78));
-      const nextW = Math.min(maxW, Math.max(minW, window.innerWidth - e.clientX));
+      const maxW = computeMaxChatWidth(sidebarOpen);
+      const nextW = Math.min(maxW, Math.max(MIN_CHAT_WIDTH, window.innerWidth - e.clientX));
       setChatWidth(nextW);
     };
     const onMouseUp = () => setIsResizing(false);
@@ -181,7 +208,7 @@ export default function ChatInterface() {
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
     };
-  }, [isResizing]);
+  }, [isResizing, sidebarOpen]);
 
   useEffect(() => {
     (async () => {
@@ -605,7 +632,7 @@ export default function ChatInterface() {
   const memSummary = summarizeMemory(activeMemory);
   const activeVariant =
     loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0] || null;
-  const isWideChat = chatWidth >= 640;
+  const isWideChat = chatWidth >= Math.min(540, computeMaxChatWidth(sidebarOpen) - 20);
 
   return (
     <div className="vaal-bg flex h-screen overflow-hidden">
@@ -1035,9 +1062,7 @@ export default function ChatInterface() {
               {buildStageOpen && (
                 <button
                   onClick={() =>
-                    setChatWidth(
-                      isWideChat ? 440 : Math.min(760, Math.floor(window.innerWidth * 0.58))
-                    )
+                    setChatWidth(isWideChat ? 400 : computeMaxChatWidth(sidebarOpen))
                   }
                   className="rounded border border-[#3a1e20] bg-[#130a0b] p-1 text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#dfba78]"
                   title={isWideChat ? "Collapse chat width" : "Expand chat width"}
@@ -1251,7 +1276,7 @@ export default function ChatInterface() {
                     attachedElements.length > 0
                       ? "Ask why this is in the build, or press Send..."
                       : buildStageOpen
-                      ? "Ask a question or drag an item from the left..."
+                      ? "Ask a question or drag an item..."
                       : "Ask about PoE 2 builds, mechanics, passives, or paste a Ctrl+C item..."
                   }
                   className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-1.5 py-2.5 text-sm leading-5 text-[#f3e9dc] placeholder:text-[#7f6966] focus:outline-none"
