@@ -1,4 +1,6 @@
-# PoE 2 Assistant
+# PoE 2 Assistant (Path of Assistant)
+
+**Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev)
 
 An open-source, local-first **Path of Exile 2** build strategist, visual character workspace, and mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `gemini`, `codex`, or `claude`) plus deterministic PoE 2 engines.
 
