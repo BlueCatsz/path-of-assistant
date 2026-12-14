@@ -1,0 +1,124 @@
+from pathlib import Path
+
+from app.agent import (
+    _build_fresh_prompt,
+    _build_resumed_prompt,
+    _compute_context_hash,
+    _format_compact_build,
+)
+from app.sessions import SessionStore
+
+
+def _make_huge_build() -> dict:
+    return {
+        "title": "Lightning Arrow Deadeye Endgame",
+        "active_variant_title": "Endgame Crit",
+        "url": "https://mobalytics.gg/poe-2/builds/test",
+        "tags": ["Ranger", "Deadeye", "Bow", "Lightning"],
+        "items": [
+            {
+                "slot_label": f"Slot {i}",
+                "name": f"Mirror Tier Item {i}",
+                "rarity": "Rare",
+                "stats": ["Physical DPS: 650", "Crit: 9.5%"],
+                "modifiers": [f"+{100 + i} to Maximum Life", f"+{40 + i}% Lightning Resistance"] * 4,
+            }
+            for i in range(18)
+        ],
+        "skills": [
+            {
+                "name": f"Skill {i}",
+                "supports": [{"name": f"Support {j}"} for j in range(5)],
+            }
+            for i in range(12)
+        ],
+        "passives": {
+            "keystones": [{"name": "Acrobatics"}, {"name": "Mind Over Matter"}],
+            "notables": [{"name": f"Notable {i}"} for i in range(40)],
+        },
+        "guide_notes": "A" * 5000,
+    }
+
+
+def test_fresh_prompt_never_truncates_latest_user_message():
+    huge_build = _make_huge_build()
+    huge_history = [
+        {"role": "user", "content": f"Old question {i} " + ("X" * 3000)}
+        for i in range(10)
+    ]
+    latest_question = "SON SORUM: Bu yay ile Acrobatics'e kaç puan gider ve DPS artar mı? UNIQUE_MARKER_999"
+    huge_history.append({"role": "user", "content": latest_question})
+
+    prompt = _build_fresh_prompt(
+        huge_history,
+        sources_mode="wiki_only",
+        character_memory={
+            "class_name": "Ranger",
+            "ascendancy": "Deadeye",
+            "notes": "N" * 4000,
+        },
+        loaded_build=huge_build,
+    )
+
+    assert latest_question in prompt
+    assert "UNIQUE_MARKER_999" in prompt
+    assert "## LATEST USER MESSAGE" in prompt
+    # Compact build + bounded history should keep total size reasonable instead of bloating indefinitely
+    assert len(_format_compact_build(huge_build)) <= 5500
+
+
+def test_resumed_prompt_is_lightweight_unless_context_changed():
+    build = _make_huge_build()
+    mem = {"class_name": "Ranger", "ascendancy": "Deadeye"}
+
+    unchanged = _build_resumed_prompt(
+        "Peki quiver ne alayım?",
+        context_changed=False,
+        character_memory=mem,
+        loaded_build=build,
+    )
+    assert unchanged == "Peki quiver ne alayım?"
+
+    changed = _build_resumed_prompt(
+        "PoB2 güncelledim, şimdi bak.",
+        context_changed=True,
+        character_memory=mem,
+        loaded_build=build,
+    )
+    assert "UPDATED BUILD / CHARACTER CONTEXT" in changed
+    assert "Lightning Arrow Deadeye Endgame" in changed
+    assert "PoB2 güncelledim, şimdi bak." in changed
+
+
+def test_context_hash_changes_when_build_or_memory_updates():
+    build1 = _make_huge_build()
+    build2 = _make_huge_build()
+    build2["title"] = "Updated Build Title"
+    mem = {"class_name": "Ranger"}
+
+    h1 = _compute_context_hash(mem, build1, "wiki_only")
+    h2 = _compute_context_hash(mem, build2, "wiki_only")
+    h3 = _compute_context_hash(mem, build1, "wiki_only")
+
+    assert h1 == h3
+    assert h1 != h2
+
+
+def test_session_store_persists_agy_conversation_state(tmp_path: Path):
+    store = SessionStore(db_path=tmp_path / "agy_state.db")
+    created = store.create_session("Test Env")
+    sid = created["id"]
+    assert created["agy_conversation_id"] == ""
+    assert created["agy_context_hash"] == ""
+
+    store.set_agy_state(sid, "conv-abc-123", "hash-xyz")
+    reloaded = store.get_session(sid, include_messages=False)
+    assert reloaded is not None
+    assert reloaded["agy_conversation_id"] == "conv-abc-123"
+    assert reloaded["agy_context_hash"] == "hash-xyz"
+
+    store.clear_agy_state(sid)
+    cleared = store.get_session(sid, include_messages=False)
+    assert cleared is not None
+    assert cleared["agy_conversation_id"] == ""
+    assert cleared["agy_context_hash"] == ""

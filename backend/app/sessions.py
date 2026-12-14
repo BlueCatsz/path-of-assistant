@@ -47,6 +47,8 @@ class SessionStore:
                     env_title TEXT NOT NULL DEFAULT 'Genel / Serbest',
                     loaded_build_json TEXT NOT NULL DEFAULT '',
                     character_memory TEXT NOT NULL,
+                    agy_conversation_id TEXT NOT NULL DEFAULT '',
+                    agy_context_hash TEXT NOT NULL DEFAULT '',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 )
@@ -63,6 +65,10 @@ class SessionStore:
                 conn.execute("ALTER TABLE sessions ADD COLUMN env_title TEXT NOT NULL DEFAULT 'Genel / Serbest'")
             if "loaded_build_json" not in cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN loaded_build_json TEXT NOT NULL DEFAULT ''")
+            if "agy_conversation_id" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN agy_conversation_id TEXT NOT NULL DEFAULT ''")
+            if "agy_context_hash" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN agy_context_hash TEXT NOT NULL DEFAULT ''")
 
             conn.execute(
                 """
@@ -103,6 +109,12 @@ class SessionStore:
             "env_title": row["env_title"] or "Genel / Serbest",
             "has_build": has_build,
             "character_memory": merged_mem,
+            "agy_conversation_id": (
+                row["agy_conversation_id"] if "agy_conversation_id" in row.keys() else ""
+            ) or "",
+            "agy_context_hash": (
+                row["agy_context_hash"] if "agy_context_hash" in row.keys() else ""
+            ) or "",
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -243,6 +255,21 @@ class SessionStore:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         return cur.rowcount > 0
+
+    def set_agy_state(
+        self,
+        session_id: str,
+        conversation_id: str,
+        context_hash: str,
+    ) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET agy_conversation_id = ?, agy_context_hash = ? WHERE id = ?",
+                (conversation_id or "", context_hash or "", session_id),
+            )
+
+    def clear_agy_state(self, session_id: str) -> None:
+        self.set_agy_state(session_id, "", "")
 
     def get_messages(self, session_id: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
