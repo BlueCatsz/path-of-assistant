@@ -749,7 +749,7 @@ export default function ChatInterface() {
                   II
                 </div>
                 <span className="hidden font-display text-sm font-semibold text-[#f3e9dc] lg:inline">
-                  PoE 2 Oracle
+                  PoE 2 Assistant
                 </span>
               </div>
 
@@ -965,7 +965,7 @@ export default function ChatInterface() {
                 </>
               )}
               <span className="font-display text-sm font-semibold text-[#f3e9dc]">
-                {buildStageOpen ? "Oracle" : "PoE 2 Oracle"}
+                {buildStageOpen ? "Assistant" : "PoE 2 Assistant"}
               </span>
               <span className="truncate rounded border border-[#2c1719] bg-[#140b0c] px-2 py-0.5 text-[11px] text-[#9c8985]">
                 {activeEnvTitle}
@@ -1068,7 +1068,7 @@ export default function ChatInterface() {
                   II
                 </div>
                 <h2 className="font-display text-2xl font-semibold tracking-wide text-[#f6ead9]">
-                  PoE 2 Oracle
+                  PoE 2 Assistant
                 </h2>
                 <p className="mt-2.5 max-w-md text-sm leading-relaxed text-[#a3928c]">
                   Ask in any language about builds, gear upgrades, skills, or passive routing — or
@@ -1196,7 +1196,7 @@ export default function ChatInterface() {
             >
               {isDragOver && (
                 <div className="mb-2 rounded border border-[#dfba78]/40 bg-[#23150b] px-2.5 py-1.5 text-center text-xs font-medium text-[#f3dca4]">
-                  Drop here to ask Oracle about this element
+                  Drop here to ask Assistant about this element
                 </div>
               )}
 

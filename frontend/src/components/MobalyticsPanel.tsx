@@ -145,7 +145,7 @@ export default function MobalyticsPanel({
           <p className="mt-1.5 text-xs leading-relaxed text-[#9c8985]">
             Inspect all gear with artwork, linked support gems, and passive nodes here.{" "}
             <strong className="text-[#dfba78]">Drag or click</strong> any card into chat to ask
-            Oracle about its role and upgrades.
+            Assistant about its role and upgrades.
           </p>
         </div>
       ) : (

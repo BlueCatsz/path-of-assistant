@@ -110,7 +110,7 @@ export default function EquipmentPaperdoll({
     <div className="flex flex-col items-center py-4">
       <div className="mb-3 text-xs text-[#9c8985]">
         <span className="text-[#dfba78]">Drag</span> or <span className="text-[#dfba78]">click</span>{" "}
-        any gear piece to ask Oracle about its role, synergies, or upgrades.
+        any gear piece to ask Assistant about its role, synergies, or upgrades.
       </div>
 
       {/* Authentic PoE 2 Character Equipment Paperdoll */}
