@@ -11,7 +11,7 @@ This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI b
 - `backend/app/main.py` — FastAPI API (`/api/chat`, `/api/sessions`, `/api/mobalytics/parse`, `/api/pob/import`, `/api/pob/refresh`, `/api/passive-tree/layout`) + serves static `frontend/out`.
 - `backend/app/passive_tree.py` + `backend/data/tree.json` — PoE 2 v1.0 Passive Skill Tree (5,422 nodes, BFS shortest-path & stat aggregation).
 - `backend/app/item_parser.py` — Deterministic PoE 2 `Ctrl+C` item DPS & resistance parser.
-- `backend/app/pob_parser.py` — Path of Building 2 share code, `pobb.in`, and local XML importer + `poe2wiki.net` artwork enrichment.
+- `backend/app/pob_parser.py` — Path of Building 2 share code, `pobb.in`, and local XML importer (extracts authoritative `<PlayerStat>` & `<Config>` + `poe2wiki.net` artwork enrichment).
 - `backend/app/mobalytics_parser.py` — Visual Mobalytics build inspector.
 - `backend/app/sessions.py` — SQLite Build Environments & persistent chat memory (`backend/data/sessions.db`, gitignored).
 - `backend/scripts/poe2_tool.py` — Deterministic CLI for `tree-search`, `tree-path`, `tree-nearby`, `wiki-search`, `wiki-page`, `items`, and `skills`.

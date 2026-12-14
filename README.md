@@ -14,6 +14,7 @@ An open-source, local-first **Path of Exile 2** build strategist, visual charact
   - **Interactive Passive Tree Canvas:** Full PoE 2 v1.0 Passive Skill Tree (5,422 nodes) with pan/zoom and highlighted allocated nodes.
 - **Path of Building 2 (PoB2) Full Character Import:**
   - Import from a PoB2 share code, `pobb.in` link, or **1-click local PoB2 XML refresh** directly from your PC.
+  - Reads PoB2's authoritative datamined `<PlayerStat>` and `<Config>` values directly (DPS, Life, ES, Spirit, EHP, and resistances **including your active PoB2 Configuration Act penalty & overcap**) — displayed in a live character stats bar and injected into the AI context so the assistant never manually re-sums or guesses your numbers.
   - Automatically enriches items, skills, and support gems with real `poe2wiki.net` artwork and syncs your character into Build Memory.
 - **Visual Mobalytics Build Inspector:**
   - Paste any `mobalytics.gg/poe-2/builds/...` URL to extract items, skills, passives, and guide notes.
@@ -50,7 +51,7 @@ poe2-assistant/
 │   │   ├── main.py               # FastAPI server + static frontend host
 │   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS parser
-│   │   ├── pob_parser.py         # Path of Building 2 (code / pobb.in / local XML)
+│   │   ├── pob_parser.py         # Path of Building 2 (code / pobb.in / local XML + PlayerStat & Config)
 │   │   ├── mobalytics_parser.py  # Visual Mobalytics build extractor
 │   │   ├── sessions.py           # SQLite Build Environments & chat history
 │   │   └── tools/                # poe2wiki.net MediaWiki + Cargo API tools
