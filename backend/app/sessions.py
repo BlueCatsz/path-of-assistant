@@ -44,7 +44,7 @@ class SessionStore:
                     id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
                     env_key TEXT NOT NULL DEFAULT 'general',
-                    env_title TEXT NOT NULL DEFAULT 'Genel / Serbest',
+                    env_title TEXT NOT NULL DEFAULT 'General',
                     loaded_build_json TEXT NOT NULL DEFAULT '',
                     character_memory TEXT NOT NULL,
                     agy_conversation_id TEXT NOT NULL DEFAULT '',
@@ -62,7 +62,7 @@ class SessionStore:
             if "env_key" not in cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN env_key TEXT NOT NULL DEFAULT 'general'")
             if "env_title" not in cols:
-                conn.execute("ALTER TABLE sessions ADD COLUMN env_title TEXT NOT NULL DEFAULT 'Genel / Serbest'")
+                conn.execute("ALTER TABLE sessions ADD COLUMN env_title TEXT NOT NULL DEFAULT 'General'")
             if "loaded_build_json" not in cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN loaded_build_json TEXT NOT NULL DEFAULT ''")
             if "agy_conversation_id" not in cols:
@@ -106,7 +106,7 @@ class SessionStore:
             "id": row["id"],
             "title": row["title"],
             "env_key": row["env_key"] or "general",
-            "env_title": row["env_title"] or "Genel / Serbest",
+            "env_title": row["env_title"] or "General",
             "has_build": has_build,
             "character_memory": merged_mem,
             "agy_conversation_id": (
@@ -157,10 +157,10 @@ class SessionStore:
 
     def create_session(
         self,
-        title: str = "Yeni Build Oturumu",
+        title: str = "New Build Session",
         character_memory: dict[str, Any] | None = None,
         env_key: str = "general",
-        env_title: str = "Genel / Serbest",
+        env_title: str = "General",
         loaded_build: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = time.time()
@@ -182,9 +182,9 @@ class SessionStore:
                 """,
                 (
                     sid,
-                    title.strip() or "Yeni Build Oturumu",
+                    title.strip() or "New Build Session",
                     env_key or "general",
-                    env_title or "Genel / Serbest",
+                    env_title or "General",
                     build_json,
                     json.dumps(mem, ensure_ascii=False),
                     now,

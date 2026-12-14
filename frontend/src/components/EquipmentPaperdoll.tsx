@@ -108,9 +108,9 @@ export default function EquipmentPaperdoll({
 
   return (
     <div className="flex flex-col items-center py-4">
-      <div className="mb-3 text-xs text-[#9c8284]">
-        İstediğin ekipmanı sağdaki sohbete <span className="text-[#e2b66d]">sürükle</span> veya{" "}
-        <span className="text-[#e2b66d]">tıkla</span> — Neon bu builddeki rolünü anlatsın.
+      <div className="mb-3 text-xs text-[#9c8985]">
+        <span className="text-[#dfba78]">Drag</span> or <span className="text-[#dfba78]">click</span>{" "}
+        any gear piece to ask Oracle about its role, synergies, or upgrades.
       </div>
 
       {/* Authentic PoE 2 Character Equipment Paperdoll */}
@@ -120,7 +120,7 @@ export default function EquipmentPaperdoll({
           {/* Main Hand (col 1, rows 1-2) */}
           <SlotBox
             item={bySlot.mainHand}
-            label="Ana Silah"
+            label="Main Hand"
             className="col-start-1 row-start-1 row-span-2"
             onSelect={onSelectElement}
             onHover={setHovered}
@@ -129,7 +129,7 @@ export default function EquipmentPaperdoll({
           {/* Helmet (col 3, row 1) */}
           <SlotBox
             item={bySlot.helmet}
-            label="Kask"
+            label="Helmet"
             className="col-start-3 row-start-1"
             onSelect={onSelectElement}
             onHover={setHovered}
@@ -138,7 +138,7 @@ export default function EquipmentPaperdoll({
           {/* Off Hand (col 5, rows 1-2) */}
           <SlotBox
             item={bySlot.offHand}
-            label="İkincil"
+            label="Off Hand"
             className="col-start-5 row-start-1 row-span-2"
             onSelect={onSelectElement}
             onHover={setHovered}
@@ -147,7 +147,7 @@ export default function EquipmentPaperdoll({
           {/* Left Ring (col 2, row 2) */}
           <SlotBox
             item={bySlot.leftRing}
-            label="Yüzük"
+            label="Ring"
             className="col-start-2 row-start-2"
             onSelect={onSelectElement}
             onHover={setHovered}
@@ -156,7 +156,7 @@ export default function EquipmentPaperdoll({
           {/* Body Armour (col 3, rows 2-3) */}
           <SlotBox
             item={bySlot.body}
-            label="Zırh"
+            label="Body Armour"
             className="col-start-3 row-start-2 row-span-2"
             onSelect={onSelectElement}
             onHover={setHovered}
@@ -166,7 +166,7 @@ export default function EquipmentPaperdoll({
           <div className="col-start-4 row-start-1 flex items-end">
             <SlotBox
               item={bySlot.amulet}
-              label="Kolye"
+              label="Amulet"
               className="h-[58px] w-full"
               onSelect={onSelectElement}
               onHover={setHovered}
@@ -176,7 +176,7 @@ export default function EquipmentPaperdoll({
           {/* Right Ring (col 4, row 2) */}
           <SlotBox
             item={bySlot.rightRing}
-            label="Yüzük"
+            label="Ring"
             className="col-start-4 row-start-2"
             onSelect={onSelectElement}
             onHover={setHovered}
@@ -186,7 +186,7 @@ export default function EquipmentPaperdoll({
           <div className="col-start-1 col-span-2 row-start-3 flex justify-end">
             <SlotBox
               item={bySlot.gloves}
-              label="Eldiven"
+              label="Gloves"
               className="h-full w-[112px]"
               onSelect={onSelectElement}
               onHover={setHovered}
@@ -197,7 +197,7 @@ export default function EquipmentPaperdoll({
           <div className="col-start-4 col-span-2 row-start-3 flex justify-start">
             <SlotBox
               item={bySlot.boots}
-              label="Bot"
+              label="Boots"
               className="h-full w-[112px]"
               onSelect={onSelectElement}
               onHover={setHovered}
@@ -207,7 +207,7 @@ export default function EquipmentPaperdoll({
           {/* Belt (col 3, row 4) */}
           <SlotBox
             item={bySlot.belt}
-            label="Kemer"
+            label="Belt"
             className="col-start-3 row-start-4"
             onSelect={onSelectElement}
             onHover={setHovered}
@@ -282,8 +282,8 @@ export default function EquipmentPaperdoll({
             )}
           </div>
         ) : (
-          <div className="flex h-full items-center justify-center py-2 text-[#786062]">
-            Detaylarını görmek için bir ekipmanın üzerine gel; sormak için sağdaki sohbete sürükle veya tıkla.
+          <div className="flex h-full items-center justify-center py-2 text-[#7c6a66]">
+            Hover an item to inspect its stats, or drag / click it to ask in chat.
           </div>
         )}
       </div>

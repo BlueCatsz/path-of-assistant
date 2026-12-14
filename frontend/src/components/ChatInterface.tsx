@@ -25,7 +25,6 @@ import {
   Swords,
   Trash2,
   X,
-  Zap,
 } from "lucide-react";
 import {
   AttachedBuildElement,
@@ -75,12 +74,6 @@ const EMPTY_MEMORY: CharacterMemory = {
   notes: "",
 };
 
-const MODE_LABELS: Record<ModelMode, string> = {
-  auto: "Oto",
-  fast: "Hızlı",
-  deep: "Derin",
-};
-
 function domainBadgeClass(domain: string): string {
   if (domain.includes("mobalytics")) {
     return "border-[#6b2f5c]/50 bg-[#23101f] text-[#e0a8d4]";
@@ -98,8 +91,8 @@ function summarizeMemory(mem?: CharacterMemory): string {
   else if (mem.class_name) parts.push(mem.class_name);
   const itemCount = mem.equipped_items?.length || 0;
   const nodeCount = mem.passive_nodes?.length || 0;
-  if (itemCount > 0) parts.push(`${itemCount} item`);
-  if (nodeCount > 0) parts.push(`${nodeCount} node`);
+  if (itemCount > 0) parts.push(`${itemCount} ${itemCount === 1 ? "item" : "items"}`);
+  if (nodeCount > 0) parts.push(`${nodeCount} ${nodeCount === 1 ? "node" : "nodes"}`);
   return parts.join(" • ");
 }
 
@@ -114,8 +107,8 @@ export default function ChatInterface() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [activeEnvKey, setActiveEnvKey] = useState("general");
-  const [activeEnvTitle, setActiveEnvTitle] = useState("Genel / Serbest");
-  const [activeTitle, setActiveTitle] = useState("Yeni Build Oturumu");
+  const [activeEnvTitle, setActiveEnvTitle] = useState("General");
+  const [activeTitle, setActiveTitle] = useState("New Build Session");
   const [activeMemory, setActiveMemory] = useState<CharacterMemory>(EMPTY_MEMORY);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [collapsedEnvs, setCollapsedEnvs] = useState<Record<string, boolean>>({});
@@ -153,7 +146,8 @@ export default function ChatInterface() {
     const map = new Map<string, EnvGroup>();
     for (const s of sessions) {
       const key = s.env_key || "general";
-      const title = s.env_title || "Genel / Serbest";
+      const title =
+        s.env_title && s.env_title !== "Genel / Serbest" ? s.env_title : "General";
       if (!map.has(key)) {
         map.set(key, {
           envKey: key,
@@ -220,7 +214,11 @@ export default function ChatInterface() {
       const detail = await getSession(sid);
       setActiveSessionId(detail.id);
       setActiveEnvKey(detail.env_key || "general");
-      setActiveEnvTitle(detail.env_title || "Genel / Serbest");
+      setActiveEnvTitle(
+        detail.env_title && detail.env_title !== "Genel / Serbest"
+          ? detail.env_title
+          : "General"
+      );
       setActiveTitle(detail.title);
       setActiveMemory(detail.character_memory || EMPTY_MEMORY);
       setLoadedBuild(detail.loaded_build || null);
@@ -243,12 +241,12 @@ export default function ChatInterface() {
 
   const handleNewSessionInEnv = async (
     envKey = "general",
-    envTitle = "Genel / Serbest"
+    envTitle = "General"
   ) => {
     if (isStreaming) handleStop();
     try {
       const created = await createSession(
-        envKey === "general" ? "Yeni Build Oturumu" : `${envTitle} — Yeni Sohbet`,
+        envKey === "general" ? "New Build Session" : `${envTitle} — New Chat`,
         undefined,
         envKey,
         envTitle
@@ -284,8 +282,8 @@ export default function ChatInterface() {
         } else {
           setActiveSessionId(null);
           setActiveEnvKey("general");
-          setActiveEnvTitle("Genel / Serbest");
-          setActiveTitle("Yeni Build Oturumu");
+          setActiveEnvTitle("General");
+          setActiveTitle("New Build Session");
           setActiveMemory(EMPTY_MEMORY);
           setLoadedBuild(null);
           setMessages([]);
@@ -356,7 +354,7 @@ export default function ChatInterface() {
         setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
       }
     } catch (err) {
-      setMobaError(err instanceof Error ? err.message : "PoB2 dosyası yenilenemedi.");
+      setMobaError(err instanceof Error ? err.message : "Could not refresh local PoB2 file.");
     } finally {
       setMobaLoading(false);
     }
@@ -398,7 +396,7 @@ export default function ChatInterface() {
         setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
       }
     } catch (err) {
-      setMobaError(err instanceof Error ? err.message : "Build yüklenemedi.");
+      setMobaError(err instanceof Error ? err.message : "Could not import build.");
     } finally {
       setMobaLoading(false);
     }
@@ -454,17 +452,17 @@ export default function ChatInterface() {
     const attachedNames = currentAttached.map((e) => `${e.name} (${e.subtitle})`).join(", ");
     const content =
       rawContent ||
-      `${attachedNames} bu buildde neden kullanılıyor, ne işe yarıyor ve yerine alternatif ne olabilir?`;
+      `Why is ${attachedNames} used in this build, how does it synergize with the rest of the setup, and what are good budget or endgame alternatives?`;
     const displayContent =
       currentAttached.length > 0 && rawContent
-        ? `[Seçili: ${attachedNames}]\n${rawContent}`
+        ? `[Selected: ${attachedNames}]\n${rawContent}`
         : content;
 
     let sid = activeSessionId;
     if (!sid) {
       try {
         const created = await createSession(
-          "Yeni Build Oturumu",
+          "New Build Session",
           undefined,
           activeEnvKey,
           activeEnvTitle
@@ -577,7 +575,7 @@ export default function ChatInterface() {
                   error:
                     err instanceof Error
                       ? err.message
-                      : "Sunucu bağlantısı kurulamadı.",
+                      : "Could not reach the local server.",
                 }
               : msg
           )
@@ -600,7 +598,7 @@ export default function ChatInterface() {
     setInput((prev) =>
       prev.trim()
         ? `${prev.trim()}\n\n${rawItemText}`
-        : `Path of Exile 2 item'ım aşağıda. Bunu build hafızama kaydet ve yüklü build ile karşılaştır:\n\n${rawItemText}`
+        : `Here is my Path of Exile 2 item. Save it to build memory and compare it against my loaded build:\n\n${rawItemText}`
     );
   };
 
@@ -611,30 +609,30 @@ export default function ChatInterface() {
 
   return (
     <div className="vaal-bg flex h-screen overflow-hidden">
-      {/* SOL ENVIRONMENT & OTURUM MENÜSÜ (Claude Code Tarzı İzole Ortamlar) */}
+      {/* Left Environments & Sessions Sidebar */}
       {sidebarOpen && (
-        <aside className="flex w-60 shrink-0 flex-col border-r border-[#2c1517] bg-[#080506]/95">
-          <div className="flex items-center justify-between border-b border-[#2c1517] px-3 py-3">
+        <aside className="flex w-60 shrink-0 flex-col border-r border-[#2a1618] bg-[#080506]/95">
+          <div className="flex items-center justify-between border-b border-[#2a1618] px-3 py-3">
             <div className="flex items-center gap-1.5">
-              <FolderKanban className="h-3.5 w-3.5 text-[#e2b66d]" />
-              <span className="font-display text-xs font-semibold tracking-wider text-[#e2b66d]">
-                ORTAMLAR
+              <FolderKanban className="h-3.5 w-3.5 text-[#dfba78]" />
+              <span className="font-display text-xs font-semibold text-[#dfba78]">
+                Environments
               </span>
             </div>
             <button
-              onClick={() => handleNewSessionInEnv("general", "Genel / Serbest")}
-              className="inline-flex items-center gap-1 rounded border border-[#4a2023] bg-[#1a0d0f] px-2 py-1 text-[11px] font-medium text-[#f0e5d8] hover:border-[#8f2929]"
-              title="Genel / Serbest ortamda yeni oturum aç"
+              onClick={() => handleNewSessionInEnv("general", "General")}
+              className="inline-flex items-center gap-1 rounded border border-[#4a2225] bg-[#190e10] px-2 py-1 text-[11px] font-medium text-[#f3e9dc] transition hover:border-[#9a2c2c]"
+              title="Start a new chat in General"
             >
               <Plus className="h-3 w-3" />
-              Serbest
+              New chat
             </button>
           </div>
 
           <div className="flex-1 space-y-2.5 overflow-y-auto p-2">
             {envGroups.length === 0 ? (
-              <div className="px-2 py-6 text-center text-xs text-[#786062]">
-                Henüz oturum yok. Yukarıdan bir Mobalytics buildi yükle veya sohbete başla.
+              <div className="px-2 py-6 text-center text-xs text-[#7c6a66]">
+                No sessions yet. Import a PoB2 or Mobalytics build above, or start chatting.
               </div>
             ) : (
               envGroups.map((group) => {
@@ -677,7 +675,7 @@ export default function ChatInterface() {
                       <button
                         onClick={() => handleNewSessionInEnv(group.envKey, group.envTitle)}
                         className="rounded p-1 text-[#9c8284] hover:bg-[#1f0e11] hover:text-[#e2b66d]"
-                        title={`${group.envTitle} altında yeni oturum aç`}
+                        title={`New chat in ${group.envTitle}`}
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -715,7 +713,7 @@ export default function ChatInterface() {
                               <button
                                 onClick={(e) => handleDeleteSession(e, s.id)}
                                 className="rounded p-0.5 text-[#786062] opacity-0 hover:bg-[#2a0f12] hover:text-[#f2a7a7] group-hover:opacity-100"
-                                title="Oturumu sil"
+                                title="Delete session"
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
@@ -732,75 +730,75 @@ export default function ChatInterface() {
         </aside>
       )}
 
-      {/* ANA GÖRSEL BUILD ALANI (Sadece build yüklendiğinde veya kullanıcı açtığında görünür!) */}
+      {/* Main Visual Build Workspace (collapsible, chat-first by default) */}
       {buildStageOpen && (
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Üst Bar + Mobalytics Link Girişi */}
-          <header className="border-b border-[#2c1517] bg-[#090607]/90 px-4 py-2.5 backdrop-blur-md">
+          {/* Top Bar + Build Import */}
+          <header className="border-b border-[#2a1618] bg-[#090607]/90 px-4 py-2.5 backdrop-blur-md">
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 onClick={() => setSidebarOpen((v) => !v)}
-                className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1.5 text-[#cfc3bc] hover:border-[#7a282c]"
-                title="Ortamlar ve oturumları aç/kapat"
+                className="rounded border border-[#3a1e20] bg-[#130a0b] p-1.5 text-[#d1c5be] transition hover:border-[#7a2a2e]"
+                title="Toggle environments sidebar"
               >
                 <PanelLeft className="h-4 w-4" />
               </button>
 
               <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2929] bg-[#1b0b0c] font-display text-xs font-bold text-[#e05252]">
+                <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2c2c] bg-[#1b0b0c] font-display text-xs font-bold text-[#dfba78]">
                   II
                 </div>
-                <span className="hidden font-display text-sm font-semibold text-[#f0e5d8] lg:inline">
+                <span className="hidden font-display text-sm font-semibold text-[#f3e9dc] lg:inline">
                   PoE 2 Oracle
                 </span>
               </div>
 
               <form onSubmit={handleLoadMobalytics} className="flex min-w-[200px] flex-1 items-center gap-2">
                 <div className="relative flex-1">
-                  <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#7f6365]" />
+                  <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#806866]" />
                   <input
                     value={mobaUrl}
                     onChange={(e) => setMobaUrl(e.target.value)}
-                    placeholder="Mobalytics linki, pobb.in veya PoB2 kodu yapıştır..."
-                    className="w-full rounded border border-[#3a1c1e] bg-[#0e0809] py-1.5 pl-8 pr-3 text-xs text-[#f0e5d8] placeholder:text-[#664f51] focus:border-[#8f2929] focus:outline-none"
+                    placeholder="Paste Mobalytics URL, pobb.in link, or PoB2 share code..."
+                    className="w-full rounded border border-[#3a1e20] bg-[#0e0809] py-1.5 pl-8 pr-3 text-xs text-[#f3e9dc] placeholder:text-[#6e5a57] focus:border-[#9a2c2c] focus:outline-none"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={mobaLoading || !mobaUrl.trim()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
                 >
-                  {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Yükle"}
+                  {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Import"}
                 </button>
               </form>
 
               <button
                 onClick={handleSyncLocalPoB}
                 disabled={mobaLoading}
-                className="inline-flex items-center gap-1.5 rounded border border-[#4a2023] bg-[#1a0d0f] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#e2b66d] disabled:opacity-50"
-                title="PoB2'de Ctrl+S ile kaydettiğin son karakter dosyasını tek tıkla yenile"
+                className="inline-flex items-center gap-1.5 rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78] disabled:opacity-50"
+                title="Reload your latest local Path of Building 2 XML save (Ctrl+S)"
               >
-                <RefreshCw className={`h-3.5 w-3.5 text-[#e2b66d] ${mobaLoading ? "animate-spin" : ""}`} />
-                <span className="hidden lg:inline">PoB2 Yenile</span>
+                <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
+                <span className="hidden lg:inline">Refresh PoB2</span>
               </button>
 
               <button
                 onClick={() => setMemoryModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded border border-[#5c4324]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#e2b66d] hover:border-[#c89b54]"
+                className="inline-flex items-center gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
               >
                 <BookmarkCheck className="h-3.5 w-3.5" />
                 <span className="hidden xl:inline">
-                  {memSummary ? `Hafıza: ${memSummary}` : "Hafıza"}
+                  {memSummary ? `Memory: ${memSummary}` : "Memory"}
                 </span>
               </button>
 
               <button
                 onClick={() => setBuildStageOpen(false)}
-                className="inline-flex items-center gap-1 rounded border border-[#3a1c1e] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#cfc3bc] hover:border-[#8f2929] hover:text-[#f0e5d8]"
-                title="Görsel build panelini gizle, tam ekran sohbete geç"
+                className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                title="Hide visual build panel and expand chat"
               >
                 <X className="h-3.5 w-3.5" />
-                <span className="hidden xl:inline">Gizle</span>
+                <span className="hidden xl:inline">Hide</span>
               </button>
             </div>
 
@@ -811,41 +809,41 @@ export default function ChatInterface() {
             )}
           </header>
 
-          {/* Görünüm Sekmeleri (Ekipman / Skiller / Pasif Ağacı) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2c1517] bg-[#0c0709]/85 px-4 py-2">
+          {/* Workspace View Tabs (Equipment / Skills / Passive Tree) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a1618] bg-[#0c0709]/85 px-4 py-2">
             <div className="flex items-center gap-1.5">
               <button
                 onClick={() => setWorkspaceTab("equipment")}
                 className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
                   workspaceTab === "equipment"
                     ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
-                    : "text-[#9c8284] hover:text-[#f0e5d8]"
+                    : "text-[#9c8985] hover:text-[#f3e9dc]"
                 }`}
               >
                 <Shield className="h-3.5 w-3.5" />
-                Ekipman {activeVariant ? `(${activeVariant.items.length})` : ""}
+                Equipment {activeVariant ? `(${activeVariant.items.length})` : ""}
               </button>
               <button
                 onClick={() => setWorkspaceTab("skills")}
                 className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
                   workspaceTab === "skills"
                     ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
-                    : "text-[#9c8284] hover:text-[#f0e5d8]"
+                    : "text-[#9c8985] hover:text-[#f3e9dc]"
                 }`}
               >
                 <Swords className="h-3.5 w-3.5" />
-                Skiller {activeVariant ? `(${activeVariant.skills.length})` : ""}
+                Skills {activeVariant ? `(${activeVariant.skills.length})` : ""}
               </button>
               <button
                 onClick={() => setWorkspaceTab("tree")}
                 className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
                   workspaceTab === "tree"
                     ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
-                    : "text-[#9c8284] hover:text-[#f0e5d8]"
+                    : "text-[#9c8985] hover:text-[#f3e9dc]"
                 }`}
               >
                 <Network className="h-3.5 w-3.5" />
-                Pasif Ağacı
+                Passive Tree
               </button>
             </div>
 
@@ -893,19 +891,20 @@ export default function ChatInterface() {
                 <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full border border-[#5a2428] bg-[#140a0b] text-[#e2b66d]">
                   <Sparkles className="h-6 w-6" />
                 </div>
-                <h2 className="font-display text-xl font-semibold text-[#f3e8dc]">
-                  Mobalytics Build Linkini Yukarıya Yapıştır
+                <h2 className="font-display text-xl font-semibold text-[#f3e9dc]">
+                  Import a PoB2 or Mobalytics Build
                 </h2>
-                <p className="mt-2 max-w-md text-xs leading-relaxed text-[#9c8284]">
-                  Her build linki solda kendi <strong className="text-[#e2b66d]">izole ortamını</strong>{" "}
-                  açar — buildler birbirine karışmaz.
+                <p className="mt-2 max-w-md text-xs leading-relaxed text-[#9c8985]">
+                  Each imported build creates its own{" "}
+                  <strong className="text-[#dfba78]">isolated environment</strong> on the left —
+                  keeping gear, skills, passive paths, and chat history neatly separated.
                 </p>
                 <button
                   onClick={() => setWorkspaceTab("tree")}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded border border-[#5c4324] bg-[#18110a] px-3.5 py-2 text-xs font-medium text-[#e2b66d] hover:border-[#e2b66d]"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded border border-[#5c4527] bg-[#18110a] px-3.5 py-2 text-xs font-medium text-[#dfba78] transition hover:border-[#dfba78]"
                 >
                   <Network className="h-4 w-4" />
-                  PoE 2 Pasif Ağacı Haritasını Aç
+                  Open PoE 2 Passive Tree
                 </button>
               </div>
             ) : workspaceTab === "equipment" ? (
@@ -931,7 +930,7 @@ export default function ChatInterface() {
           className={`group relative z-20 w-1.5 shrink-0 cursor-col-resize transition ${
             isResizing ? "bg-[#e2b66d]" : "bg-[#241113] hover:bg-[#8f2929]"
           }`}
-          title="Sohbet panelini genişletmek/daraltmak için sola veya sağa sürükle"
+          title="Drag left or right to resize chat panel"
         >
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-12 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#6e3a3e] group-hover:bg-[#e2b66d]" />
         </div>
@@ -947,53 +946,53 @@ export default function ChatInterface() {
           buildStageOpen ? "shrink-0" : "min-w-0 flex-1"
         } ${isDragOver ? "ring-2 ring-inset ring-[#e2b66d] bg-[#140a0c]" : ""}`}
       >
-        {/* Chat Başlığı (Build kapalıyken üstte Mobalytics link çubuğu da yer alır!) */}
-        <div className="border-b border-[#2c1517] px-4 py-2.5">
+        {/* Chat Header */}
+        <div className="border-b border-[#2a1618] px-4 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               {!buildStageOpen && (
                 <>
                   <button
                     onClick={() => setSidebarOpen((v) => !v)}
-                    className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1.5 text-[#cfc3bc] hover:border-[#7a282c]"
-                    title="Ortamlar ve oturumları aç/kapat"
+                    className="rounded border border-[#3a1e20] bg-[#130a0b] p-1.5 text-[#d1c5be] transition hover:border-[#7a2a2e]"
+                    title="Toggle environments sidebar"
                   >
                     <PanelLeft className="h-4 w-4" />
                   </button>
-                  <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2929] bg-[#1b0b0c] font-display text-xs font-bold text-[#e05252]">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2c2c] bg-[#1b0b0c] font-display text-xs font-bold text-[#dfba78]">
                     II
                   </div>
                 </>
               )}
-              <span className="font-display text-xs font-semibold tracking-wider text-[#e2b66d]">
-                {buildStageOpen ? "NEON ASİSTAN" : "PoE 2 Oracle"}
+              <span className="font-display text-sm font-semibold text-[#f3e9dc]">
+                {buildStageOpen ? "Oracle" : "PoE 2 Oracle"}
               </span>
-              <span className="truncate rounded bg-[#160b0d] px-1.5 py-0.5 text-[10px] text-[#9c8284]">
+              <span className="truncate rounded border border-[#2c1719] bg-[#140b0c] px-2 py-0.5 text-[11px] text-[#9c8985]">
                 {activeEnvTitle}
               </span>
             </div>
 
-            {/* Build kapalıyken doğrudan üst barda Mobalytics Build Link kutusu */}
+            {/* Inline Build Import Bar when visual stage is hidden */}
             {!buildStageOpen && (
               <form
                 onSubmit={handleLoadMobalytics}
                 className="flex min-w-[220px] max-w-md flex-1 items-center gap-1.5"
               >
                 <div className="relative flex-1">
-                  <Link2 className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#7f6365]" />
+                  <Link2 className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#806866]" />
                   <input
                     value={mobaUrl}
                     onChange={(e) => setMobaUrl(e.target.value)}
-                    placeholder="Mobalytics linki, pobb.in veya PoB2 kodu..."
-                    className="w-full rounded border border-[#3a1c1e] bg-[#0e0809] py-1.5 pl-8 pr-2.5 text-xs text-[#f0e5d8] placeholder:text-[#664f51] focus:border-[#8f2929] focus:outline-none"
+                    placeholder="Mobalytics URL, pobb.in, or PoB2 code..."
+                    className="w-full rounded border border-[#3a1e20] bg-[#0e0809] py-1.5 pl-8 pr-2.5 text-xs text-[#f3e9dc] placeholder:text-[#6e5a57] focus:border-[#9a2c2c] focus:outline-none"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={mobaLoading || !mobaUrl.trim()}
-                  className="inline-flex shrink-0 items-center gap-1 rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] px-2.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-40"
+                  className="inline-flex shrink-0 items-center gap-1 rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
                 >
-                  {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Yükle"}
+                  {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Import"}
                 </button>
               </form>
             )}
@@ -1004,30 +1003,30 @@ export default function ChatInterface() {
                   <button
                     onClick={handleSyncLocalPoB}
                     disabled={mobaLoading}
-                    className="inline-flex items-center gap-1 rounded border border-[#4a2023] bg-[#1a0d0f] px-2.5 py-1 text-xs font-medium text-[#f3dca4] hover:border-[#e2b66d] disabled:opacity-50"
-                    title="PoB2'de Ctrl+S ile kaydettiğin son karakteri tek tıkla çek"
+                    className="inline-flex items-center gap-1 rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78] disabled:opacity-50"
+                    title="Reload your latest local Path of Building 2 XML save (Ctrl+S)"
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 text-[#e2b66d] ${mobaLoading ? "animate-spin" : ""}`} />
-                    <span className="hidden sm:inline">PoB2 Yenile</span>
+                    <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
+                    <span className="hidden sm:inline">Refresh PoB2</span>
                   </button>
                   <button
                     onClick={() => setBuildStageOpen(true)}
-                    className="inline-flex items-center gap-1 rounded border border-[#4a2023] bg-[#1a0d0f] px-2.5 py-1 text-xs font-medium text-[#f3dca4] hover:border-[#e2b66d]"
-                    title="Görsel Build & Pasif Ağacı panelini aç"
+                    className="inline-flex items-center gap-1 rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78]"
+                    title="Open visual Build & Passive Tree workspace"
                   >
-                    <Swords className="h-3.5 w-3.5 text-[#e2b66d]" />
+                    <Swords className="h-3.5 w-3.5 text-[#dfba78]" />
                     <span className="hidden sm:inline">
-                      {loadedBuild ? "Buildi Göster" : "Build Paneli"}
+                      {loadedBuild ? "Show build" : "Build panel"}
                     </span>
                   </button>
                   <button
                     onClick={() => setMemoryModalOpen(true)}
-                    className="inline-flex items-center gap-1 rounded border border-[#5c4324]/70 bg-[#18110a] px-2 py-1 text-xs font-medium text-[#e2b66d] hover:border-[#c89b54]"
-                    title="Build Hafızası"
+                    className="inline-flex items-center gap-1 rounded border border-[#5c4527]/70 bg-[#18110a] px-2 py-1 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                    title="Pinned Build Memory"
                   >
                     <BookmarkCheck className="h-3.5 w-3.5" />
                     <span className="hidden lg:inline">
-                      {memSummary ? `Hafıza: ${memSummary}` : "Hafıza"}
+                      {memSummary ? `Memory: ${memSummary}` : "Memory"}
                     </span>
                   </button>
                 </>
@@ -1040,8 +1039,8 @@ export default function ChatInterface() {
                       isWideChat ? 440 : Math.min(760, Math.floor(window.innerWidth * 0.58))
                     )
                   }
-                  className="rounded border border-[#3a1c1e] bg-[#130a0b] p-1 text-[#cfc3bc] hover:border-[#8f2929] hover:text-[#e2b66d]"
-                  title={isWideChat ? "Sohbeti daralt" : "Sohbeti genişlet"}
+                  className="rounded border border-[#3a1e20] bg-[#130a0b] p-1 text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#dfba78]"
+                  title={isWideChat ? "Collapse chat width" : "Expand chat width"}
                 >
                   {isWideChat ? (
                     <Minimize2 className="h-3.5 w-3.5" />
@@ -1060,20 +1059,55 @@ export default function ChatInterface() {
           )}
         </div>
 
-        {/* Mesaj Listesi (Build kapalıyken max-w-4xl ortalı ferah sohbet!) */}
+        {/* Message List */}
         <div className="flex-1 overflow-y-auto px-4 py-4">
-          <div className={`${buildStageOpen ? "" : "mx-auto max-w-4xl"} space-y-5`}>
+          <div className={`${buildStageOpen ? "" : "mx-auto max-w-3xl"} space-y-5`}>
             {messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 px-4 text-center text-sm text-[#9c8284]">
-                <h2 className="font-display text-2xl font-semibold text-[#f3e8dc]">
-                  PoE 2 Build, Item &amp; Pasif Ağacı Asistanı
+              <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-sm border border-[#7a5828]/80 bg-[#140b0c] font-display text-lg font-bold text-[#dfba78] shadow-[0_0_28px_rgba(154,44,44,0.22)]">
+                  II
+                </div>
+                <h2 className="font-display text-2xl font-semibold tracking-wide text-[#f6ead9]">
+                  PoE 2 Oracle
                 </h2>
-                <p className="mt-2.5 max-w-lg leading-relaxed">
-                  Doğrudan soru sorabilir, oyundan <strong className="text-[#e2b66d]">Ctrl+C</strong>{" "}
-                  ile item yapıştırabilir veya yukarıdan bir{" "}
-                  <strong className="text-[#e2b66d]">Mobalytics build linki</strong> yükleyip
-                  görsel paneli (Ekipman + Skiller + Pasif Ağacı) açabilirsin.
+                <p className="mt-2.5 max-w-md text-sm leading-relaxed text-[#a3928c]">
+                  Ask in any language about builds, gear upgrades, skills, or passive routing — or
+                  import a PoB2 / Mobalytics build above.
                 </p>
+
+                <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setItemModalOpen(true)}
+                    className="inline-flex items-center gap-2 rounded-md border border-[#3f2023] bg-[#120a0b] px-3.5 py-2 text-xs font-medium text-[#e6dfd7] transition hover:border-[#dfba78] hover:text-[#f6ead9]"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5 text-[#dfba78]" />
+                    Paste Ctrl+C item
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkspaceTab("tree");
+                      setBuildStageOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-md border border-[#3f2023] bg-[#120a0b] px-3.5 py-2 text-xs font-medium text-[#e6dfd7] transition hover:border-[#dfba78] hover:text-[#f6ead9]"
+                  >
+                    <Network className="h-3.5 w-3.5 text-[#dfba78]" />
+                    Open Passive Tree
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendMessage(
+                        "How many passive points does it take from Ranger start to reach Acrobatics, and what key stats are along the shortest path?"
+                      )
+                    }
+                    className="inline-flex items-center gap-2 rounded-md border border-[#3f2023] bg-[#120a0b] px-3.5 py-2 text-xs font-medium text-[#e6dfd7] transition hover:border-[#dfba78] hover:text-[#f6ead9]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#dfba78]" />
+                    Calculate Ranger → Acrobatics path
+                  </button>
+                </div>
               </div>
             ) : (
               messages.map((msg) => (
@@ -1111,9 +1145,9 @@ export default function ChatInterface() {
                       {msg.content ? (
                         <MarkdownRenderer content={msg.content} />
                       ) : msg.isStreaming ? (
-                        <div className="flex items-center gap-2 text-xs text-[#9e8688]">
+                        <div className="flex items-center gap-2 text-xs text-[#9e8c88]">
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
-                          <span>İnceleniyor...</span>
+                          <span>Analyzing...</span>
                         </div>
                       ) : null}
 
@@ -1150,19 +1184,19 @@ export default function ChatInterface() {
           </div>
         </div>
 
-        {/* Yüzen Mesaj Kutusu */}
+        {/* Composer */}
         <div className="p-3.5 pt-1">
-          <div className={buildStageOpen ? "" : "mx-auto max-w-4xl"}>
+          <div className={buildStageOpen ? "" : "mx-auto max-w-3xl"}>
             <div
               className={`rounded-lg border p-2 transition ${
                 isDragOver
-                  ? "border-2 border-dashed border-[#e2b66d] bg-[#1e1012]"
-                  : "border-[#4a2023] bg-[#0f090a] focus-within:border-[#8f2929]"
+                  ? "border-2 border-dashed border-[#dfba78] bg-[#1e1012]"
+                  : "border-[#452124] bg-[#0f090a] focus-within:border-[#9a2c2c]"
               }`}
             >
               {isDragOver && (
-                <div className="mb-2 rounded border border-[#e2b66d]/40 bg-[#23150b] px-2.5 py-1.5 text-center text-xs font-medium text-[#f3dca4]">
-                  Buraya bırak — Neon analiz etsin!
+                <div className="mb-2 rounded border border-[#dfba78]/40 bg-[#23150b] px-2.5 py-1.5 text-center text-xs font-medium text-[#f3dca4]">
+                  Drop here to ask Oracle about this element
                 </div>
               )}
 
@@ -1202,7 +1236,7 @@ export default function ChatInterface() {
                   type="button"
                   onClick={() => setItemModalOpen(true)}
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#4a2023] bg-[#1b0e10] text-[#e2b66d] hover:border-[#8f2929]"
-                  title="Ctrl+C ile PoE 2 item yapıştır"
+                  title="Paste PoE 2 item (Ctrl+C)"
                 >
                   <ClipboardPaste className="h-4 w-4" />
                 </button>
@@ -1215,12 +1249,12 @@ export default function ChatInterface() {
                   rows={1}
                   placeholder={
                     attachedElements.length > 0
-                      ? "Bu neden burda, ne işe yarıyor? (veya direkt Gönder)"
+                      ? "Ask why this is in the build, or press Send..."
                       : buildStageOpen
-                      ? "Soru sor veya soldan item sürükle..."
-                      : "PoE 2 build, mekanik, pasif ağaç sor veya Ctrl+C item yapıştır..."
+                      ? "Ask a question or drag an item from the left..."
+                      : "Ask about PoE 2 builds, mechanics, passives, or paste a Ctrl+C item..."
                   }
-                  className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-1.5 py-2.5 text-sm leading-5 text-[#f0e5d8] placeholder:text-[#7f6365] focus:outline-none"
+                  className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-1.5 py-2.5 text-sm leading-5 text-[#f3e9dc] placeholder:text-[#7f6966] focus:outline-none"
                 />
 
                 {isStreaming ? (
@@ -1228,7 +1262,7 @@ export default function ChatInterface() {
                     type="button"
                     onClick={handleStop}
                     className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#9e2b2b] bg-[#2c1113] text-[#f5d4d4]"
-                    title="Durdur"
+                    title="Stop generating"
                   >
                     <Square className="h-3.5 w-3.5 fill-current" />
                   </button>
@@ -1237,8 +1271,8 @@ export default function ChatInterface() {
                     type="button"
                     onClick={() => sendMessage()}
                     disabled={!input.trim() && attachedElements.length === 0}
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] text-white shadow-[0_0_12px_rgba(181,51,51,0.35)] hover:brightness-110 disabled:opacity-40"
-                    title="Gönder"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] text-white shadow-[0_0_12px_rgba(181,53,53,0.3)] transition hover:brightness-110 disabled:opacity-40"
+                    title="Send message"
                   >
                     <Send className="h-4 w-4" />
                   </button>

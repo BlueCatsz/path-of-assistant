@@ -212,7 +212,7 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
     """Parse structured PoE 2 build, equipment artwork, skill gems, and passives from Mobalytics HTML."""
     match = PRELOADED_RE.search(html)
     if not match:
-        raise ValueError("Mobalytics sayfasında build verisi (__PRELOADED_STATE__) bulunamadı.")
+        raise ValueError("Could not find build data (__PRELOADED_STATE__) on this Mobalytics page.")
 
     state = json.loads(match.group(1))
     queries = (
@@ -242,7 +242,7 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
             break
 
     if not doc:
-        raise ValueError("Bu linkte geçerli bir PoE 2 Mobalytics build dokümanı bulunamadı (404 veya boş sayfa).")
+        raise ValueError("No valid PoE 2 Mobalytics build document was found at this URL (404 or empty page).")
 
     doc_data = doc.get("data") or {}
     content_blocks = doc.get("content") or []

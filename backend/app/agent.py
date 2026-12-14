@@ -67,14 +67,14 @@ def select_model(
 ) -> tuple[str, str]:
     settings = get_settings()
     if mode == "fast":
-        return settings.agy_fast_model, "Fast (Gemini 4 Neon Low)"
+        return settings.agy_fast_model, "Fast"
     if mode == "deep":
-        return settings.agy_deep_model, "Deep (Gemini 4 Neon High)"
+        return settings.agy_deep_model, "Deep"
     if sources_mode == "full" or (
         is_poe_item_text(user_message) and len(parse_poe2_items(user_message)) >= 2
     ):
-        return settings.agy_deep_model, "Auto → Gemini 4 Neon High"
-    return settings.agy_auto_model, "Auto → Gemini 4 Neon Medium"
+        return settings.agy_deep_model, "Auto (Deep)"
+    return settings.agy_auto_model, "Auto (Balanced)"
 
 
 def _detect_class_and_nodes(text: str) -> tuple[str | None, str | None, list[str]]:
@@ -318,23 +318,23 @@ def _format_recent_history(
 def _describe_agy_tool(tool_name: str, params: dict[str, Any]) -> str:
     if tool_name == "search_web":
         q = str(params.get("query") or "")
-        return f"Web'de aranıyor: {q[:70]}..." if q else "Web'de canlı arama yapılıyor..."
+        return f"Searching web: {q[:70]}..." if q else "Searching live web sources..."
     if tool_name == "read_url_content":
         url = str(params.get("url") or "")
         host = (urlparse(url).hostname or "").replace("www.", "")
-        return f"Sayfa okunuyor ({host})..." if host else "Sayfa okunuyor..."
+        return f"Reading page ({host})..." if host else "Reading web page..."
     if tool_name == "run_command":
         cmd = str(params.get("CommandLine") or params.get("command") or "")
         if "tree-path" in cmd:
-            return "Pasif ağaç rotası ve puan maliyeti hesaplanıyor..."
+            return "Calculating passive tree path & point cost..."
         if "tree-search" in cmd or "tree-nearby" in cmd:
-            return "PoE 2 Pasif Ağacı (v1.0) taranıyor..."
+            return "Searching PoE 2 Passive Tree (v1.0)..."
         if "wiki-page" in cmd or "wiki-search" in cmd:
-            return "poe2wiki.net makalesi sorgulanıyor..."
+            return "Querying poe2wiki.net..."
         if "items" in cmd or "skills" in cmd:
-            return "poe2wiki.net Cargo veritabanı sorgulanıyor..."
-        return "PoE 2 veri aracı çalıştırılıyor..."
-    return f"Araç çalışıyor: {tool_name}..."
+            return "Querying poe2wiki.net Cargo database..."
+        return "Running PoE 2 data tool..."
+    return f"Running tool: {tool_name}..."
 
 
 def _extract_urls_from_text(text: str) -> list[dict[str, str]]:
@@ -523,7 +523,7 @@ async def _run_agy_turn(
                 if res.get("status") == "ERROR":
                     yield {
                         "type": "_turn_error",
-                        "message": res.get("error") or "agy CLI hata döndürdü.",
+                        "message": res.get("error") or "Assistant CLI returned an error.",
                         "streamed_any_delta": streamed_any_delta,
                     }
                     return
@@ -545,7 +545,7 @@ async def _run_agy_turn(
             )
             yield {
                 "type": "_turn_error",
-                "message": f"agy CLI çıkış kodu {proc.returncode}: {stderr_text[:400]}",
+                "message": f"Assistant CLI exited with code {proc.returncode}: {stderr_text[:400]}",
                 "streamed_any_delta": streamed_any_delta,
             }
 
@@ -554,7 +554,7 @@ async def _run_agy_turn(
             proc.kill()
         yield {
             "type": "_turn_error",
-            "message": "agy CLI isteği zaman aşımına uğradı.",
+            "message": "Request timed out. Try again or shorten the query.",
             "streamed_any_delta": streamed_any_delta,
         }
     except Exception as exc:
@@ -563,7 +563,7 @@ async def _run_agy_turn(
         logger.exception("Error streaming from agy CLI")
         yield {
             "type": "_turn_error",
-            "message": f"agy CLI hatası: {exc}",
+            "message": f"Assistant CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
 
@@ -582,12 +582,12 @@ async def stream_poe2_chat(
     if not agy_path:
         yield {
             "type": "error",
-            "message": f"`{settings.agy_bin}` CLI PATH içinde bulunamadı. Antigravity CLI kurup `agy login` yapmalısın.",
+            "message": f"`{settings.agy_bin}` CLI was not found in PATH. Install it and sign in first.",
         }
         return
 
     if not history:
-        yield {"type": "error", "message": "Mesaj geçmişi boş olamaz."}
+        yield {"type": "error", "message": "Message history cannot be empty."}
         return
 
     latest_user_text = history[-1].get("content", "")
@@ -623,7 +623,7 @@ async def stream_poe2_chat(
             yield {
                 "type": "status",
                 "tool": "item_parser",
-                "label": f"{len(parsed_items)} item için kesin DPS & stat hesaplandı...",
+                "label": f"Computed exact DPS & stats for {len(parsed_items)} item(s)...",
             }
             precomputed_blocks.append(
                 "### Deterministic PoE 2 Item Parser Output\n```json\n"
@@ -699,7 +699,7 @@ async def stream_poe2_chat(
     yield {
         "type": "status",
         "tool": "agy",
-        "label": "Neon araçları ve canlı kaynakları inceliyor...",
+        "label": "Analyzing build data and live PoE 2 sources...",
     }
 
     current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode)
@@ -769,7 +769,7 @@ async def stream_poe2_chat(
                     session_store.clear_agy_state(session_id)
                 retry_fresh = True
                 break
-            yield {"type": "error", "message": ev.get("message") or "agy CLI hatası."}
+            yield {"type": "error", "message": ev.get("message") or "Assistant CLI error."}
             return
 
     if retry_fresh:
@@ -806,7 +806,7 @@ async def stream_poe2_chat(
                 usage_out["output_tokens"] = u.get("output_tokens", 0) or 0
                 usage_out["cache_read_input_tokens"] = u.get("cache_read_tokens", 0) or 0
             elif etype == "_turn_error":
-                yield {"type": "error", "message": ev.get("message") or "agy CLI hatası."}
+                yield {"type": "error", "message": ev.get("message") or "Assistant CLI error."}
                 return
 
     if turn_succeeded and session_id and active_session and captured_conv_id:

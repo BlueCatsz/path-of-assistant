@@ -81,10 +81,10 @@ class SyncLocalPoBRequest(BaseModel):
 
 
 class CreateSessionRequest(BaseModel):
-    title: str = "Yeni Build Oturumu"
+    title: str = "New Build Session"
     character_memory: dict | None = None
     env_key: str = "general"
-    env_title: str = "Genel / Serbest"
+    env_title: str = "General"
     loaded_build: dict | None = None
 
 

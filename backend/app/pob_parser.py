@@ -582,15 +582,15 @@ async def import_local_pob2_xml(file_path: str | None = None) -> dict[str, Any]:
     local_builds = find_local_pob2_builds()
     if not local_builds:
         raise ValueError(
-            "Documents\\Path of Building (PoE2)\\Builds klasöründe kayıtlı build bulunamadı. "
-            "Önce PoB2'de karakterini Import edip Ctrl+S ile kaydet."
+            "No saved builds found in Documents\\Path of Building (PoE2)\\Builds. "
+            "Import your character in Path of Building 2 and press Ctrl+S to save it first."
         )
 
     chosen = local_builds[0]
     if file_path:
         match = next((b for b in local_builds if b["path"] == file_path), None)
         if not match:
-            raise ValueError("Seçilen PoB2 build dosyası bulunamadı.")
+            raise ValueError("Selected PoB2 build file could not be found.")
         chosen = match
 
     xml_text = Path(chosen["path"]).read_text(encoding="utf-8", errors="replace")

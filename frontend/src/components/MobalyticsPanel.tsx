@@ -60,7 +60,7 @@ export default function MobalyticsPanel({
       onBuildLoaded(parsed);
       onVariantChange(0);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Build yüklenemedi.");
+      setError(err instanceof Error ? err.message : "Could not load build.");
     } finally {
       setLoading(false);
     }
@@ -93,14 +93,14 @@ export default function MobalyticsPanel({
       <div className="flex items-center justify-between border-b border-[#2c1517] px-3.5 py-3">
         <div className="flex items-center gap-2">
           <Swords className="h-4 w-4 text-[#e2b66d]" />
-          <span className="font-display text-xs font-semibold tracking-wider text-[#e2b66d]">
-            MOBALYTICS BUILD İNCELEYİCİ
+          <span className="font-display text-xs font-semibold text-[#dfba78]">
+            Build Inspector
           </span>
         </div>
         <button
           onClick={onClose}
-          className="rounded p-1 text-[#9c8284] transition hover:bg-[#1e0e10] hover:text-[#f0e5d8]"
-          title="Paneli kapat"
+          className="rounded p-1 text-[#9c8985] transition hover:bg-[#1e0e10] hover:text-[#f3e9dc]"
+          title="Close panel"
         >
           <X className="h-4 w-4" />
         </button>
@@ -123,7 +123,7 @@ export default function MobalyticsPanel({
             disabled={loading || !urlInput.trim()}
             className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2424] to-[#b53333] px-3 py-2 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
           >
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Yükle"}
+            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Import"}
           </button>
         </div>
         {error && (
@@ -139,14 +139,13 @@ export default function MobalyticsPanel({
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[#4a2023] bg-[#140a0b] text-[#e2b66d]">
             <Sparkles className="h-5 w-5" />
           </div>
-          <div className="font-display text-sm font-semibold text-[#f0e5d8]">
-            Bir Mobalytics Build Linki Yapıştır
+          <div className="font-display text-sm font-semibold text-[#f3e9dc]">
+            Paste a Mobalytics Build Link
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-[#9c8284]">
-            Builddeki tüm item&apos;lar görselleriyle, skiller destek gemleriyle ve pasif node&apos;lar
-            burada listelenir. İstediğini sohbet kutusuna{" "}
-            <strong className="text-[#e2b66d]">sürükleyip bırak</strong> veya tıkla, Neon o builddeki
-            rolünü anlatsın.
+          <p className="mt-1.5 text-xs leading-relaxed text-[#9c8985]">
+            Inspect all gear with artwork, linked support gems, and passive nodes here.{" "}
+            <strong className="text-[#dfba78]">Drag or click</strong> any card into chat to ask
+            Oracle about its role and upgrades.
           </p>
         </div>
       ) : (
@@ -174,7 +173,7 @@ export default function MobalyticsPanel({
                 target="_blank"
                 rel="noopener noreferrer"
                 className="shrink-0 rounded p-1 text-[#c89b54] hover:bg-[#1e0e10]"
-                title="Mobalytics sayfasını aç"
+                title="Open on Mobalytics"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
@@ -210,34 +209,33 @@ export default function MobalyticsPanel({
                   : "text-[#8c6e70] hover:text-[#dfd8cf]"
               }`}
             >
-              Item&apos;lar ({variant.items.length})
+              Items ({variant.items.length})
             </button>
             <button
               onClick={() => setTab("skills")}
               className={`py-2 font-medium transition ${
                 tab === "skills"
-                  ? "border-b-2 border-[#e2b66d] text-[#e2b66d]"
-                  : "text-[#8c6e70] hover:text-[#dfd8cf]"
+                  ? "border-b-2 border-[#dfba78] text-[#dfba78]"
+                  : "text-[#8c7470] hover:text-[#e6dfd7]"
               }`}
             >
-              Skiller ({variant.skills.length})
+              Skills ({variant.skills.length})
             </button>
             <button
               onClick={() => setTab("passives")}
               className={`py-2 font-medium transition ${
                 tab === "passives"
-                  ? "border-b-2 border-[#e2b66d] text-[#e2b66d]"
-                  : "text-[#8c6e70] hover:text-[#dfd8cf]"
+                  ? "border-b-2 border-[#dfba78] text-[#dfba78]"
+                  : "text-[#8c7470] hover:text-[#e6dfd7]"
               }`}
             >
-              Pasifler ({variant.passives.keystones.length + variant.passives.notables.length})
+              Passives ({variant.passives.keystones.length + variant.passives.notables.length})
             </button>
           </div>
 
           {/* Drag Hint */}
-          <div className="border-b border-[#221113] bg-[#100809] px-3 py-1.5 text-center text-[10px] text-[#9c8284]">
-            Herhangi bir kartı sohbet kutusuna <span className="text-[#e2b66d]">sürükle</span> veya{" "}
-            <span className="text-[#e2b66d]">tıkla</span> → sor!
+          <div className="border-b border-[#221113] bg-[#100809] px-3 py-1.5 text-center text-[10px] text-[#9c8985]">
+            <span className="text-[#dfba78]">Drag</span> or <span className="text-[#dfba78]">click</span> any card to ask about it
           </div>
 
           {/* Scrollable Visual Grid */}
@@ -257,7 +255,7 @@ export default function MobalyticsPanel({
                           ? "border-[#9c5a24]/70 bg-gradient-to-b from-[#1e1209] to-[#100906] hover:border-[#d9843b]"
                           : "border-[#3a1c1e] bg-gradient-to-b from-[#150c0d] to-[#0c0708] hover:border-[#8f2929]"
                       }`}
-                      title="Sohbete sürükle veya tıkla"
+                      title="Drag or click to attach to chat"
                     >
                       <GripVertical className="absolute right-1.5 top-1.5 h-3.5 w-3.5 text-[#6e5557] opacity-50 group-hover:opacity-100" />
                       <span className="mb-1.5 rounded bg-[#090607]/80 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[#9c8284]">
@@ -320,8 +318,8 @@ export default function MobalyticsPanel({
                           <div className="truncate text-xs font-semibold text-[#f0e5d8]">
                             {skill.name}
                           </div>
-                          <div className="text-[10px] text-[#9c8284]">
-                            {skill.supports.length} destek gemi
+                          <div className="text-[10px] text-[#9c8985]">
+                            {skill.supports.length} {skill.supports.length === 1 ? "support gem" : "support gems"}
                           </div>
                         </div>
                         <GripVertical className="h-3.5 w-3.5 text-[#6e5557] opacity-60 group-hover:opacity-100" />
@@ -355,8 +353,8 @@ export default function MobalyticsPanel({
               <div className="space-y-3">
                 {variant.passives.keystones.length > 0 && (
                   <div>
-                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#e2b66d]">
-                      Keystone&apos;lar
+                    <div className="mb-1.5 text-[11px] font-semibold text-[#dfba78]">
+                      Keystones
                     </div>
                     <div className="space-y-1.5">
                       {variant.passives.keystones.map((k) => {
@@ -386,8 +384,8 @@ export default function MobalyticsPanel({
                 )}
 
                 <div>
-                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#9c8284]">
-                    Notable&apos;lar ({variant.passives.notables.length})
+                  <div className="mb-1.5 text-[11px] font-semibold text-[#9c8985]">
+                    Notables ({variant.passives.notables.length})
                   </div>
                   <div className="space-y-1.5">
                     {variant.passives.notables.map((n) => {

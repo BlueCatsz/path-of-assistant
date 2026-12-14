@@ -168,10 +168,10 @@ export async function listSessions(): Promise<SessionSummary[]> {
 }
 
 export async function createSession(
-  title = "Yeni Build Oturumu",
+  title = "New Build Session",
   character_memory?: Partial<CharacterMemory>,
   env_key = "general",
-  env_title = "Genel / Serbest"
+  env_title = "General"
 ): Promise<SessionDetail> {
   const res = await fetch(`${API_BASE}/api/sessions`, {
     method: "POST",
@@ -223,7 +223,7 @@ export async function parsePoE2Items(rawText: string): Promise<ParsedPoEItem[]> 
 
 export async function getPassiveTreeLayout(): Promise<TreeLayoutData> {
   const res = await fetch(`${API_BASE}/api/passive-tree/layout`);
-  if (!res.ok) throw new Error(`Pasif ağaç haritası yüklenemedi (${res.status})`);
+  if (!res.ok) throw new Error(`Failed to load passive tree layout (${res.status})`);
   return res.json();
 }
 
@@ -237,8 +237,8 @@ export async function syncLocalPoB2Build(
     body: JSON.stringify({ session_id: sessionId || null, file_path: filePath || null }),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: `Hata (${res.status})` }));
-    throw new Error(err.detail || `PoB2 dosyası yenilenemedi (${res.status})`);
+    const err = await res.json().catch(() => ({ detail: `Error (${res.status})` }));
+    throw new Error(err.detail || `Failed to refresh local PoB2 build (${res.status})`);
   }
   return res.json();
 }
@@ -253,8 +253,8 @@ export async function importPoB2Build(
     body: JSON.stringify({ code_or_url: codeOrUrl, session_id: sessionId || null }),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: `Hata (${res.status})` }));
-    throw new Error(err.detail || `PoB2 karakteri yüklenemedi (${res.status})`);
+    const err = await res.json().catch(() => ({ detail: `Error (${res.status})` }));
+    throw new Error(err.detail || `Failed to import PoB2 character (${res.status})`);
   }
   return res.json();
 }
@@ -269,8 +269,8 @@ export async function parseMobalyticsBuild(
     body: JSON.stringify({ url, session_id: sessionId || null }),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: `Hata (${res.status})` }));
-    throw new Error(err.detail || `Mobalytics build yüklenemedi (${res.status})`);
+    const err = await res.json().catch(() => ({ detail: `Error (${res.status})` }));
+    throw new Error(err.detail || `Failed to load Mobalytics build (${res.status})`);
   }
   return res.json();
 }

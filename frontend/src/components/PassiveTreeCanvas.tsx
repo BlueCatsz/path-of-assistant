@@ -285,7 +285,7 @@ export default function PassiveTreeCanvas({
               ? "Keystone"
               : hit.t === "notable"
               ? "Notable"
-              : "Pasif Node",
+              : "Passive Node",
           data: { id: hit.id, name: hit.n, type: hit.t, stats: hit.s },
         });
       }
@@ -303,45 +303,45 @@ export default function PassiveTreeCanvas({
       className="relative h-[540px] w-full overflow-hidden rounded-xl border border-[#2c1517] bg-[#040406]"
     >
       {loading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-black/70 text-xs text-[#e2b66d]">
+        <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-black/70 text-xs text-[#dfba78]">
           <Loader2 className="h-4 w-4 animate-spin" />
-          PoE 2 Pasif Ağacı (4.916 node) yükleniyor...
+          Loading PoE 2 Passive Tree (v1.0)...
         </div>
       )}
 
-      {/* Floating Zoom & Center Controls (matching Mobalytics screenshot) */}
+      {/* Floating Zoom & Center Controls */}
       <div className="absolute left-3.5 top-3.5 z-10 flex flex-col gap-1.5">
         <button
           onClick={() => zoomBy(1.28)}
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1c1e] bg-[#160d10]/90 text-[#f0e5d8] transition hover:border-[#e2b66d]"
-          title="Yakınlaştır"
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1e20] bg-[#160d10]/90 text-[#f3e9dc] transition hover:border-[#dfba78]"
+          title="Zoom in"
         >
           <Plus className="h-4 w-4" />
         </button>
         <button
           onClick={() => zoomBy(0.78)}
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1c1e] bg-[#160d10]/90 text-[#f0e5d8] transition hover:border-[#e2b66d]"
-          title="Uzaklaştır"
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1e20] bg-[#160d10]/90 text-[#f3e9dc] transition hover:border-[#dfba78]"
+          title="Zoom out"
         >
           <Minus className="h-4 w-4" />
         </button>
         <button
           onClick={centerOnBuild}
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1c1e] bg-[#160d10]/90 text-[#e2b66d] transition hover:border-[#e2b66d]"
-          title="Build rotasına odaklan"
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1e20] bg-[#160d10]/90 text-[#dfba78] transition hover:border-[#dfba78]"
+          title="Center on build path"
         >
           <Crosshair className="h-4 w-4" />
         </button>
       </div>
 
       {/* Top-right Legend */}
-      <div className="pointer-events-none absolute right-3.5 top-3.5 z-10 rounded-md border border-[#2c1517] bg-[#0d0809]/85 px-2.5 py-1.5 text-[11px] text-[#b59d9e]">
+      <div className="pointer-events-none absolute right-3.5 top-3.5 z-10 rounded-md border border-[#2c1618] bg-[#0d0809]/85 px-2.5 py-1.5 text-[11px] text-[#b8a5a1]">
         {selectedIds.length > 0 ? (
           <span>
-            Build Rotası: <strong className="text-[#f0c665]">{selectedIds.length} node</strong> • Tıkla &amp; Sor
+            Build path: <strong className="text-[#f0c665]">{selectedIds.length} nodes</strong> — click any node to ask
           </span>
         ) : (
-          <span>Yakınlaştır, sürükle ve herhangi bir node&apos;a tıklayıp sor</span>
+          <span>Zoom, pan, and click any passive node to ask about it</span>
         )}
       </div>
 
@@ -382,7 +382,7 @@ export default function PassiveTreeCanvas({
               ))}
             </ul>
           )}
-          <div className="mt-1.5 text-[10px] text-[#9c8284]">Sohbete eklemek için tıkla</div>
+          <div className="mt-1.5 text-[10px] text-[#9c8985]">Click to attach to chat</div>
         </div>
       )}
     </div>

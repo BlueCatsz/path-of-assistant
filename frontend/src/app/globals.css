@@ -7,57 +7,66 @@
   body {
     height: 100%;
     background-color: #060506;
-    color: #dfd8cf;
+    color: #e6dfd7;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 1.5px solid #dfba78;
+    outline-offset: 1px;
   }
 
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
   }
   ::-webkit-scrollbar-track {
     background: #090607;
   }
   ::-webkit-scrollbar-thumb {
-    background: #33181a;
+    background: #2e181a;
     border-radius: 4px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #4e2226;
+    background: #4e2428;
   }
 }
 
 .vaal-bg {
   background:
-    radial-gradient(ellipse 72% 34% at 50% 0%, rgba(138, 28, 28, 0.22) 0%, transparent 70%),
-    linear-gradient(180deg, #0b0708 0%, #060506 100%);
+    radial-gradient(ellipse 68% 30% at 50% 0%, rgba(138, 30, 30, 0.19) 0%, transparent 72%),
+    linear-gradient(180deg, #0b0809 0%, #060506 100%);
 }
 
 .poe-markdown h1,
 .poe-markdown h2,
 .poe-markdown h3 {
-  font-family: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif;
-  color: #e2b66d;
+  font-family: var(--font-cinzel), Georgia, "Palatino Linotype", serif;
+  color: #dfba78;
   font-weight: 600;
-  margin-top: 1.15rem;
+  letter-spacing: 0.01em;
+  margin-top: 1.2rem;
   margin-bottom: 0.45rem;
 }
 
 .poe-markdown h1 {
-  font-size: 1.25rem;
+  font-size: 1.22rem;
 }
 .poe-markdown h2 {
-  font-size: 1.1rem;
-  border-bottom: 1px solid rgba(158, 43, 43, 0.35);
+  font-size: 1.06rem;
+  border-bottom: 1px solid rgba(154, 44, 44, 0.32);
   padding-bottom: 0.25rem;
 }
 .poe-markdown h3 {
-  font-size: 1rem;
+  font-size: 0.96rem;
 }
 
 .poe-markdown p {
   margin-bottom: 0.65rem;
   line-height: 1.68;
-  color: #dfd8cf;
+  color: #e2dad1;
 }
 
 .poe-markdown ul,
@@ -76,11 +85,11 @@
 .poe-markdown li {
   margin-bottom: 0.32rem;
   line-height: 1.62;
-  color: #dfd8cf;
+  color: #e2dad1;
 }
 
 .poe-markdown strong {
-  color: #f5e7d3;
+  color: #f6ead9;
   font-weight: 600;
 }
 
@@ -94,25 +103,25 @@
 }
 
 .poe-markdown th {
-  background-color: #140a0b;
-  color: #e2b66d;
+  background-color: #140b0c;
+  color: #dfba78;
   text-align: left;
   padding: 0.5rem 0.75rem;
-  border: 1px solid #35191c;
+  border: 1px solid #351b1e;
   font-weight: 600;
 }
 
 .poe-markdown td {
   padding: 0.5rem 0.75rem;
-  border: 1px solid #2b1517;
-  color: #d8cfc6;
+  border: 1px solid #2b1618;
+  color: #dcd3ca;
   background-color: #0d0809;
 }
 
 .poe-markdown code {
-  background-color: #160b0c;
-  border: 1px solid #3d1c1f;
-  color: #e8c384;
+  background-color: #160c0d;
+  border: 1px solid #3c1e21;
+  color: #e8c78b;
   padding: 0.1rem 0.35rem;
   border-radius: 0.25rem;
   font-size: 0.85em;
@@ -120,7 +129,7 @@
 
 .poe-markdown pre {
   background-color: #0d0809;
-  border: 1px solid #35191c;
+  border: 1px solid #351b1e;
   border-radius: 0.5rem;
   padding: 0.85rem;
   overflow-x: auto;
@@ -135,11 +144,20 @@
 }
 
 .poe-markdown a {
-  color: #e2b66d;
+  color: #dfba78;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .poe-markdown a:hover {
-  color: #f4d69c;
+  color: #f4d89f;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
