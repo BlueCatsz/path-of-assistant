@@ -2,6 +2,8 @@
 
 An open-source, local-first **Path of Exile 2** build strategist, visual character workspace, and mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** (powered locally via Antigravity `agy` CLI + Gemini 4 Neon, plus deterministic PoE 2 engines).
 
+![PoE 2 Assistant Workspace](assets/screenshot.jpg)
+
 ---
 
 ## Features
@@ -73,3 +75,7 @@ poe2-assistant/
 - **[PoE 2 Wiki (poe2wiki.net)](https://www.poe2wiki.net):** Community-maintained MediaWiki & Cargo API for structured item/skill data and real in-game item & gem artwork.
 - **[pobb.in](https://pobb.in) & [Mobalytics](https://mobalytics.gg/poe-2):** Supported build link sources for importing builds into the visual workspace.
 - **Disclaimer:** This is an independent, fan-made open-source project and is not affiliated with, endorsed, or sponsored by **Grinding Gear Games**. Path of Exile 2 is a trademark of Grinding Gear Games.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
