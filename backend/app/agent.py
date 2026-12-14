@@ -1124,6 +1124,173 @@ async def _run_claude_turn(
         }
 
 
+async def _run_opencode_turn(
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Execute one turn via OpenCode CLI (`opencode run --format json`)."""
+    cmd = [bin_path, "run", "--format", "json"]
+    if model:
+        cmd.extend(["--model", model])
+    if conversation_id:
+        cmd.extend(["--session", conversation_id])
+
+    proc: asyncio.subprocess.Process | None = None
+    captured_conv_id = conversation_id or ""
+    streamed_any_delta = False
+    collected_text: list[str] = []
+    usage = {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+    }
+
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    env.setdefault(
+        "OPENCODE_PERMISSION",
+        json.dumps({"*": "allow", "edit": "deny", "write": "deny"}),
+    )
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(BACKEND_DIR),
+            env=env,
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        while True:
+            raw_line = await asyncio.wait_for(
+                proc.stdout.readline(), timeout=timeout_seconds
+            )
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            part = ev.get("part") if isinstance(ev.get("part"), dict) else {}
+            sid = str(
+                ev.get("sessionID")
+                or ev.get("session_id")
+                or part.get("sessionID")
+                or ""
+            ).strip()
+            if sid:
+                captured_conv_id = sid
+
+            ev_type = ev.get("type")
+            if ev_type == "text":
+                chunk = str(part.get("text") or ev.get("text") or "")
+                if chunk:
+                    streamed_any_delta = True
+                    collected_text.append(chunk)
+                    yield {"type": "token", "text": chunk}
+            elif ev_type == "tool_use":
+                tname = str(part.get("tool") or ev.get("tool") or "tool")
+                state = part.get("state") if isinstance(part.get("state"), dict) else {}
+                tinput = (
+                    state.get("input") if isinstance(state.get("input"), dict) else {}
+                )
+                lower_name = tname.lower()
+                if lower_name in ("bash", "shell"):
+                    norm_name = "run_command"
+                    norm_params = {"CommandLine": tinput.get("command", "")}
+                elif lower_name in ("webfetch", "web_fetch"):
+                    norm_name = "read_url_content"
+                    norm_params = {"url": tinput.get("url", "")}
+                elif lower_name in ("websearch", "web_search"):
+                    norm_name = "search_web"
+                    norm_params = {"query": tinput.get("query", "")}
+                else:
+                    norm_name = tname
+                    norm_params = tinput
+                yield {
+                    "type": "status",
+                    "tool": tname,
+                    "label": _describe_agy_tool(norm_name, norm_params),
+                }
+            elif ev_type == "step_finish":
+                tokens = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
+                cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+                usage["input_tokens"] += int(tokens.get("input", 0) or 0)
+                usage["output_tokens"] += int(tokens.get("output", 0) or 0)
+                usage["cache_read_tokens"] += int(cache.get("read", 0) or 0)
+            elif ev_type == "error":
+                err = ev.get("error")
+                if isinstance(err, dict):
+                    err_data = err.get("data") if isinstance(err.get("data"), dict) else {}
+                    msg = str(
+                        err_data.get("message")
+                        or err.get("message")
+                        or err.get("name")
+                        or "OpenCode CLI returned an error."
+                    )
+                else:
+                    msg = str(err or ev.get("message") or "OpenCode CLI returned an error.")
+                yield {
+                    "type": "_turn_error",
+                    "message": msg,
+                    "streamed_any_delta": streamed_any_delta,
+                }
+                return
+
+        await proc.wait()
+        if proc.returncode and proc.returncode != 0 and not streamed_any_delta:
+            stderr_text = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if proc.stderr
+                else ""
+            )
+            yield {
+                "type": "_turn_error",
+                "message": f"OpenCode CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "streamed_any_delta": streamed_any_delta,
+            }
+            return
+
+        yield {
+            "type": "_turn_result",
+            "conversation_id": captured_conv_id,
+            "response": "".join(collected_text),
+            "usage": usage,
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+    except asyncio.TimeoutError:
+        if proc and proc.returncode is None:
+            proc.kill()
+        yield {
+            "type": "_turn_error",
+            "message": "Request timed out. Try again or shorten the query.",
+            "streamed_any_delta": streamed_any_delta,
+        }
+    except Exception as exc:
+        if proc and proc.returncode is None:
+            proc.kill()
+        logger.exception("Error streaming from opencode CLI")
+        yield {
+            "type": "_turn_error",
+            "message": f"OpenCode CLI error: {exc}",
+            "streamed_any_delta": streamed_any_delta,
+        }
+
+
 async def _run_cli_turn(
     provider: str,
     bin_path: str,
@@ -1138,6 +1305,8 @@ async def _run_cli_turn(
         runner = _run_codex_turn
     elif provider == "claude":
         runner = _run_claude_turn
+    elif provider == "opencode":
+        runner = _run_opencode_turn
     else:
         runner = _run_agy_turn
 
@@ -1159,7 +1328,7 @@ async def stream_poe2_chat(
     attached_elements: list[dict[str, Any]] | None = None,
     loaded_build: dict[str, Any] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Run the configured local CLI (`agy`, `gemini`, `codex`, or `claude`) with deterministic PoE 2 context & Build Memory."""
+    """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, or `opencode`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
     provider = settings.cli_provider
     cli_bin = settings.active_cli_bin()
@@ -1293,7 +1462,12 @@ async def stream_poe2_chat(
     }
 
     current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode)
-    use_resume = bool(existing_conv_id) and provider in ("agy", "gemini", "claude")
+    use_resume = bool(existing_conv_id) and provider in (
+        "agy",
+        "gemini",
+        "claude",
+        "opencode",
+    )
 
     if use_resume:
         prompt = _build_resumed_prompt(

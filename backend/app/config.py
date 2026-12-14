@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-CliProvider = Literal["agy", "gemini", "codex", "claude"]
+CliProvider = Literal["agy", "gemini", "codex", "claude", "opencode"]
 
 
 class Settings(BaseSettings):
@@ -13,7 +13,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Local CLI runtime provider (selected during setup: agy | gemini | codex | claude)
+    # Local CLI runtime provider (selected during setup: agy | gemini | codex | claude | opencode)
     cli_provider: CliProvider = "agy"
     cli_timeout_seconds: int = 120
 
@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     claude_auto_model: str = "sonnet"
     claude_deep_model: str = "opus"
 
+    # OpenCode CLI configuration (empty string = use OpenCode's default model; or set provider/model)
+    opencode_bin: str = "opencode"
+    opencode_fast_model: str = ""
+    opencode_auto_model: str = ""
+    opencode_deep_model: str = ""
+
     # Optional external services (only used if + Mobalytics mode is toggled)
     redis_url: str = ""
     tavily_api_key: str = ""
@@ -63,6 +69,7 @@ class Settings(BaseSettings):
             "gemini": self.gemini_bin,
             "codex": self.codex_bin,
             "claude": self.claude_bin,
+            "opencode": self.opencode_bin,
         }[self.cli_provider]
 
     def active_cli_models(self) -> dict[str, str]:
@@ -83,6 +90,12 @@ class Settings(BaseSettings):
                 "fast": self.claude_fast_model,
                 "auto": self.claude_auto_model,
                 "deep": self.claude_deep_model,
+            }
+        if self.cli_provider == "opencode":
+            return {
+                "fast": self.opencode_fast_model,
+                "auto": self.opencode_auto_model,
+                "deep": self.opencode_deep_model,
             }
         return {
             "fast": self.agy_fast_model,

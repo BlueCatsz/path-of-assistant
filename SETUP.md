@@ -1,8 +1,8 @@
 # PoE 2 Oracle — Agent-Ready Setup Guide
 
-> **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / Gemini CLI):**
+> **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / Gemini CLI / OpenCode):**
 > Read this file from top to bottom and execute every step in order for the user's operating system.
-> - **REQUIRED FIRST STEP — ASK THE USER:** Before configuring `backend/.env`, **always ask the user** which local AI CLI they want to use as the app's runtime (`agy`, `gemini`, `codex`, or `claude`). Do **NOT** auto-pick silently.
+> - **REQUIRED FIRST STEP — ASK THE USER:** Before configuring `backend/.env`, **always ask the user** which local AI CLI they want to use as the app's runtime (`agy`, `gemini`, `codex`, `claude`, or `opencode`). Do **NOT** auto-pick silently.
 > - Do **NOT** ask for paid LLM API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.) — this app runs **100% locally via the user's chosen CLI** plus free deterministic PoE 2 tools.
 > - After setup, use the bundled PoE 2 Oracle skill (`.agents/skills/poe2-oracle/SKILL.md` / `.claude/skills/poe2-oracle/SKILL.md`) whenever working on PoE 2 data, passive tree queries, or build debugging.
 
@@ -15,6 +15,7 @@
   - **`gemini`** — Google Gemini CLI (`gemini-2.5-flash` / `gemini-2.5-pro`) via `stream-json`
   - **`codex`** — OpenAI Codex CLI (`codex exec --json`)
   - **`claude`** — Claude Code CLI (`claude -p --output-format stream-json`) *(see ToS warning below)*
+  - **`opencode`** — OpenCode CLI (`opencode run --format json`) *(open-source multi-provider CLI, supports session resume)*
 - **Deterministic PoE 2 Engines (100% Free, Local):**
   - `backend/data/tree.json`: Full PoE 2 v1.0 Passive Skill Tree (5,422 nodes, x/y coordinates, BFS shortest-path & stat aggregation).
   - `backend/app/item_parser.py`: Deterministic PoE 2 `Ctrl+C` item DPS & resistance calculator.
@@ -36,6 +37,7 @@
 2. **Google Gemini CLI (`gemini`)** *(Open-source Google CLI, free Google account tier available)*
 3. **OpenAI Codex CLI (`codex`)** *(Uses your local Codex CLI installation)*
 4. **Claude Code CLI (`claude`)** *(⚠️ **Anthropic ToS Warning:** Anthropic prohibits routing consumer Claude Pro/Max OAuth subscriptions through third-party apps and may suspend accounts. Only choose `claude` if you accept this risk or authenticate Claude Code via `ANTHROPIC_API_KEY`.)*
+5. **OpenCode CLI (`opencode`)** *(Open-source multi-provider CLI — uses whichever provider/model you configured in OpenCode, or optional `provider/model` overrides)*
 
 ### Step 2.2 — Verify Base Runtimes & Chosen CLI
 Verify Python, Node.js, and the **user's chosen CLI** are installed and authenticated before proceeding:
@@ -62,6 +64,10 @@ Then verify **only the CLI the user selected**:
 - If **`claude`**:
   ```bash
   claude --version    # Confirm the user acknowledges the Anthropic ToS warning above
+  ```
+- If **`opencode`**:
+  ```bash
+  opencode --version  # Verify OpenCode is installed and has a configured provider/model (`opencode models`)
   ```
 
 ---
@@ -127,6 +133,17 @@ CLAUDE_BIN=claude
 CLAUDE_FAST_MODEL=haiku
 CLAUDE_AUTO_MODEL=sonnet
 CLAUDE_DEEP_MODEL=opus
+CLI_TIMEOUT_SECONDS=120
+```
+
+- **Option E — OpenCode CLI (`opencode`):**
+```env
+CLI_PROVIDER=opencode
+OPENCODE_BIN=opencode
+# Leave model values blank to use your OpenCode default model, or set provider/model (e.g. google/gemini-2.5-pro)
+OPENCODE_FAST_MODEL=
+OPENCODE_AUTO_MODEL=
+OPENCODE_DEEP_MODEL=
 CLI_TIMEOUT_SECONDS=120
 ```
 
@@ -227,7 +244,7 @@ curl -s http://127.0.0.1:8765/api/passive-tree/layout | head -c 300
 ```
 *(On Windows PowerShell, use `Invoke-WebRequest -Uri http://127.0.0.1:8765/api/health -UseBasicParsing`.)*
 
-- `backend_engine` must match `<chosen-provider>-cli` (e.g. `"agy-cli"`, `"gemini-cli"`, `"codex-cli"`, or `"claude-cli"`) and `cli_found` must be `true`.
+- `backend_engine` must match `<chosen-provider>-cli` (e.g. `"agy-cli"`, `"gemini-cli"`, `"codex-cli"`, `"claude-cli"`, or `"opencode-cli"`) and `cli_found` must be `true`.
 - `passive_tree.nodes` must be `> 4000`.
 
 ---
@@ -235,7 +252,7 @@ curl -s http://127.0.0.1:8765/api/passive-tree/layout | head -c 300
 ## 7. Multi-Agent Skills & Conventions
 
 This repo ships with agent instructions and skills automatically discovered by modern coding agents:
-- **Antigravity / OpenAI Codex / Cursor / Gemini CLI:** Reads `AGENTS.md` and `.agents/skills/poe2-oracle/SKILL.md`.
+- **Antigravity / OpenAI Codex / Cursor / Gemini CLI / OpenCode:** Reads `AGENTS.md` and `.agents/skills/poe2-oracle/SKILL.md`.
 - **Claude Code:** Reads `CLAUDE.md` and `.claude/skills/poe2-oracle/SKILL.md`.
 
 All coding agents working in this repo can invoke `backend/scripts/poe2_tool.py` directly for deterministic PoE 2 passive tree pathing, wiki/Cargo lookups, and build verification.

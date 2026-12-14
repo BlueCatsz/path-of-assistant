@@ -2,7 +2,7 @@
 
 **Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/)
 
-**Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `gemini`, `codex`, or `claude`) plus deterministic PoE 2 engines.
+**Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `gemini`, `codex`, `claude`, or `opencode`) plus deterministic PoE 2 engines.
 
 ![Path of Assistant Workspace](assets/screenshot.jpg)
 
@@ -27,15 +27,15 @@
   - **`Ctrl+C` Item DPS & Resistance Parser:** Deterministic pDPS, eDPS, Total DPS, Crit, and Resistance calculations before the LLM analyzes your gear.
   - **`poe2wiki.net` MediaWiki + Cargo API:** Live structured item & skill database queries with 12-hour caching.
 - **Pluggable Local CLI Runtime (`CLI_PROVIDER`):**
-  - Choose your local CLI during setup: **Antigravity (`agy`)** *(recommended default)*, **Google Gemini CLI (`gemini`)**, **OpenAI Codex CLI (`codex`)**, or **Claude Code CLI (`claude`)** *(⚠️ note: Anthropic's Consumer ToS prohibits routing Pro/Max OAuth subscriptions through third-party apps; use `claude` CLI at your own risk or with API auth)*.
-- **Multi-Agent Ready for Setup & Development (Antigravity, Claude Code, Codex, Cursor, Gemini CLI):**
+  - Choose your local CLI during setup: **Antigravity (`agy`)** *(recommended default)*, **Google Gemini CLI (`gemini`)**, **OpenAI Codex CLI (`codex`)**, **OpenCode CLI (`opencode`)**, or **Claude Code CLI (`claude`)** *(⚠️ note: Anthropic's Consumer ToS prohibits routing Pro/Max OAuth subscriptions through third-party apps; use `claude` CLI at your own risk or with API auth)*.
+- **Multi-Agent Ready for Setup & Development (Antigravity, Claude Code, Codex, Cursor, Gemini CLI, OpenCode):**
   - Includes [`SETUP.md`](SETUP.md) (your agent asks which local CLI you want to use), [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md), and cross-agent skills in [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) and [`.claude/skills/poe2-oracle/SKILL.md`](.claude/skills/poe2-oracle/SKILL.md).
 
 ---
 
 ## Quick Setup (Let Your AI Coding Agent Do It)
 
-Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, or **Gemini CLI** and tell it:
+Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, **Gemini CLI**, or **OpenCode** and tell it:
 
 > *"Read `SETUP.md` and set up the entire project for me."*
 
@@ -49,7 +49,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (takes ~2 minutes on Windows, macOS, o
 path-of-assistant/
 ├── backend/
 │   ├── app/
-│   │   ├── agent.py              # Local CLI streaming agent (agy/gemini/codex/claude) + tool orchestration
+│   │   ├── agent.py              # Local CLI streaming agent (agy/gemini/codex/claude/opencode) + tool orchestration
 │   │   ├── main.py               # FastAPI server + static frontend host
 │   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS parser

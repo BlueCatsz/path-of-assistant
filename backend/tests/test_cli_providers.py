@@ -12,6 +12,7 @@ from app.agent import (
     _run_claude_turn,
     _run_codex_turn,
     _run_gemini_turn,
+    _run_opencode_turn,
 )
 from app.config import Settings
 
@@ -78,6 +79,10 @@ def test_settings_active_cli_resolution():
     assert s_claude.active_cli_bin() == "claude"
     assert s_claude.active_cli_models()["deep"] == "opus"
 
+    s_opencode = Settings(_env_file=None, cli_provider="opencode")
+    assert s_opencode.active_cli_bin() == "opencode"
+    assert s_opencode.active_cli_models()["auto"] == ""
+
 
 def test_provider_scoped_conversation_id():
     assert _encode_provider_conv_id("gemini", "sess-123") == "gemini:sess-123"
@@ -87,6 +92,9 @@ def test_provider_scoped_conversation_id():
     assert _decode_provider_conv_id("agy", "legacy-uuid-1234") == "legacy-uuid-1234"
     assert _decode_provider_conv_id("gemini", "legacy-uuid-1234") == ""
     assert _decode_provider_conv_id("claude", "claude:abc") == "abc"
+    assert _encode_provider_conv_id("opencode", "ses_123") == "opencode:ses_123"
+    assert _decode_provider_conv_id("opencode", "opencode:ses_123") == "ses_123"
+    assert _decode_provider_conv_id("agy", "opencode:ses_123") == ""
 
 
 def test_gemini_turn_streaming():
@@ -221,3 +229,129 @@ def test_claude_turn_streaming():
     assert "".join(tokens) == "Use Tailwind for speed."
     assert results[0]["conversation_id"] == "cl-42"
     assert results[0]["usage"]["output_tokens"] == 15
+
+
+def test_opencode_turn_streaming():
+    lines = [
+        json.dumps(
+            {
+                "type": "step_start",
+                "sessionID": "ses_abc123",
+                "part": {"type": "step-start", "sessionID": "ses_abc123"},
+            }
+        ),
+        json.dumps(
+            {
+                "type": "tool_use",
+                "sessionID": "ses_abc123",
+                "part": {
+                    "type": "tool",
+                    "tool": "bash",
+                    "state": {
+                        "status": "completed",
+                        "input": {"command": "python scripts/poe2_tool.py tree-path --start Ranger"},
+                    },
+                },
+            }
+        ),
+        json.dumps(
+            {
+                "type": "step_finish",
+                "sessionID": "ses_abc123",
+                "part": {
+                    "type": "step-finish",
+                    "reason": "tool-calls",
+                    "tokens": {
+                        "input": 120,
+                        "output": 30,
+                        "cache": {"read": 40, "write": 0},
+                    },
+                },
+            }
+        ),
+        json.dumps(
+            {
+                "type": "text",
+                "sessionID": "ses_abc123",
+                "part": {"type": "text", "text": "Acrobatics is 12 points away."},
+            }
+        ),
+        json.dumps(
+            {
+                "type": "step_finish",
+                "sessionID": "ses_abc123",
+                "part": {
+                    "type": "step-finish",
+                    "reason": "stop",
+                    "tokens": {
+                        "input": 80,
+                        "output": 20,
+                        "cache": {"read": 60, "write": 0},
+                    },
+                },
+            }
+        ),
+    ]
+    fake_proc = _FakeProcess(lines)
+    mock_exec = AsyncMock(return_value=fake_proc)
+
+    async def _collect():
+        with patch("asyncio.create_subprocess_exec", new=mock_exec):
+            return [
+                ev
+                async for ev in _run_opencode_turn(
+                    "opencode",
+                    "google/gemini-2.5-pro",
+                    "test opencode",
+                    30,
+                    "ses_prev",
+                )
+            ]
+
+    events = asyncio.run(_collect())
+    tokens = [e["text"] for e in events if e["type"] == "token"]
+    statuses = [e for e in events if e["type"] == "status"]
+    results = [e for e in events if e["type"] == "_turn_result"]
+
+    assert "".join(tokens) == "Acrobatics is 12 points away."
+    assert len(statuses) == 1
+    assert "passive tree path" in statuses[0]["label"].lower()
+    assert results[0]["conversation_id"] == "ses_abc123"
+    assert results[0]["usage"]["input_tokens"] == 200
+    assert results[0]["usage"]["output_tokens"] == 50
+    assert results[0]["usage"]["cache_read_tokens"] == 100
+    assert fake_proc.stdin.written.decode("utf-8") == "test opencode"
+
+    called_args = mock_exec.call_args.args
+    assert called_args[:4] == ("opencode", "run", "--format", "json")
+    assert "--model" in called_args and "google/gemini-2.5-pro" in called_args
+    assert "--session" in called_args and "ses_prev" in called_args
+    assert "OPENCODE_PERMISSION" in mock_exec.call_args.kwargs["env"]
+
+
+def test_opencode_turn_error_event():
+    lines = [
+        json.dumps(
+            {
+                "type": "error",
+                "sessionID": "ses_err",
+                "error": {
+                    "name": "ProviderAPIError",
+                    "data": {"message": "Model not configured"},
+                },
+            }
+        )
+    ]
+    fake_proc = _FakeProcess(lines, returncode=1)
+
+    async def _collect():
+        with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=fake_proc)):
+            return [
+                ev
+                async for ev in _run_opencode_turn("opencode", "", "test err", 30, None)
+            ]
+
+    events = asyncio.run(_collect())
+    errors = [e for e in events if e["type"] == "_turn_error"]
+    assert len(errors) == 1
+    assert "Model not configured" in errors[0]["message"]
