@@ -3,7 +3,7 @@
 > **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / Gemini CLI / OpenCode):**
 > Use this guide when the user wants to install **Path of Assistant (PoE 2 Oracle)** as a **Model Context Protocol (MCP) server** instead of (or alongside) the full FastAPI + Next.js web application.
 > - **IMPORTANT — INFORM THE USER UPFRONT:** Before proceeding with MCP-only setup, explicitly tell the user **which features are disabled in MCP mode** (see Section 1 below) so they can decide between **Full Hybrid Workspace (`SETUP.md`)**, **MCP Server only (`mcp-setup.md`)**, or **both**.
-> - MCP mode requires **only Python 3.11+** (no Node.js, no frontend build, and no `CLI_PROVIDER` / `backend/.env` setup unless using Mobalytics via `FIRECRAWL_API_KEY`).
+> - MCP mode requires **only Python 3.11+** (no Node.js, no frontend build, no API keys, and no `backend/.env` file required).
 
 ---
 
@@ -25,7 +25,7 @@ MCP mode exposes all deterministic PoE 2 calculation, passive tree, wiki, and bu
 | `poe2_import_pob` | Import Path of Building 2 share codes, `pobb.in`, or `pastebin.com` links (authoritative `<PlayerStat>` DPS/Life/ES/Spirit/EHP/resistances, `<Config>`, items, skills, passives). |
 | `poe2_list_local_pob_builds` | List saved local Path of Building 2 (`.xml`) builds on your PC. |
 | `poe2_import_local_pob` | Read and parse your latest (or selected) local PoB2 `.xml` build file. |
-| `poe2_parse_mobalytics` | Parse a `mobalytics.gg/poe-2/builds/...` guide *(requires `FIRECRAWL_API_KEY` in `backend/.env`)*. |
+| `poe2_parse_mobalytics` | Parse a `mobalytics.gg/poe-2/builds/...` guide directly over HTTP (zero API keys). |
 
 ### ❌ Disabled / Unavailable in MCP Mode
 Because standard MCP is text/JSON tool-based, the browser-based visual workspace features from the full app are **not** available in MCP-only mode:
@@ -62,7 +62,7 @@ python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
 ```
 
-*(Optional)* If you want to use `poe2_parse_mobalytics`, copy `backend/.env.example` to `backend/.env` and set `FIRECRAWL_API_KEY=...`. All other 11 tools work with **zero API keys and no `.env` file**.
+All 12 tools work out of the box with **zero API keys and no `.env` file**.
 
 ---
 

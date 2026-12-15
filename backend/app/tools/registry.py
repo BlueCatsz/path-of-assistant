@@ -26,8 +26,8 @@ ALLOWED_SEARCH_DOMAINS = [
 def get_claude_tools(sources_mode: str = "full") -> list[dict[str, Any]]:
     """Return PoE 2 retrieval & calculator tools with prompt caching.
 
-    - sources_mode='full': poe2wiki.net + Tavily/web_search + Firecrawl/Jina + item parser
-    - sources_mode='wiki_only': ONLY poe2wiki.net MediaWiki API + item parser (zero Tavily/Firecrawl)
+    - sources_mode='full': poe2wiki.net + web_search + Jina page reader + item parser
+    - sources_mode='wiki_only': ONLY poe2wiki.net MediaWiki API + item parser
     """
     settings = get_settings()
     tools: list[dict[str, Any]] = []
@@ -247,7 +247,7 @@ def get_claude_tools(sources_mode: str = "full") -> list[dict[str, Any]]:
                 "name": "read_poe2_page",
                 "description": (
                     "Read a full JS-rendered or data-heavy page from poe2db.tw, mobalytics.gg, or "
-                    "poe2wiki.net as clean Markdown via Firecrawl. Use this after search_poe2_web "
+                    "poe2wiki.net as clean Markdown. Use this after search_poe2_web "
                     "finds a relevant Mobalytics build guide URL or poe2db.tw page so you can "
                     "inspect exact gear, skill links, and numerical stats."
                 ),
@@ -330,9 +330,9 @@ def describe_tool_status(tool_name: str, tool_input: dict[str, Any]) -> str:
     if tool_name == "read_poe2_page":
         url = tool_input.get("url", "")
         if "mobalytics.gg" in url:
-            return "Reading Mobalytics build guide (Firecrawl)..."
+            return "Reading Mobalytics build guide..."
         if "poe2db.tw" in url:
-            return "Reading poe2db.tw stats & modifiers (Firecrawl)..."
+            return "Reading poe2db.tw stats & modifiers..."
         return "Reading PoE 2 source page..."
     if tool_name == "parse_poe2_item":
         return "Calculating exact item DPS & stats..."

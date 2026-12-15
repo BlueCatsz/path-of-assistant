@@ -113,7 +113,6 @@ async def health():
         "cli_found": bool(shutil.which(active_bin)),
         "agy_cli_found": bool(shutil.which(settings.agy_bin)),
         "tavily_configured": bool(settings.tavily_api_key),
-        "firecrawl_configured": bool(settings.firecrawl_api_key),
         "redis_configured": bool(settings.redis_url),
         "passive_tree": {
             "version": tree.version,

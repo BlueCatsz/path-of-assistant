@@ -171,7 +171,7 @@ async def poe2_import_local_pob(file_path: str | None = None) -> dict[str, Any]:
 
 @mcp.tool()
 async def poe2_parse_mobalytics(url: str) -> dict[str, Any]:
-    """Fetch and parse a https://mobalytics.gg/poe-2/builds/... build guide (requires FIRECRAWL_API_KEY in backend/.env)."""
+    """Fetch and parse a https://mobalytics.gg/poe-2/builds/... build guide directly over HTTP (no API keys required)."""
     return await fetch_and_parse_mobalytics_build(url)
 
 

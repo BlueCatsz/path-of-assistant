@@ -89,10 +89,9 @@ class Settings(BaseSettings):
     goose_auto_model: str = ""
     goose_deep_model: str = ""
 
-    # Optional external services (only used if + Mobalytics mode is toggled)
+    # Optional external services
     redis_url: str = ""
     tavily_api_key: str = ""
-    firecrawl_api_key: str = ""
     jina_api_key: str = ""
 
     cache_ttl_seconds: int = 43200  # 12 hours

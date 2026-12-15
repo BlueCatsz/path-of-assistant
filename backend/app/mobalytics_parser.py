@@ -9,12 +9,19 @@ from urllib.parse import urlparse
 import httpx
 
 from app.cache import cache
-from app.config import get_settings
 from app.passive_tree import get_passive_tree
 
 logger = logging.getLogger(__name__)
 
-FIRECRAWL_V2_URL = "https://api.firecrawl.dev/v2/scrape"
+MOBALYTICS_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 SLOT_LABELS_TR: dict[str, str] = {
     "mainHand": "Ana Silah",
@@ -311,38 +318,24 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
 
 
 async def fetch_and_parse_mobalytics_build(url: str) -> dict[str, Any]:
-    """Fetch a Mobalytics PoE 2 build URL via Firecrawl v2 (with 12h TTL cache) and parse structured items/skills/passives."""
+    """Fetch a Mobalytics PoE 2 build URL directly over HTTP (with 12h TTL cache) and parse structured items/skills/passives."""
     validated_url = _validate_mobalytics_url(url)
     cache_key = cache.make_key("moba_build_v1", validated_url)
     cached = await cache.get(cache_key)
     if cached is not None:
         return {**cached, "cached": True}
 
-    settings = get_settings()
-    if not settings.firecrawl_api_key:
-        raise ValueError(
-            "Mobalytics build sayfalarını görselleriyle çekmek için backend/.env içinde FIRECRAWL_API_KEY tanımlı olmalıdır."
-        )
-
-    async with httpx.AsyncClient(timeout=45.0) as client:
-        resp = await client.post(
-            FIRECRAWL_V2_URL,
-            headers={
-                "Authorization": f"Bearer {settings.firecrawl_api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "url": validated_url,
-                "formats": ["rawHtml"],
-                "waitFor": 2000,
-            },
-        )
+    async with httpx.AsyncClient(
+        timeout=30.0,
+        follow_redirects=True,
+        headers=MOBALYTICS_HEADERS,
+    ) as client:
+        resp = await client.get(validated_url)
         resp.raise_for_status()
-        payload = resp.json()
+        html = resp.text or ""
 
-    html = (payload.get("data") or {}).get("rawHtml") or ""
     if not html:
-        raise ValueError("Firecrawl sayfadan HTML döndüremedi.")
+        raise ValueError("Mobalytics sayfasından HTML alınamadı.")
 
     parsed = parse_mobalytics_html(html, validated_url)
     await cache.set(cache_key, parsed)

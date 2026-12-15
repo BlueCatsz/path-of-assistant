@@ -21,7 +21,6 @@ ALLOWED_HOSTS = {
     "www.poe2wiki.net",
 }
 
-FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v1/scrape"
 EXCESS_NEWLINES_RE = re.compile(r"\n{3,}")
 
 
@@ -105,31 +104,6 @@ def _clean_markdown(
     return combined.strip() + "\n\n[...section-filtered for token budget]", True
 
 
-async def _fetch_via_firecrawl(url: str, api_key: str) -> tuple[str, str | None]:
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    body = {
-        "url": url,
-        "formats": ["markdown"],
-        "onlyMainContent": True,
-        "waitFor": 1500,
-    }
-    async with httpx.AsyncClient(timeout=35.0, headers=headers) as client:
-        resp = await client.post(FIRECRAWL_SCRAPE_URL, json=body)
-        resp.raise_for_status()
-        data = resp.json()
-
-    if not data.get("success"):
-        raise RuntimeError(data.get("error") or "Firecrawl returned unsuccessful response")
-
-    doc = data.get("data") or {}
-    markdown = doc.get("markdown") or ""
-    title = (doc.get("metadata") or {}).get("title")
-    return markdown, title
-
-
 async def _fetch_via_jina(url: str, api_key: str) -> tuple[str, str | None]:
     headers = {
         "Accept": "text/markdown",
@@ -146,7 +120,7 @@ async def _fetch_via_jina(url: str, api_key: str) -> tuple[str, str | None]:
 
 
 async def read_poe2_page(url: str, focus_hint: str | None = None) -> dict[str, Any]:
-    """Fetch a JS-rendered or data-heavy PoE 2 page as clean Markdown (Firecrawl primary, Jina fallback)."""
+    """Fetch a JS-rendered or data-heavy PoE 2 page as clean Markdown via Jina Reader."""
     try:
         validated_url = _validate_url(url)
     except ValueError as exc:
@@ -158,27 +132,14 @@ async def read_poe2_page(url: str, focus_hint: str | None = None) -> dict[str, A
     if cached is not None:
         return {**cached, "cached": True}
 
-    raw_md = ""
-    page_title: str | None = None
-    provider = "firecrawl"
-
-    if settings.firecrawl_api_key:
-        try:
-            raw_md, page_title = await _fetch_via_firecrawl(
-                validated_url, settings.firecrawl_api_key
-            )
-        except Exception as exc:
-            logger.warning("Firecrawl failed for %s (%s); falling back to Jina Reader.", validated_url, exc)
-
-    if not raw_md:
-        provider = "jina"
-        try:
-            raw_md, page_title = await _fetch_via_jina(validated_url, settings.jina_api_key)
-        except httpx.HTTPError as exc:
-            return {
-                "error": f"Failed to read page via Firecrawl and Jina Reader: {exc}",
-                "url": validated_url,
-            }
+    provider = "jina"
+    try:
+        raw_md, page_title = await _fetch_via_jina(validated_url, settings.jina_api_key)
+    except httpx.HTTPError as exc:
+        return {
+            "error": f"Failed to read page via Jina Reader: {exc}",
+            "url": validated_url,
+        }
 
     cleaned, truncated = _clean_markdown(raw_md, settings.max_page_chars, focus_hint=focus_hint)
     payload: dict[str, Any] = {
