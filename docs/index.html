@@ -1428,20 +1428,21 @@
         <div class="section-head">
           <h2>Also available as an MCP Server</h2>
           <p>
-            Prefer using PoE 2 tools directly inside Antigravity, Claude Desktop, Claude Code, Cursor, Codex, or Gemini CLI? Run <code>backend/mcp_server.py</code> over <code>stdio</code> — Python only, no Node.js or web server required.
+            Want to analyze PoE 2 builds directly inside Antigravity, Claude Desktop, Claude Code, Cursor, Codex, or Gemini CLI without opening a separate web app? Connect Path of Assistant as an MCP server — Python only, no Node.js or web server required.
           </p>
         </div>
 
         <div class="ledger">
           <div class="ledger-main">
-            <h3>12 Deterministic PoE 2 MCP Tools</h3>
+            <h3>What You Get in MCP Mode</h3>
             <p>
-              Register <code>poe2-oracle</code> once in your MCP client config and call every deterministic backend engine straight from any chat — or run it alongside the full web workspace using the same <code>backend/.venv</code>.
+              Connect it once in your AI app and your assistant gets direct access to all of Path of Assistant's exact PoE 2 engines — or run it alongside the full web workspace.
             </p>
             <ul>
-              <li><strong>Offline Passive Tree (5,422 nodes):</strong> <code>poe2_tree_search</code>, <code>poe2_tree_path</code> (exact BFS point cost &amp; summed stats), and <code>poe2_tree_nearby</code>.</li>
-              <li><strong>Live <code>poe2wiki.net</code> MediaWiki &amp; Cargo:</strong> <code>poe2_wiki_search</code>, <code>poe2_wiki_page</code>, <code>poe2_query_items</code>, and <code>poe2_query_skills</code>.</li>
-              <li><strong>PoB2, Item DPS &amp; Mobalytics:</strong> <code>poe2_parse_items</code>, <code>poe2_import_pob</code>, <code>poe2_list_local_pob_builds</code>, <code>poe2_import_local_pob</code>, and <code>poe2_parse_mobalytics</code>.</li>
+              <li><strong>Offline Passive Tree Routing (5,422 nodes):</strong> Search keystones, notables, and ascendancies, calculate the shortest route with exact point costs and summed stats, or find high-value nodes near your current path.</li>
+              <li><strong>Live <code>poe2wiki.net</code> Lookups:</strong> Pull up-to-date PoE 2 mechanics, items, and skill gems directly from the official wiki instead of relying on outdated model memory.</li>
+              <li><strong>Path of Building 2 &amp; Mobalytics Imports:</strong> Load characters from a PoB2 share code, <code>pobb.in</code> link, local saved PoB2 build file, or Mobalytics guide — with authoritative PoB2 DPS, EHP, and Act-adjusted resistances.</li>
+              <li><strong>Instant <code>Ctrl+C</code> Item DPS Analysis:</strong> Paste any item straight from the game or trade site to compute exact pDPS, eDPS, Total DPS, crit, defences, and resistances.</li>
             </ul>
             <div style="margin-top: 18px;">
               <a
@@ -1450,20 +1451,20 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Read mcp-setup.md
+                Read MCP Setup Guide
               </a>
             </div>
           </div>
 
           <div class="ledger-side">
-            <h3>MCP-Only Trade-offs</h3>
+            <h3>Exclusive to the Full Web App</h3>
             <p>
-              Standard MCP is text/JSON tool-based, so the browser-based visual panels are only available in the <strong>Full Hybrid Workspace</strong>:
+              Because MCP runs inside your AI app's chat window, the interactive visual workspace is only available in the <strong>Full Hybrid Workspace</strong>:
             </p>
             <ul>
-              <li><strong>No visual panels:</strong> Passive Tree Canvas, Equipment Paperdoll, Skills Grid, and Mobalytics visual variant switcher are disabled in MCP-only mode.</li>
-              <li><strong>No drag-to-chat or modals:</strong> Paste <code>Ctrl+C</code> items or ask your AI client to refresh local PoB2 XML in chat instead.</li>
-              <li><strong>No Build Environments sidebar:</strong> Chat history and model selection are handled by your MCP host client.</li>
+              <li><strong>No visual panels:</strong> No interactive Passive Tree map, Equipment Paperdoll with item artwork, Skills &amp; Support Gems grid, or Mobalytics visual switcher.</li>
+              <li><strong>No drag-to-chat or pop-up modals:</strong> Paste <code>Ctrl+C</code> items directly into chat or ask your AI to re-read your saved PoB2 build instead.</li>
+              <li><strong>No Build Environments sidebar:</strong> Chat history and model selection stay inside your AI app.</li>
             </ul>
           </div>
         </div>
