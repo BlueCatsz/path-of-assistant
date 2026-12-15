@@ -9,6 +9,7 @@ import {
   ClipboardPaste,
   ExternalLink,
   FolderKanban,
+  ImagePlus,
   Link2,
   Loader2,
   Maximize2,
@@ -59,6 +60,7 @@ interface UIMessage {
   role: "user" | "assistant";
   content: string;
   attachedElements?: AttachedBuildElement[];
+  images?: string[];
   statuses?: string[];
   sources?: SourceCitation[];
   isStreaming?: boolean;
@@ -261,6 +263,8 @@ interface EnvGroup {
 // makes the whole app jank. Only render the most recent window, and grow
 // it as the user scrolls up toward older history.
 const MESSAGE_WINDOW_SIZE = 60;
+const MAX_ATTACHED_IMAGES = 4;
+const MAX_IMAGE_DATA_URL_CHARS = 12_000_000;
 
 export default function ChatInterface() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -295,11 +299,15 @@ export default function ChatInterface() {
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [memoryModalOpen, setMemoryModalOpen] = useState(false);
   const [attachedElements, setAttachedElements] = useState<AttachedBuildElement[]>([]);
+  const [attachedImages, setAttachedImages] = useState<string[]>([]);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pendingScrollRestoreRef = useRef<{
     scrollHeight: number;
     scrollTop: number;
@@ -409,6 +417,15 @@ export default function ChatInterface() {
   }, [visibleCount]);
 
   useEffect(() => {
+    if (!lightboxImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxImage(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxImage]);
+
+  useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
@@ -433,6 +450,8 @@ export default function ChatInterface() {
       setMobaUrl(detail.loaded_build?.url || "");
       setActiveVariantIdx(0);
       setAttachedElements([]);
+      setAttachedImages([]);
+      setImageNotice(null);
       setMessages(
         (detail.messages || []).map((m) => ({
           id: m.id,
@@ -470,6 +489,8 @@ export default function ChatInterface() {
       setMobaUrl(created.loaded_build?.url || "");
       setActiveVariantIdx(0);
       setAttachedElements([]);
+      setAttachedImages([]);
+      setImageNotice(null);
       setMessages([]);
       setVisibleCount(MESSAGE_WINDOW_SIZE);
       setInput("");
@@ -619,8 +640,43 @@ export default function ChatInterface() {
     textareaRef.current?.focus();
   };
 
+  const attachImageFiles = (files: File[]) => {
+    const validFiles = files.filter((f) => f.type.startsWith("image/"));
+    if (validFiles.length === 0) return;
+
+    setImageNotice(null);
+    const availableSlots = Math.max(0, MAX_ATTACHED_IMAGES - attachedImages.length);
+    if (availableSlots === 0) {
+      setImageNotice(`You can attach up to ${MAX_ATTACHED_IMAGES} screenshots per message.`);
+      return;
+    }
+    if (validFiles.length > availableSlots) {
+      setImageNotice(`Only the first ${availableSlots} screenshot(s) were added (max ${MAX_ATTACHED_IMAGES}).`);
+    }
+
+    validFiles.slice(0, availableSlots).forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        if (!dataUrl || !dataUrl.startsWith("data:image/")) return;
+        if (dataUrl.length > MAX_IMAGE_DATA_URL_CHARS) {
+          setImageNotice("Skipped an image larger than ~9MB.");
+          return;
+        }
+        setAttachedImages((prev) =>
+          prev.length < MAX_ATTACHED_IMAGES ? [...prev, dataUrl] : prev
+        );
+      };
+      reader.readAsDataURL(file);
+    });
+    textareaRef.current?.focus();
+  };
+
   const handleDragOver = (e: React.DragEvent) => {
-    if (e.dataTransfer.types.includes(DRAG_MIME)) {
+    if (
+      e.dataTransfer.types.includes(DRAG_MIME) ||
+      e.dataTransfer.types.includes("Files")
+    ) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
       if (!isDragOver) setIsDragOver(true);
@@ -635,12 +691,20 @@ export default function ChatInterface() {
     e.preventDefault();
     setIsDragOver(false);
     const raw = e.dataTransfer.getData(DRAG_MIME);
-    if (!raw) return;
-    try {
-      const el = JSON.parse(raw) as AttachedBuildElement;
-      attachElement(el);
-    } catch {
-      // Yoksay
+    if (raw) {
+      try {
+        const el = JSON.parse(raw) as AttachedBuildElement;
+        attachElement(el);
+      } catch {
+        // Ignore malformed drag payload
+      }
+      return;
+    }
+    const droppedImages = Array.from(e.dataTransfer.files || []).filter((f) =>
+      f.type.startsWith("image/")
+    );
+    if (droppedImages.length > 0) {
+      attachImageFiles(droppedImages);
     }
   };
 
@@ -655,8 +719,14 @@ export default function ChatInterface() {
 
   const sendMessage = async (textOverride?: string) => {
     const rawContent = (textOverride ?? input).trim();
-    if ((!rawContent && attachedElements.length === 0) || isStreaming) return;
+    if (
+      (!rawContent && attachedElements.length === 0 && attachedImages.length === 0) ||
+      isStreaming
+    ) {
+      return;
+    }
 
+    const currentImages = [...attachedImages];
     const currentAttached = [...attachedElements];
     const pastedAttached = currentAttached.filter((e) => e.data?.source === "pasted_item");
     const buildAttached = currentAttached.filter((e) => e.data?.source !== "pasted_item");
@@ -669,8 +739,10 @@ export default function ChatInterface() {
           pastedAttached.length >= 2
             ? "Compare these Path of Exile 2 items and tell me which one is better for my build."
             : "Analyze this Path of Exile 2 item, save it to build memory, and compare it against my build.";
-      } else {
+      } else if (buildAttached.length > 0) {
         content = `Why is ${attachedNames} used in this build, how does it synergize with the rest of the setup, and what are good budget or endgame alternatives?`;
+      } else if (currentImages.length > 0) {
+        content = "Analyze the attached screenshot(s) and help with what you see.";
       }
     }
 
@@ -703,6 +775,7 @@ export default function ChatInterface() {
       role: "user",
       content: displayContent,
       attachedElements: currentAttached.length > 0 ? currentAttached : undefined,
+      images: currentImages.length > 0 ? currentImages : undefined,
     };
     const assistantId = crypto.randomUUID();
     const assistantPlaceholder: UIMessage = {
@@ -718,6 +791,8 @@ export default function ChatInterface() {
     setMessages([...nextHistory, assistantPlaceholder]);
     setInput("");
     setAttachedElements([]);
+    setAttachedImages([]);
+    setImageNotice(null);
     setIsStreaming(true);
 
     const activeVariant =
@@ -786,7 +861,8 @@ export default function ChatInterface() {
         controller.signal,
         sid,
         currentAttached,
-        loadedBuildContext
+        loadedBuildContext,
+        currentImages
       );
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
@@ -885,6 +961,20 @@ export default function ChatInterface() {
   };
 
   const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    const imageFiles = items
+      ? Array.from(items)
+          .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
+          .map((it) => it.getAsFile())
+          .filter((f): f is File => Boolean(f))
+      : [];
+
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      attachImageFiles(imageFiles);
+      return;
+    }
+
     const pasted = e.clipboardData?.getData("text/plain") || "";
     if (isPoeItemText(pasted)) {
       e.preventDefault();
@@ -1507,6 +1597,25 @@ export default function ChatInterface() {
                 >
                   {msg.role === "user" ? (
                     <div className="max-w-[90%] space-y-2 rounded-lg border border-[#4a1f22] bg-[#160c0d] px-3.5 py-2.5 text-sm leading-relaxed text-[#efe5dc]">
+                      {msg.images && msg.images.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {msg.images.map((dataUrl, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => setLightboxImage(dataUrl)}
+                              className="group relative overflow-hidden rounded-md border border-[#4a2023] transition hover:border-[#dfba78]"
+                              title="Click to enlarge screenshot"
+                            >
+                              <img
+                                src={dataUrl}
+                                alt={`Screenshot ${idx + 1}`}
+                                className="h-20 w-20 object-cover transition group-hover:scale-105"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       {msg.attachedElements && msg.attachedElements.some((el) => el.data?.source === "pasted_item") && (
                         <div className="flex flex-wrap gap-1.5">
                           {msg.attachedElements
@@ -1647,7 +1756,7 @@ export default function ChatInterface() {
             >
               {isDragOver && (
                 <div className="mb-2 rounded border border-[#dfba78]/40 bg-[#23150b] px-2.5 py-1.5 text-center text-xs font-medium text-[#f3dca4]">
-                  Drop here to ask Assistant about this element
+                  Drop here to attach a build element or screenshot
                 </div>
               )}
 
@@ -1751,7 +1860,65 @@ export default function ChatInterface() {
                 </div>
               )}
 
+              {attachedImages.length > 0 && (
+                <div className="mb-2.5 flex flex-wrap gap-2">
+                  {attachedImages.map((dataUrl, idx) => (
+                    <div key={idx} className="group relative">
+                      <button
+                        type="button"
+                        onClick={() => setLightboxImage(dataUrl)}
+                        className="block overflow-hidden rounded-md border border-[#4a2023] transition hover:border-[#dfba78]"
+                        title="Click to preview screenshot"
+                      >
+                        <img
+                          src={dataUrl}
+                          alt={`Attached screenshot ${idx + 1}`}
+                          className="h-14 w-14 object-cover"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAttachedImages((prev) => prev.filter((_, i) => i !== idx));
+                          setImageNotice(null);
+                        }}
+                        aria-label="Remove screenshot"
+                        className="absolute -right-1.5 -top-1.5 rounded-full border border-[#4a2023] bg-[#1b0e10] p-0.5 text-[#9c8985] transition hover:bg-black/80 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {imageNotice && (
+                <div className="mb-2 flex items-center justify-between rounded border border-[#7a5828]/50 bg-[#20140a] px-2.5 py-1 text-[11px] text-[#e7c587]">
+                  <span>{imageNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setImageNotice(null)}
+                    className="ml-2 text-[#b89760] hover:text-white"
+                    aria-label="Dismiss notice"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+
               <div className="flex items-end gap-2">
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const selected = Array.from(e.target.files || []);
+                    if (selected.length > 0) attachImageFiles(selected);
+                    e.target.value = "";
+                  }}
+                />
                 <button
                   type="button"
                   onClick={() => setItemModalOpen(true)}
@@ -1759,6 +1926,15 @@ export default function ChatInterface() {
                   title="Paste PoE 2 item (Ctrl+C)"
                 >
                   <ClipboardPaste className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={attachedImages.length >= MAX_ATTACHED_IMAGES}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#4a2023] bg-[#1b0e10] text-[#e2b66d] hover:border-[#8f2929] disabled:opacity-40"
+                  title="Attach screenshot (or Ctrl+V / drag & drop)"
+                >
+                  <ImagePlus className="h-4 w-4" />
                 </button>
 
                 <textarea
@@ -1769,11 +1945,13 @@ export default function ChatInterface() {
                   onPaste={handleTextareaPaste}
                   rows={1}
                   placeholder={
-                    attachedElements.length > 0
+                    attachedImages.length > 0
+                      ? "Ask about the attached screenshot(s), or press Enter to analyze..."
+                      : attachedElements.length > 0
                       ? "Ask about the attached item(s), or press Enter to analyze..."
                       : buildStageOpen
-                      ? "Ask a question, drag an item, or Ctrl+V a PoE 2 item..."
-                      : "Ask about PoE 2 builds, mechanics, passives, or Ctrl+V a PoE 2 item..."
+                      ? "Ask a question, drag an item/screenshot, or Ctrl+V..."
+                      : "Ask about PoE 2 builds, mechanics, passives, or Ctrl+V an item/screenshot..."
                   }
                   className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-1.5 py-2.5 text-sm leading-5 text-[#f3e9dc] placeholder:text-[#7f6966] focus:outline-none"
                 />
@@ -1791,7 +1969,11 @@ export default function ChatInterface() {
                   <button
                     type="button"
                     onClick={() => sendMessage()}
-                    disabled={!input.trim() && attachedElements.length === 0}
+                    disabled={
+                      !input.trim() &&
+                      attachedElements.length === 0 &&
+                      attachedImages.length === 0
+                    }
                     className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] text-white shadow-[0_0_12px_rgba(181,53,53,0.3)] transition hover:brightness-110 disabled:opacity-40"
                     title="Send message"
                   >
@@ -1817,6 +1999,30 @@ export default function ChatInterface() {
         onClose={() => setMemoryModalOpen(false)}
         onSave={handleSaveMemory}
       />
+
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6 backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Close screenshot preview"
+            className="absolute right-5 top-5 rounded-full border border-[#4a2023] bg-[#1b0e10] p-2 text-[#e8dcd5] hover:border-[#dfba78] hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxImage}
+            alt="Enlarged screenshot"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[92vw] rounded-lg border border-[#4a2023] object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

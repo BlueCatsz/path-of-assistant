@@ -17,9 +17,10 @@ backend/.env
 frontend/.env
 frontend/.env.local
 
-# Local personal session memory DB
+# Local personal session memory DB & temporary screenshot uploads
 backend/data/sessions.db
 backend/data/sessions.db-*
+backend/data/tmp_uploads/
 
 # OS / IDE
 .DS_Store

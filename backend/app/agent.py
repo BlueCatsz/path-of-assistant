@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -8,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,15 @@ from app.sessions import session_store
 logger = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+TMP_UPLOADS_DIR = BACKEND_DIR / "data" / "tmp_uploads"
+
+_IMAGE_EXT_BY_MIME = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
 
 # asyncio.StreamReader defaults to a 64KB line-buffer limit; a single
 # stream-json event line (e.g. a big tool result or long assistant turn)
@@ -847,12 +858,15 @@ async def _run_codex_turn(
     prompt: str,
     timeout_seconds: int,
     conversation_id: str | None = None,
+    image_paths: list[str] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Execute one turn via OpenAI Codex CLI (`codex exec --json --skip-git-repo-check --search -`)."""
     del conversation_id  # Codex exec runs statelessly with recent history in prompt
     cmd = [bin_path, "exec", "--json", "--skip-git-repo-check", "--search"]
     if model:
         cmd.extend(["-m", model])
+    for img_path in image_paths or []:
+        cmd.extend(["-i", img_path])
     cmd.append("-")
 
     proc: asyncio.subprocess.Process | None = None
@@ -1140,6 +1154,7 @@ async def _run_opencode_turn(
     prompt: str,
     timeout_seconds: int,
     conversation_id: str | None = None,
+    image_paths: list[str] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Execute one turn via OpenCode CLI (`opencode run --format json`)."""
     cmd = [bin_path, "run", "--format", "json"]
@@ -1147,6 +1162,8 @@ async def _run_opencode_turn(
         cmd.extend(["--model", model])
     if conversation_id:
         cmd.extend(["--session", conversation_id])
+    for img_path in image_paths or []:
+        cmd.extend(["-f", img_path])
 
     proc: asyncio.subprocess.Process | None = None
     captured_conv_id = conversation_id or ""
@@ -1808,15 +1825,24 @@ async def _run_cli_turn(
     prompt: str,
     timeout_seconds: int,
     conversation_id: str | None = None,
+    image_paths: list[str] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "prompt": prompt,
+        "timeout_seconds": timeout_seconds,
+        "conversation_id": conversation_id,
+    }
     if provider in ("gemini", "qwen"):
         runner = _run_gemini_turn
     elif provider == "codex":
         runner = _run_codex_turn
+        kwargs["image_paths"] = image_paths
     elif provider == "claude":
         runner = _run_claude_turn
     elif provider == "opencode":
         runner = _run_opencode_turn
+        kwargs["image_paths"] = image_paths
     elif provider == "cursor":
         runner = _run_cursor_turn
     elif provider == "copilot":
@@ -1828,14 +1854,46 @@ async def _run_cli_turn(
     else:
         runner = _run_agy_turn
 
-    async for ev in runner(
-        bin_path,
-        model=model,
-        prompt=prompt,
-        timeout_seconds=timeout_seconds,
-        conversation_id=conversation_id,
-    ):
+    async for ev in runner(bin_path, **kwargs):
         yield ev
+
+
+def _save_attached_images(
+    images: list[str],
+    base_dir: Path | None = None,
+) -> tuple[Path | None, list[str]]:
+    """Decode base64 data:image/ URLs into a workspace-local temp dir so all CLI providers can read them."""
+    saved: list[str] = []
+    upload_dir: Path | None = None
+    root_dir = base_dir or TMP_UPLOADS_DIR
+
+    for idx, data_url in enumerate(images, start=1):
+        try:
+            header, b64_data = data_url.split(",", 1)
+            mime = header.split(";")[0].removeprefix("data:").strip().lower()
+            ext = _IMAGE_EXT_BY_MIME.get(mime, ".png")
+            raw = base64.b64decode(b64_data, validate=False)
+        except (ValueError, IndexError):
+            continue
+        if not raw:
+            continue
+        if upload_dir is None:
+            upload_dir = root_dir / uuid.uuid4().hex
+            upload_dir.mkdir(parents=True, exist_ok=True)
+        path = upload_dir / f"screenshot_{idx}{ext}"
+        path.write_bytes(raw)
+        saved.append(str(path))
+
+    return upload_dir, saved
+
+
+def _cleanup_temp_images(upload_dir: Path | None) -> None:
+    if upload_dir is None:
+        return
+    try:
+        shutil.rmtree(upload_dir, ignore_errors=True)
+    except OSError:
+        pass
 
 
 def _extract_attached_pasted_items(
@@ -1864,6 +1922,7 @@ async def stream_poe2_chat(
     session_id: str | None = None,
     attached_elements: list[dict[str, Any]] | None = None,
     loaded_build: dict[str, Any] | None = None,
+    images: list[str] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
@@ -1964,144 +2023,113 @@ async def stream_poe2_chat(
             + "\n```"
         )
 
-    if loaded_build and loaded_build.get("url"):
-        sources.append(
-            {
-                "title": loaded_build.get("title") or "Loaded Build",
-                "url": loaded_build["url"],
-                "domain": (urlparse(loaded_build["url"]).hostname or "mobalytics.gg").replace("www.", ""),
-            }
+    upload_dir: Path | None = None
+    saved_image_paths: list[str] = []
+    if images:
+        upload_dir, saved_image_paths = _save_attached_images(images)
+        if saved_image_paths:
+            precomputed_blocks.append(
+                "### ATTACHED SCREENSHOT(S)\n"
+                "The user attached the following PoE 2 screenshot image file(s). "
+                "Inspect/read them with your image/file reading tool before answering, "
+                "since they contain important visual context (e.g. passive tree, item tooltip, "
+                "skill gems, or character stats):\n"
+                + "\n".join(f"- {p}" for p in saved_image_paths)
+            )
+
+    try:
+        if loaded_build and loaded_build.get("url"):
+            sources.append(
+                {
+                    "title": loaded_build.get("title") or "Loaded Build",
+                    "url": loaded_build["url"],
+                    "domain": (urlparse(loaded_build["url"]).hostname or "mobalytics.gg").replace("www.", ""),
+                }
+            )
+
+        # Persist user message + auto-update session memory
+        if session_id and active_session:
+            session_store.append_message(session_id, "user", latest_user_text)
+            updated_session = session_store.merge_auto_memory(
+                session_id,
+                class_name=detected_cls,
+                ascendancy=detected_asc,
+                passive_nodes=matched_nodes,
+                parsed_items=parsed_items,
+                user_text_for_title=latest_user_text,
+            )
+            if updated_session:
+                char_mem = updated_session["character_memory"]
+                yield {
+                    "type": "session_updated",
+                    "session": {
+                        "id": updated_session["id"],
+                        "title": updated_session["title"],
+                        "env_key": updated_session["env_key"],
+                        "env_title": updated_session["env_title"],
+                        "has_build": updated_session["has_build"],
+                        "character_memory": updated_session["character_memory"],
+                        "updated_at": updated_session["updated_at"],
+                    },
+                }
+
+        yield {
+            "type": "status",
+            "tool": provider,
+            "label": (
+                f"Inspecting {len(saved_image_paths)} screenshot(s) and PoE 2 build data..."
+                if saved_image_paths
+                else "Analyzing build data and live PoE 2 sources..."
+            ),
+        }
+
+        current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode)
+        use_resume = bool(existing_conv_id) and provider in (
+            "agy",
+            "gemini",
+            "claude",
+            "opencode",
+            "cursor",
+            "qwen",
         )
 
-    # Persist user message + auto-update session memory
-    if session_id and active_session:
-        session_store.append_message(session_id, "user", latest_user_text)
-        updated_session = session_store.merge_auto_memory(
-            session_id,
-            class_name=detected_cls,
-            ascendancy=detected_asc,
-            passive_nodes=matched_nodes,
-            parsed_items=parsed_items,
-            user_text_for_title=latest_user_text,
-        )
-        if updated_session:
-            char_mem = updated_session["character_memory"]
-            yield {
-                "type": "session_updated",
-                "session": {
-                    "id": updated_session["id"],
-                    "title": updated_session["title"],
-                    "env_key": updated_session["env_key"],
-                    "env_title": updated_session["env_title"],
-                    "has_build": updated_session["has_build"],
-                    "character_memory": updated_session["character_memory"],
-                    "updated_at": updated_session["updated_at"],
-                },
-            }
+        if use_resume:
+            prompt = _build_resumed_prompt(
+                latest_user_text,
+                context_changed=(existing_ctx_hash != current_ctx_hash),
+                character_memory=char_mem,
+                loaded_build=loaded_build,
+                precomputed_blocks=precomputed_blocks,
+            )
+        else:
+            prompt = _build_fresh_prompt(
+                history,
+                sources_mode=sources_mode,
+                character_memory=char_mem,
+                loaded_build=loaded_build,
+                precomputed_blocks=precomputed_blocks,
+            )
 
-    yield {
-        "type": "status",
-        "tool": provider,
-        "label": "Analyzing build data and live PoE 2 sources...",
-    }
+        usage_out = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0,
+        }
+        collected_tokens: list[str] = []
+        captured_conv_id = existing_conv_id
+        turn_succeeded = False
+        retry_fresh = False
+        cli_timeout = settings.active_cli_timeout()
 
-    current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode)
-    use_resume = bool(existing_conv_id) and provider in (
-        "agy",
-        "gemini",
-        "claude",
-        "opencode",
-        "cursor",
-        "qwen",
-    )
-
-    if use_resume:
-        prompt = _build_resumed_prompt(
-            latest_user_text,
-            context_changed=(existing_ctx_hash != current_ctx_hash),
-            character_memory=char_mem,
-            loaded_build=loaded_build,
-            precomputed_blocks=precomputed_blocks,
-        )
-    else:
-        prompt = _build_fresh_prompt(
-            history,
-            sources_mode=sources_mode,
-            character_memory=char_mem,
-            loaded_build=loaded_build,
-            precomputed_blocks=precomputed_blocks,
-        )
-
-    usage_out = {
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "cache_read_input_tokens": 0,
-        "cache_creation_input_tokens": 0,
-    }
-    collected_tokens: list[str] = []
-    captured_conv_id = existing_conv_id
-    turn_succeeded = False
-    retry_fresh = False
-    cli_timeout = settings.active_cli_timeout()
-
-    async for ev in _run_cli_turn(
-        provider=provider,
-        bin_path=bin_path,
-        model=model,
-        prompt=prompt,
-        timeout_seconds=cli_timeout,
-        conversation_id=existing_conv_id if use_resume else None,
-    ):
-        etype = ev.get("type")
-        if etype == "token":
-            collected_tokens.append(ev["text"])
-            yield ev
-        elif etype == "status":
-            yield ev
-        elif etype == "_turn_result":
-            turn_succeeded = True
-            captured_conv_id = ev.get("conversation_id") or captured_conv_id
-            full_resp_text = ev.get("response") or ""
-            if not ev.get("streamed_any_delta") and full_resp_text:
-                collected_tokens.append(full_resp_text)
-                yield {"type": "token", "text": full_resp_text}
-            sources.extend(_extract_urls_from_text(full_resp_text))
-            u = ev.get("usage") or {}
-            usage_out["input_tokens"] = u.get("input_tokens", 0) or 0
-            usage_out["output_tokens"] = u.get("output_tokens", 0) or 0
-            usage_out["cache_read_input_tokens"] = u.get("cache_read_tokens", 0) or 0
-        elif etype == "_turn_error":
-            if use_resume and not ev.get("streamed_any_delta"):
-                logger.warning(
-                    "Resuming %s conversation %s failed (%s); falling back to a fresh session.",
-                    provider,
-                    existing_conv_id,
-                    ev.get("message"),
-                )
-                if session_id and active_session:
-                    session_store.clear_agy_state(session_id)
-                retry_fresh = True
-                break
-            if session_id and active_session:
-                session_store.clear_agy_state(session_id)
-            yield {"type": "error", "message": ev.get("message") or "Assistant CLI error."}
-            return
-
-    if retry_fresh:
-        fresh_prompt = _build_fresh_prompt(
-            history,
-            sources_mode=sources_mode,
-            character_memory=char_mem,
-            loaded_build=loaded_build,
-            precomputed_blocks=precomputed_blocks,
-        )
         async for ev in _run_cli_turn(
             provider=provider,
             bin_path=bin_path,
             model=model,
-            prompt=fresh_prompt,
+            prompt=prompt,
             timeout_seconds=cli_timeout,
-            conversation_id=None,
+            conversation_id=existing_conv_id if use_resume else None,
+            image_paths=saved_image_paths or None,
         ):
             etype = ev.get("type")
             if etype == "token":
@@ -2111,7 +2139,7 @@ async def stream_poe2_chat(
                 yield ev
             elif etype == "_turn_result":
                 turn_succeeded = True
-                captured_conv_id = ev.get("conversation_id") or ""
+                captured_conv_id = ev.get("conversation_id") or captured_conv_id
                 full_resp_text = ev.get("response") or ""
                 if not ev.get("streamed_any_delta") and full_resp_text:
                     collected_tokens.append(full_resp_text)
@@ -2122,8 +2150,62 @@ async def stream_poe2_chat(
                 usage_out["output_tokens"] = u.get("output_tokens", 0) or 0
                 usage_out["cache_read_input_tokens"] = u.get("cache_read_tokens", 0) or 0
             elif etype == "_turn_error":
+                if use_resume and not ev.get("streamed_any_delta"):
+                    logger.warning(
+                        "Resuming %s conversation %s failed (%s); falling back to a fresh session.",
+                        provider,
+                        existing_conv_id,
+                        ev.get("message"),
+                    )
+                    if session_id and active_session:
+                        session_store.clear_agy_state(session_id)
+                    retry_fresh = True
+                    break
+                if session_id and active_session:
+                    session_store.clear_agy_state(session_id)
                 yield {"type": "error", "message": ev.get("message") or "Assistant CLI error."}
                 return
+
+        if retry_fresh:
+            fresh_prompt = _build_fresh_prompt(
+                history,
+                sources_mode=sources_mode,
+                character_memory=char_mem,
+                loaded_build=loaded_build,
+                precomputed_blocks=precomputed_blocks,
+            )
+            async for ev in _run_cli_turn(
+                provider=provider,
+                bin_path=bin_path,
+                model=model,
+                prompt=fresh_prompt,
+                timeout_seconds=cli_timeout,
+                conversation_id=None,
+                image_paths=saved_image_paths or None,
+            ):
+                etype = ev.get("type")
+                if etype == "token":
+                    collected_tokens.append(ev["text"])
+                    yield ev
+                elif etype == "status":
+                    yield ev
+                elif etype == "_turn_result":
+                    turn_succeeded = True
+                    captured_conv_id = ev.get("conversation_id") or ""
+                    full_resp_text = ev.get("response") or ""
+                    if not ev.get("streamed_any_delta") and full_resp_text:
+                        collected_tokens.append(full_resp_text)
+                        yield {"type": "token", "text": full_resp_text}
+                    sources.extend(_extract_urls_from_text(full_resp_text))
+                    u = ev.get("usage") or {}
+                    usage_out["input_tokens"] = u.get("input_tokens", 0) or 0
+                    usage_out["output_tokens"] = u.get("output_tokens", 0) or 0
+                    usage_out["cache_read_input_tokens"] = u.get("cache_read_tokens", 0) or 0
+                elif etype == "_turn_error":
+                    yield {"type": "error", "message": ev.get("message") or "Assistant CLI error."}
+                    return
+    finally:
+        _cleanup_temp_images(upload_dir)
 
     if turn_succeeded and session_id and active_session and captured_conv_id:
         session_store.set_agy_state(
