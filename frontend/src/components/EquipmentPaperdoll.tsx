@@ -107,7 +107,7 @@ export default function EquipmentPaperdoll({
   }
 
   return (
-    <div className="flex flex-col items-center py-4">
+    <div className="flex flex-col items-center py-4 [overflow-anchor:none]">
       <div className="mb-3 text-xs text-[#9c8985]">
         <span className="text-[#dfba78]">Drag</span> or <span className="text-[#dfba78]">click</span>{" "}
         any gear piece to ask Assistant about its role, synergies, or upgrades.
@@ -256,35 +256,35 @@ export default function EquipmentPaperdoll({
         </div>
       </div>
 
-      {/* Live Hover Stat Inspector Strip */}
-      <div className="mt-3 min-h-[68px] w-full max-w-[560px] rounded-lg border border-[#33181a] bg-[#0e0809]/95 px-4 py-2.5 text-xs">
+      {/* Live Hover Stat Inspector Strip (fixed height prevents scroll-bottom hover jitter) */}
+      <div className="mt-3 h-[120px] w-full max-w-[560px] overflow-y-auto rounded-lg border border-[#33181a] bg-[#0e0809]/95 px-4 py-2.5 text-xs">
         {hovered ? (
           <div>
             <div className="flex items-center justify-between gap-2">
               <span
-                className={`font-display text-sm font-semibold ${
+                className={`truncate font-display text-sm font-semibold ${
                   hovered.is_unique ? "text-[#f29f4b]" : "text-[#e2b66d]"
                 }`}
               >
                 {hovered.name}
               </span>
-              <span className="rounded border border-[#3a1c1e] bg-[#160b0c] px-2 py-0.5 text-[10px] text-[#b59d9e]">
+              <span className="shrink-0 rounded border border-[#3a1c1e] bg-[#160b0c] px-2 py-0.5 text-[10px] text-[#b59d9e]">
                 {hovered.slot_label} • {hovered.rarity}
               </span>
             </div>
             {hovered.stats.length > 0 && (
-              <div className="mt-1 text-[11px] text-[#cfc3bc]">
+              <div className="mt-1 line-clamp-2 text-[11px] text-[#cfc3bc]">
                 {hovered.stats.join("  •  ")}
               </div>
             )}
             {hovered.modifiers.length > 0 && (
-              <div className="mt-1 text-[11px] text-[#9ec4e6]">
+              <div className="mt-1 line-clamp-2 text-[11px] text-[#9ec4e6]">
                 {hovered.modifiers.slice(0, 4).join("  •  ")}
               </div>
             )}
           </div>
         ) : (
-          <div className="flex h-full items-center justify-center py-2 text-[#7c6a66]">
+          <div className="flex h-full items-center justify-center text-[#7c6a66]">
             Hover an item to inspect its stats, or drag / click it to ask in chat.
           </div>
         )}
