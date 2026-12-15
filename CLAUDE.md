@@ -1,6 +1,6 @@
 # CLAUDE.md — PoE 2 Build & Mechanics Oracle
 
-See [`AGENTS.md`](AGENTS.md) for the full architecture map and commands, and [`SETUP.md`](SETUP.md) for complete setup instructions.
+See [`AGENTS.md`](AGENTS.md) for the full architecture map and commands, [`SETUP.md`](SETUP.md) for full Hybrid Workspace setup, and [`mcp-setup.md`](mcp-setup.md) for MCP Server setup.
 
 ## Claude Code Skill
 Use [`.claude/skills/poe2-oracle/SKILL.md`](.claude/skills/poe2-oracle/SKILL.md) whenever working with PoE 2 passive tree pathing, wiki/Cargo lookups, PoB2 imports, or item DPS parsing.

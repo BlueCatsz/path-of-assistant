@@ -5,6 +5,7 @@
 - Website: https://pathofassistant.ariftahab.dev/
 - GitHub Repository: https://github.com/ariftahab/path-of-assistant
 - Setup Guide: https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md
+- MCP Server Setup Guide: https://github.com/ariftahab/path-of-assistant/blob/main/mcp-setup.md
 - Path of Building Community (PoE 2): https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2
 - License: MIT
 
@@ -18,4 +19,5 @@ Path of Assistant (also known as PoE 2 Assistant) is a single-server desktop web
 - **Mobalytics Build Guide Inspector:** Imports `mobalytics.gg/poe-2/builds/...` build guides into isolated environments with gear, skill links, passives, and guide notes.
 - **Deterministic Local PoE 2 Engines:** Exact BFS shortest-path passive tree routing, `Ctrl+C` in-game item DPS & resistance parser, and live `poe2wiki.net` MediaWiki/Cargo API queries.
 - **Zero Paid API Keys:** Powered by the user's chosen local CLI runtime (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`).
-- **1-Prompt Setup:** Ships with `SETUP.md`, `AGENTS.md`, `CLAUDE.md`, and cross-agent skills so coding agents can install and configure the entire app automatically.
+- **MCP Server Mode (`backend/mcp_server.py`):** Can be registered as a standalone `stdio` MCP server for Antigravity, Claude Desktop, Claude Code, Cursor, Codex, and Gemini CLI, exposing all 12 deterministic PoE 2 tools (visual UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are exclusive to the Full Hybrid Workspace).
+- **1-Prompt Setup:** Ships with `SETUP.md`, `mcp-setup.md`, `AGENTS.md`, `CLAUDE.md`, and cross-agent skills so coding agents can install and configure either the Full Hybrid Workspace, MCP Server mode, or both automatically.

@@ -3,10 +3,12 @@
 This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI backend + Next.js static frontend) powered by a configurable local AI CLI (`agy`, `gemini`, `codex`, `claude`, or `opencode` via `CLI_PROVIDER`) and deterministic PoE 2 tools.
 
 ## Key Guides & Skills
-- **First-time setup or environment troubleshooting:** Follow [`SETUP.md`](SETUP.md) step by step — **ask the user** which local CLI runtime (`agy`, `gemini`, `codex`, `claude`, or `opencode`) they want to use before configuring `backend/.env`. Do **not** ask for paid LLM API keys.
+- **First-time setup or environment troubleshooting:** Follow [`SETUP.md`](SETUP.md) step by step — **inform the user** about both **Full Hybrid Workspace** and **MCP Server mode** ([`mcp-setup.md`](mcp-setup.md), explicitly noting that MCP-only mode disables the interactive visual UI panels such as Passive Tree Canvas, Equipment Paperdoll, Skills Grid, Drag-to-Chat, and Build Environments), and **ask the user** which setup mode and (for the web app) which local CLI runtime (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) they want to use before configuring `backend/.env`. Do **not** ask for paid LLM API keys.
+- **MCP Server Setup:** See [`mcp-setup.md`](mcp-setup.md) to register `backend/mcp_server.py` (`stdio`) in Antigravity, Claude Desktop/Code, Cursor, Codex, or Gemini CLI.
 - **PoE 2 Data & Mechanics Skill:** Read [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) whenever querying PoE 2 passives, items, skills, wiki data, or debugging build imports.
 
 ## Architecture Quick Map
+- `backend/mcp_server.py` — Standalone MCP `stdio` server exposing all 12 deterministic PoE 2 tools (passive tree, wiki/Cargo, item DPS parser, PoB2 import/local XML, Mobalytics parser).
 - `backend/app/agent.py` — Streams responses from the configured local CLI (`agy`, `gemini`, `codex`, `claude`, or `opencode`) and injects deterministic PoE 2 precomputations, Build Memory, and dragged build elements.
 - `backend/app/main.py` — FastAPI API (`/api/chat`, `/api/sessions`, `/api/mobalytics/parse`, `/api/pob/import`, `/api/pob/refresh`, `/api/passive-tree/layout`) + serves static `frontend/out`.
 - `backend/app/passive_tree.py` + `backend/data/tree.json` — PoE 2 v1.0 Passive Skill Tree (5,422 nodes, BFS shortest-path & stat aggregation).
