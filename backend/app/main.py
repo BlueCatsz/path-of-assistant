@@ -326,7 +326,7 @@ async def import_pob_endpoint(req: ImportPoBRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
         logger.exception("PoB2 import failed")
-        raise HTTPException(status_code=502, detail="PoB2 kodu / linki okunamadı.")
+        raise HTTPException(status_code=502, detail="Could not read the PoB2 code or link.")
 
     v0 = build["variants"][0] if build.get("variants") else {}
     passives = v0.get("passives") or {}
@@ -354,7 +354,7 @@ async def import_pob_endpoint(req: ImportPoBRequest):
     env_key = build["url"]
     env_title = build["title"]
     created_session = session_store.create_session(
-        title=f"{env_title} — Karakter",
+        title=f"{env_title} — Character",
         character_memory=mem,
         env_key=env_key,
         env_title=env_title,
@@ -370,7 +370,7 @@ async def parse_mobalytics_endpoint(req: ParseMobalyticsRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Mobalytics sayfası okunamadı: {exc}")
+        raise HTTPException(status_code=502, detail=f"Could not read the Mobalytics page: {exc}")
 
     # Create or attach an isolated Environment for this Mobalytics build URL!
     env_key = build["url"]
@@ -384,21 +384,21 @@ async def parse_mobalytics_endpoint(req: ParseMobalyticsRequest):
         if existing and existing["env_key"] == "general" and len(existing.get("messages") or []) == 0:
             created_session = session_store.update_session(
                 req.session_id,
-                title=f"{env_title} — Sohbet 1",
+                title=f"{env_title} — Chat 1",
                 env_key=env_key,
                 env_title=env_title,
                 loaded_build=build,
             )
         else:
             created_session = session_store.create_session(
-                title=f"{env_title} — Yeni Sohbet",
+                title=f"{env_title} — New Chat",
                 env_key=env_key,
                 env_title=env_title,
                 loaded_build=build,
             )
     else:
         created_session = session_store.create_session(
-            title=f"{env_title} — Sohbet 1",
+            title=f"{env_title} — Chat 1",
             env_key=env_key,
             env_title=env_title,
             loaded_build=build,

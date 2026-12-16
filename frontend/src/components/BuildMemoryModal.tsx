@@ -186,7 +186,7 @@ export default function BuildMemoryModal({
                     handleAddNode();
                   }
                 }}
-                placeholder="Add Keystone or Notable (e.g. Acrobatics)"
+                placeholder="Add Keystone or Notable (e.g. Arcane Archery)"
                 className="flex-1 rounded border border-[#3a1e20] bg-[#070506] px-3 py-1.5 text-[#f3e9dc] focus:border-[#9a2c2c] focus:outline-none"
               />
               <button

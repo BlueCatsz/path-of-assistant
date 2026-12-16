@@ -167,7 +167,7 @@ def get_claude_tools(sources_mode: str = "full") -> list[dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Multi-keyword search across node names and stats (e.g. 'lightning bow', 'evasion energy shield', 'Acrobatics').",
+                            "description": "Multi-keyword search across node names and stats (e.g. 'lightning bow', 'evasion energy shield', 'Arcane Archery').",
                         },
                         "node_type": {
                             "type": "string",
@@ -204,7 +204,7 @@ def get_claude_tools(sources_mode: str = "full") -> list[dict[str, Any]]:
                         "targets": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "List of 1-6 target Keystone or Notable names (e.g. ['Acrobatics', 'Falcon Dive']).",
+                            "description": "List of 1-6 target Keystone or Notable names (e.g. ['Arcane Archery', 'Catlike Agility']).",
                         },
                     },
                     "required": ["start", "targets"],
@@ -222,7 +222,7 @@ def get_claude_tools(sources_mode: str = "full") -> list[dict[str, Any]]:
                     "properties": {
                         "anchor": {
                             "type": "string",
-                            "description": "Class name or node name to search around (e.g. 'Ranger', 'Acrobatics').",
+                            "description": "Class name or node name to search around (e.g. 'Ranger', 'Arcane Archery').",
                         },
                         "max_distance": {
                             "type": "integer",

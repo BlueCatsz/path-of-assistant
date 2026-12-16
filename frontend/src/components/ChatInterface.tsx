@@ -1579,13 +1579,13 @@ export default function ChatInterface() {
                     type="button"
                     onClick={() =>
                       sendMessage(
-                        "How many passive points does it take from Ranger start to reach Acrobatics, and what key stats are along the shortest path?"
+                        "How many passive points does it take from Ranger start to reach Arcane Archery, and what key stats are along the shortest path?"
                       )
                     }
                     className="inline-flex items-center gap-2 rounded-md border border-[#3f2023] bg-[#120a0b] px-3.5 py-2 text-xs font-medium text-[#e6dfd7] transition hover:border-[#dfba78] hover:text-[#f6ead9]"
                   >
                     <Sparkles className="h-3.5 w-3.5 text-[#dfba78]" />
-                    Calculate Ranger → Acrobatics path
+                    Calculate Ranger → Arcane Archery path
                   </button>
                 </div>
               </div>

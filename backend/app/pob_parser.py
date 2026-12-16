@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.item_parser import parse_single_item
-from app.mobalytics_parser import SLOT_LABELS_TR
+from app.mobalytics_parser import SLOT_LABELS
 from app.passive_tree import get_passive_tree
 
 logger = logging.getLogger(__name__)
@@ -67,12 +67,12 @@ async def _resolve_raw_code(code_or_url: str) -> tuple[str, str]:
         if host == "pobb.in":
             path_id = parsed.path.strip("/").split("/")[0]
             if not path_id:
-                raise ValueError("Geçersiz pobb.in linki.")
+                raise ValueError("Invalid pobb.in link.")
             fetch_url = f"https://pobb.in/{path_id}/raw"
         else:
             path_id = parsed.path.strip("/").split("/")[-1]
             if not path_id:
-                raise ValueError("Geçersiz pastebin.com linki.")
+                raise ValueError("Invalid pastebin.com link.")
             fetch_url = f"https://pastebin.com/raw/{path_id}"
 
         async with httpx.AsyncClient(
@@ -83,22 +83,22 @@ async def _resolve_raw_code(code_or_url: str) -> tuple[str, str]:
             try:
                 async with client.stream("GET", fetch_url) as resp:
                     if resp.status_code in (301, 302, 303, 307, 308):
-                        raise ValueError("PoB2 linki yönlendirme döndürdü, reddedildi.")
+                        raise ValueError("The PoB2 link returned a redirect and was rejected.")
                     resp.raise_for_status()
 
                     content_length = resp.headers.get("content-length")
                     if content_length and int(content_length) > MAX_POB_LINK_RESPONSE_BYTES:
-                        raise ValueError("PoB2 linki beklenenden çok büyük bir yanıt döndürdü.")
+                        raise ValueError("The PoB2 link returned an unexpectedly large response.")
 
                     chunks: list[bytes] = []
                     total = 0
                     async for chunk in resp.aiter_bytes():
                         total += len(chunk)
                         if total > MAX_POB_LINK_RESPONSE_BYTES:
-                            raise ValueError("PoB2 linki beklenenden çok büyük bir yanıt döndürdü.")
+                            raise ValueError("The PoB2 link returned an unexpectedly large response.")
                         chunks.append(chunk)
             except httpx.HTTPError as exc:
-                raise ValueError("PoB2 linki alınamadı.") from exc
+                raise ValueError("Could not fetch the PoB2 link.") from exc
 
             text = b"".join(chunks).decode("utf-8", errors="replace")
             return text.strip(), raw
@@ -126,12 +126,12 @@ def decode_pob_xml(raw_code: str) -> str:
         decompressor = zlib.decompressobj()
         xml_bytes = decompressor.decompress(compressed, MAX_DECOMPRESSED_XML_BYTES)
         if decompressor.unconsumed_tail:
-            raise ValueError("PoB2 kodu beklenenden çok büyük, reddedildi.")
+            raise ValueError("The PoB2 code is too large and was rejected.")
         return xml_bytes.decode("utf-8", errors="replace")
     except ValueError:
         raise
     except Exception as exc:
-        raise ValueError(f"Geçersiz Path of Building 2 kodu: {exc}") from exc
+        raise ValueError(f"Invalid Path of Building 2 code: {exc}") from exc
 
 
 def _parse_pob_item_block(raw_text: str) -> dict[str, Any]:
@@ -366,7 +366,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError as exc:
-        raise ValueError(f"PoB2 XML ayrıştırılamadı: {exc}") from exc
+        raise ValueError(f"Could not parse PoB2 XML: {exc}") from exc
 
     build_el = root.find("Build")
     class_name = (build_el.attrib.get("className") if build_el is not None else "") or ""
@@ -410,7 +410,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
             equipped_items.append(
                 {
                     "slot": mapped_slot,
-                    "slot_label": SLOT_LABELS_TR.get(mapped_slot, pob_slot),
+                    "slot_label": SLOT_LABELS.get(mapped_slot, pob_slot),
                     "name": item_data["name"],
                     "slug": item_data["name"].lower().replace(" ", "-"),
                     "item_class": item_data.get("base_type") or "",
@@ -505,7 +505,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     notes_text = (notes_el.text or "").strip()[:2000] if notes_el is not None else ""
 
     title_parts = [p for p in [ascendancy or class_name, skills_out[0]["name"] if skills_out else ""] if p]
-    build_title = " ".join(title_parts) if title_parts else "PoB2 Karakteri"
+    build_title = " ".join(title_parts) if title_parts else "PoB2 Character"
     if level:
         build_title = f"{build_title} (Lv {level})"
 
@@ -525,7 +525,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
         "variants": [
             {
                 "id": "pob-main",
-                "title": "PoB2 Karakteri",
+                "title": "PoB2 Character",
                 "items": equipped_items,
                 "skills": skills_out,
                 "gem_requirements": {},

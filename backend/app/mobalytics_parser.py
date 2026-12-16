@@ -23,18 +23,18 @@ MOBALYTICS_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
-SLOT_LABELS_TR: dict[str, str] = {
-    "mainHand": "Ana Silah",
-    "offHand": "İkincil / Quiver",
-    "helmet": "Kask",
-    "body": "Zırh",
-    "gloves": "Eldiven",
-    "boots": "Bot",
-    "amulet": "Kolye",
-    "belt": "Kemer",
-    "leftRing": "Sol Yüzük",
-    "rightRing": "Sağ Yüzük",
-    "extraRing": "Ekstra Yüzük",
+SLOT_LABELS: dict[str, str] = {
+    "mainHand": "Main Hand",
+    "offHand": "Off Hand / Quiver",
+    "helmet": "Helmet",
+    "body": "Body Armour",
+    "gloves": "Gloves",
+    "boots": "Boots",
+    "amulet": "Amulet",
+    "belt": "Belt",
+    "leftRing": "Left Ring",
+    "rightRing": "Right Ring",
+    "extraRing": "Extra Ring",
     "flask1": "Flask 1",
     "flask2": "Flask 2",
     "charm1": "Charm 1",
@@ -42,7 +42,7 @@ SLOT_LABELS_TR: dict[str, str] = {
     "charm3": "Charm 3",
 }
 
-SLOT_ORDER = list(SLOT_LABELS_TR.keys())
+SLOT_ORDER = list(SLOT_LABELS.keys())
 
 PRELOADED_RE = re.compile(
     r"window\.__PRELOADED_STATE__\s*=\s*(\{.*?\});?\s*</script>", re.S
@@ -52,12 +52,12 @@ PRELOADED_RE = re.compile(
 def _validate_mobalytics_url(url: str) -> str:
     parsed = urlparse(url.strip())
     if parsed.scheme not in {"http", "https"}:
-        raise ValueError("Geçerli bir https://mobalytics.gg/poe-2/builds/... linki gir.")
+        raise ValueError("Enter a valid https://mobalytics.gg/poe-2/builds/... link.")
     host = (parsed.hostname or "").lower()
     if host not in {"mobalytics.gg", "www.mobalytics.gg"}:
-        raise ValueError("Sadece mobalytics.gg linkleri desteklenir.")
+        raise ValueError("Only mobalytics.gg links are supported.")
     if "/poe-2/" not in parsed.path.lower():
-        raise ValueError("Link bir Path of Exile 2 (poe-2) build sayfası olmalıdır.")
+        raise ValueError("The link must point to a Path of Exile 2 (poe-2) build page.")
     return parsed.geturl()
 
 
@@ -117,8 +117,8 @@ def _extract_item(slot: str, slot_data: dict[str, Any]) -> dict[str, Any] | None
 
     return {
         "slot": slot,
-        "slot_label": SLOT_LABELS_TR.get(slot, slot),
-        "name": name or "Bilinmeyen Item",
+        "slot_label": SLOT_LABELS.get(slot, slot),
+        "name": name or "Unknown Item",
         "slug": common.get("slug") or "",
         "item_class": _extract_slug_label(common.get("itemClassSlug")),
         "is_unique": is_unique,
@@ -268,7 +268,7 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
         if not isinstance(v, dict):
             continue
         vid = str(v.get("id") or f"v{idx}")
-        vtitle = variant_titles.get(vid) or (f"Varyant {idx + 1}" if len(raw_variants) > 1 else "Ana Build")
+        vtitle = variant_titles.get(vid) or (f"Variant {idx + 1}" if len(raw_variants) > 1 else "Main Build")
 
         eq = v.get("equipment") or {}
         items: list[dict[str, Any]] = []
@@ -335,7 +335,7 @@ async def fetch_and_parse_mobalytics_build(url: str) -> dict[str, Any]:
         html = resp.text or ""
 
     if not html:
-        raise ValueError("Mobalytics sayfasından HTML alınamadı.")
+        raise ValueError("Could not fetch HTML from the Mobalytics page.")
 
     parsed = parse_mobalytics_html(html, validated_url)
     await cache.set(cache_key, parsed)

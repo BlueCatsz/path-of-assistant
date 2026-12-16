@@ -20,7 +20,7 @@ Run from the `backend/` directory using the project's virtual environment Python
   Optional: `--ascendancy <Name>`.
 - **Exact BFS shortest path & summed stats:**
   ```bash
-  python scripts/poe2_tool.py tree-path --start Ranger --targets "Acrobatics" "Falcon Dive"
+  python scripts/poe2_tool.py tree-path --start Ranger --targets "Arcane Archery" "Catlike Agility"
   ```
 - **Nearby Keystones & Notables:**
   ```bash
