@@ -518,6 +518,17 @@
       color: var(--gold);
     }
 
+    .stage-viewport.video-mode {
+      cursor: default;
+    }
+
+    .stage-viewport video {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #070405;
+    }
+
     .stage-viewport {
       position: relative;
       cursor: zoom-in;
@@ -1193,6 +1204,19 @@
               class="stage-tab active"
               role="tab"
               aria-selected="true"
+              data-kind="video"
+              data-src="assets/demo.mp4"
+              data-title="1-Minute Live Demo Walkthrough"
+              data-desc="1-click PoB2 import, live Act-penalty gear Q&amp;A, support gem optimization, Passive Tree routing, and Ctrl+C bow DPS comparison."
+            >
+              ▶ 1-Min Demo Video
+            </button>
+            <button
+              type="button"
+              class="stage-tab"
+              role="tab"
+              aria-selected="false"
+              data-kind="image"
               data-src="assets/screen-equipment.png?v=2"
               data-title="Equipment Paperdoll &amp; Live PoB2 Stats"
               data-desc="Full gear paperdoll with real poe2wiki.net artwork, authoritative PoB2 DPS/EHP/resistances including your Act penalty, and drag-to-chat analysis."
@@ -1204,6 +1228,7 @@
               class="stage-tab"
               role="tab"
               aria-selected="false"
+              data-kind="image"
               data-src="assets/screen-skills.png?v=2"
               data-title="Skills &amp; Support Gems Grid"
               data-desc="3-column skill setup showing every active gem and linked support gem with real icons. Click or drag any card into chat to inspect synergies."
@@ -1215,6 +1240,7 @@
               class="stage-tab"
               role="tab"
               aria-selected="false"
+              data-kind="image"
               data-src="assets/screen-tree.png?v=2"
               data-title="Interactive Passive Skill Tree (5,422 Nodes)"
               data-desc="Pan and zoom the full PoE 2 v1.0 Passive Skill Tree with your allocated build path highlighted and exact BFS shortest-path point routing."
@@ -1228,24 +1254,34 @@
               <div class="stage-dots" aria-hidden="true">
                 <span></span><span></span><span></span>
               </div>
-              <span id="stage-chrome-label">http://127.0.0.1:8765 — Equipment Paperdoll</span>
-              <button type="button" class="stage-zoom-btn" id="stage-zoom-btn">
+              <span id="stage-chrome-label">http://127.0.0.1:8765 — 1-Min Demo Video</span>
+              <button type="button" class="stage-zoom-btn" id="stage-zoom-btn" style="display: none;">
                 Expand screenshot
               </button>
             </div>
 
-            <div class="stage-viewport" id="stage-viewport">
+            <div class="stage-viewport video-mode" id="stage-viewport">
+              <video
+                id="stage-video"
+                controls
+                playsinline
+                preload="metadata"
+                poster="assets/screen-equipment.png?v=2"
+              >
+                <source src="assets/demo.mp4" type="video/mp4" />
+              </video>
               <img
                 id="stage-img"
                 src="assets/screen-equipment.png?v=2"
                 alt="Path of Assistant desktop workspace showing Equipment Paperdoll, PoB2 stats bar, and AI Assistant chat"
+                style="display: none;"
               />
             </div>
 
             <div class="stage-caption">
               <div>
-                <strong id="stage-caption-title">Equipment Paperdoll &amp; Live PoB2 Stats</strong>
-                <span id="stage-caption-desc"> — Full gear paperdoll with real poe2wiki.net artwork, authoritative PoB2 DPS/EHP/resistances including your Act penalty, and drag-to-chat analysis.</span>
+                <strong id="stage-caption-title">1-Minute Live Demo Walkthrough</strong>
+                <span id="stage-caption-desc"> — 1-click PoB2 import, live Act-penalty gear Q&amp;A, support gem optimization, Passive Tree routing, and Ctrl+C bow DPS comparison.</span>
               </div>
             </div>
           </div>
@@ -1677,11 +1713,13 @@
     (function () {
       var tabs = document.querySelectorAll(".stage-tab");
       var stageImg = document.getElementById("stage-img");
+      var stageVideo = document.getElementById("stage-video");
       var stageLabel = document.getElementById("stage-chrome-label");
       var captionTitle = document.getElementById("stage-caption-title");
       var captionDesc = document.getElementById("stage-caption-desc");
       var stageViewport = document.getElementById("stage-viewport");
       var stageZoomBtn = document.getElementById("stage-zoom-btn");
+      var activeKind = "video";
 
       tabs.forEach(function (tab) {
         tab.addEventListener("click", function () {
@@ -1691,9 +1729,24 @@
           });
           tab.classList.add("active");
           tab.setAttribute("aria-selected", "true");
-          stageImg.src = tab.getAttribute("data-src");
-          stageImg.alt = tab.getAttribute("data-title");
-          stageLabel.textContent = "http://127.0.0.1:8765 — " + tab.textContent.trim();
+          activeKind = tab.getAttribute("data-kind") || "image";
+          if (activeKind === "video") {
+            if (stageImg) stageImg.style.display = "none";
+            if (stageVideo) stageVideo.style.display = "block";
+            if (stageZoomBtn) stageZoomBtn.style.display = "none";
+            stageViewport.classList.add("video-mode");
+          } else {
+            if (stageVideo) {
+              stageVideo.pause();
+              stageVideo.style.display = "none";
+            }
+            stageImg.src = tab.getAttribute("data-src");
+            stageImg.alt = tab.getAttribute("data-title");
+            stageImg.style.display = "block";
+            if (stageZoomBtn) stageZoomBtn.style.display = "";
+            stageViewport.classList.remove("video-mode");
+          }
+          stageLabel.textContent = "http://127.0.0.1:8765 — " + tab.textContent.replace(/^▶\s*/, "").trim();
           captionTitle.textContent = tab.getAttribute("data-title");
           captionDesc.textContent = " — " + tab.getAttribute("data-desc");
         });
@@ -1723,7 +1776,9 @@
       }
 
       stageViewport.addEventListener("click", function () {
-        openLightbox(stageImg.src, stageImg.alt);
+        if (activeKind !== "video") {
+          openLightbox(stageImg.src, stageImg.alt);
+        }
       });
       stageZoomBtn.addEventListener("click", function () {
         openLightbox(stageImg.src, stageImg.alt);
