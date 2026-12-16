@@ -1,0 +1,110 @@
+name: Update Clone Stats
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-clone-stats
+  cancel-in-progress: false
+
+jobs:
+  update-stats:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch GitHub clone traffic and update docs/stats.json
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.request
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          token = os.environ.get("TRAFFIC_TOKEN", "").strip()
+          repo = os.environ["GITHUB_REPOSITORY"]
+          if not token:
+              print("ERROR: TRAFFIC_TOKEN secret is not set.", file=sys.stderr)
+              sys.exit(1)
+
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/traffic/clones",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "path-of-assistant-stats-bot",
+              },
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          stats_path = Path("docs/stats.json")
+          if stats_path.exists():
+              existing = json.loads(stats_path.read_text(encoding="utf-8"))
+          else:
+              existing = {}
+
+          daily = dict(existing.get("daily") or {})
+          for entry in data.get("clones") or []:
+              day = str(entry.get("timestamp", ""))[:10]
+              cnt = int(entry.get("count", 0))
+              uniq = int(entry.get("uniques", 0))
+              if not day:
+                  continue
+              if cnt == 0 and uniq == 0 and day not in daily:
+                  continue
+              prev = daily.get(day) or {"count": 0, "uniques": 0}
+              daily[day] = {
+                  "count": max(int(prev.get("count", 0)), cnt),
+                  "uniques": max(int(prev.get("uniques", 0)), uniq),
+              }
+
+          daily = dict(sorted(daily.items()))
+          total_clones = sum(int(v.get("count", 0)) for v in daily.values())
+
+          out = {
+              "total_clones": total_clones,
+              "last_14d_clones": int(data.get("count", 0)),
+              "last_14d_unique_cloners": int(data.get("uniques", 0)),
+              "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "daily": daily,
+          }
+
+          # Keep updated_at unchanged if numbers did not change to avoid noisy commits.
+          same_metrics = (
+              existing.get("total_clones") == out["total_clones"]
+              and existing.get("last_14d_clones") == out["last_14d_clones"]
+              and existing.get("last_14d_unique_cloners") == out["last_14d_unique_cloners"]
+              and existing.get("daily") == out["daily"]
+          )
+          if same_metrics:
+              print("No change in clone stats; skipping write.")
+              sys.exit(0)
+
+          stats_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+          print(f"Updated docs/stats.json: total_clones={total_clones}, 14d={out['last_14d_clones']} ({out['last_14d_unique_cloners']} unique)")
+          PY
+
+      - name: Commit and push updated stats
+        run: |
+          if git diff --quiet docs/stats.json; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/stats.json
+          git commit -m "chore(stats): update GitHub clone counts"
+          git push

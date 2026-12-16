@@ -1,0 +1,16 @@
+{
+  "total_clones": 214,
+  "last_14d_clones": 214,
+  "last_14d_unique_cloners": 111,
+  "updated_at": "2026-12-16T12:03:00Z",
+  "daily": {
+    "2026-12-14": {
+      "count": 83,
+      "uniques": 42
+    },
+    "2026-12-15": {
+      "count": 131,
+      "uniques": 72
+    }
+  }
+}

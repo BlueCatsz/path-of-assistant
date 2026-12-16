@@ -1167,6 +1167,14 @@
               </svg>
               <span data-gh-stars-count></span>
             </span>
+            <span class="gh-stars" data-gh-clones aria-label="GitHub clones">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M5 20h14"/>
+              </svg>
+              <span data-gh-clones-count></span>
+            </span>
           </a>
           <a
             class="btn btn-secondary"
@@ -1906,6 +1914,38 @@
               // Silently omit star pill if offline or rate-limited
             });
         }
+      }
+
+      // GitHub clone count (updated automatically via GitHub Actions -> docs/stats.json)
+      var cloneBadges = document.querySelectorAll("[data-gh-clones]");
+      if (cloneBadges.length > 0) {
+        fetch("stats.json", { cache: "no-cache" })
+          .then(function (res) {
+            if (!res.ok) throw new Error("stats.json unavailable");
+            return res.json();
+          })
+          .then(function (stats) {
+            var total = typeof stats.total_clones === "number" ? stats.total_clones : null;
+            if (total === null || isNaN(total) || total <= 0) return;
+            var formatted = total >= 1000
+              ? (total / 1000).toFixed(total >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k"
+              : total.toLocaleString();
+            var uniques = typeof stats.last_14d_unique_cloners === "number"
+              ? stats.last_14d_unique_cloners.toLocaleString()
+              : null;
+            var tooltip = uniques
+              ? total.toLocaleString() + " total clones (" + uniques + " unique cloners in last 14 days)"
+              : total.toLocaleString() + " total clones";
+            cloneBadges.forEach(function (badge) {
+              var countEl = badge.querySelector("[data-gh-clones-count]");
+              if (countEl) countEl.textContent = formatted + " clones";
+              badge.setAttribute("title", tooltip);
+              badge.classList.add("visible");
+            });
+          })
+          .catch(function () {
+            // Silently omit clone pill if unavailable
+          });
       }
     })();
   </script>
