@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Path of Building 2 (PoB2) AI Companion &amp; Build Analyzer — Free, Local &amp; ToS-Safe</title>
+  <meta
+    name="description"
+    content="Free open-source Path of Building 2 (PoB2) AI Companion and PoE 2 Build Analyzer. 1-click local PoB2 XML sync reads exact DPS, EHP, Spirit, and Act resistance penalties — visual gear paperdoll, skills grid, and 5,422-node passive tree powered by your local AI CLI with zero paid API keys."
+  />
+  <meta name="author" content="Arif Taha" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <link rel="canonical" href="https://pathofassistant.ariftahab.dev/pob2-ai/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Path of Assistant" />
+  <meta property="og:title" content="Path of Building 2 (PoB2) AI Companion &amp; Build Analyzer — Free &amp; Local" />
+  <meta
+    property="og:description"
+    content="Sync your Path of Building 2 character in 1 click. Inspect gear, linked support gems, Act resistance penalties, and 5,422 passive nodes with your local AI CLI — 100% ToS-safe."
+  />
+  <meta property="og:image" content="https://pathofassistant.ariftahab.dev/assets/screen-equipment.png?v=2" />
+  <meta property="og:url" content="https://pathofassistant.ariftahab.dev/pob2-ai/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Path of Building 2 (PoB2) AI Companion &amp; Build Analyzer" />
+  <meta
+    name="twitter:description"
+    content="1-click PoB2 XML sync + Equipment Paperdoll + Skills Grid + 5,422-node Passive Tree + local AI CLI. Free, open-source, and 100% ToS-safe."
+  />
+  <meta name="twitter:image" content="https://pathofassistant.ariftahab.dev/assets/screen-equipment.png?v=2" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://pathofassistant.ariftahab.dev/pob2-ai/#companion",
+        "name": "Path of Assistant — Path of Building 2 AI Companion",
+        "alternateName": ["PoB2 AI Assistant", "PoE 2 Build Analyzer", "Path of Building 2 Companion"],
+        "url": "https://pathofassistant.ariftahab.dev/pob2-ai/",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Windows, macOS, Linux",
+        "softwareVersion": "1.1.0",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "codeRepository": "https://github.com/ariftahab/path-of-assistant",
+        "description": "Free open-source Path of Building 2 (PoB2) AI companion and visual build workspace. Reads PoB2's authoritative PlayerStat and Config XML calculations including Act resistance penalties, EHP, Spirit, and DPS, paired with an interactive 5,422-node passive skill tree, Equipment Paperdoll, and Skills Grid."
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Path of Assistant",
+            "item": "https://pathofassistant.ariftahab.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Path of Building 2 AI Companion",
+            "item": "https://pathofassistant.ariftahab.dev/pob2-ai/"
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does Path of Assistant read Path of Building 2 (PoB2) stats accurately?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Instead of letting an LLM guess resistances or sum modifiers from raw item text, Path of Assistant parses PoB2's saved PlayerStat and Config XML values directly—capturing your exact Act resistance penalty, overcap resistances, Life, Energy Shield, Spirit, EHP, and DPS."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is Path of Assistant safe with Path of Exile 2's Terms of Service?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Unlike game-file modifiers or memory-reading overlays, Path of Assistant never touches the PoE 2 executable, never modifies game resource files, never reads process memory, and never automates gameplay. It only reads your saved PoB2 XML builds, pasted Ctrl+C item text, and public wiki/build guide pages."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need a paid OpenAI or Anthropic API key?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Path of Assistant connects locally to the AI CLI you already use—Antigravity (agy), Gemini CLI, Codex CLI, Claude Code, OpenCode, Cursor Agent, GitHub Copilot CLI, Qwen Code, Amp, or Goose."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="icon" href="../assets/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="../assets/subpage.css" />
+  <style>
+    .shot-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .shot-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .shot-card img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      display: block;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .shot-body {
+      padding: 14px 16px;
+    }
+
+    .shot-body h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      color: #f6ead9;
+    }
+
+    .shot-body p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--ink-muted);
+    }
+
+    .cli-pill-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .cli-pill {
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12.5px;
+      color: var(--gold);
+    }
+
+    @media (max-width: 860px) {
+      .shot-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="../" class="brand">
+        <img src="../assets/logo.png" alt="Path of Assistant emblem" />
+        <span>Path of Assistant</span>
+      </a>
+      <nav class="nav-links" aria-label="Site navigation">
+        <a href="../" class="nav-link">Home</a>
+        <a href="../dps-calculator/" class="nav-link">DPS Calculator</a>
+        <a href="./" class="nav-link active" aria-current="page">PoB2 AI</a>
+        <a href="../mcp/" class="nav-link">MCP Server</a>
+      </nav>
+      <a
+        class="btn btn-primary btn-compact"
+        href="https://github.com/ariftahab/path-of-assistant"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <svg class="icon-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.95c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+        </svg>
+        GitHub
+      </a>
+    </div>
+  </header>
+
+  <main class="container">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="../">Path of Assistant</a>
+      <span>/</span>
+      <span>Path of Building 2 AI Companion</span>
+    </nav>
+
+    <div class="page-hero">
+      <div class="eyebrow">Path of Building 2 (PoB2) Sync &bull; Zero Paid API Keys &bull; 100% ToS-Safe</div>
+      <h1>Path of Building 2 (PoB2) AI Companion &amp; Build Analyzer</h1>
+      <p class="lead">
+        Generic AI chats hallucinate PoE 1 mechanics, miss your Act resistance penalty, and cannot see your real gear.
+        <strong>Path of Assistant</strong> syncs directly with your local <strong>Path of Building 2</strong> saves
+        in 1 click, renders your full Paperdoll, Skills Grid, and 5,422-node Passive Tree, and lets you drag any piece
+        of gear or skill directly into chat for exact upgrade advice.
+      </p>
+      <div class="hero-cta-row">
+        <a
+          class="btn btn-primary"
+          href="https://github.com/ariftahab/path-of-assistant"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Get Free on GitHub
+        </a>
+        <a
+          class="btn btn-secondary"
+          href="https://www.youtube.com/watch?v=Gkoc9WLpJpE"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          ▶ Watch 1-Minute Live Demo
+        </a>
+        <a class="btn btn-ghost" href="../dps-calculator/">Try Item DPS Calculator</a>
+      </div>
+    </div>
+
+    <section class="block">
+      <h2 class="section-title">Why PoB2 XML Sync Beats Generic AI Prompts</h2>
+      <p class="section-sub">
+        Path of Assistant reads PoB2's authoritative <span class="inline-code">&lt;PlayerStat&gt;</span> and
+        <span class="inline-code">&lt;Config&gt;</span> XML blocks directly instead of asking an LLM to do mental math.
+      </p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Real Act Resistance Penalties</h3>
+          <p>
+            Automatically knows your active campaign or endgame resistance penalty, current caps, and overcaps — so the
+            AI spots your exact missing Fire, Cold, Lightning, or Chaos resistance before you buy an upgrade.
+          </p>
+        </div>
+        <div class="card">
+          <h3>1-Click Refresh From PoB2</h3>
+          <p>
+            Save your build in Path of Building 2, click <strong>Refresh PoB2</strong>, and your entire gear paperdoll,
+            linked gems, passive tree, DPS, Life, ES, Spirit, and EHP update immediately.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Drag-to-Chat Gear &amp; Skills</h3>
+          <p>
+            Drag any equipped bow, ring, or skill gem group into the chat box, or paste a trade item with
+            <span class="inline-code">Ctrl+C</span> to compare exact pDPS/eDPS/tDPS against your live build.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2 class="section-title">Inside the Visual PoB2 Workspace</h2>
+      <p class="section-sub">
+        Everything runs locally on a single FastAPI server at <span class="inline-code">localhost:8000</span> with real
+        <span class="inline-code">poe2wiki.net</span> artwork.
+      </p>
+      <div class="shot-grid">
+        <div class="shot-card">
+          <img src="../assets/screen-equipment.png?v=2" alt="Path of Assistant Equipment Paperdoll with live PoB2 stats and resistances" loading="lazy" />
+          <div class="shot-body">
+            <h3>Equipment Paperdoll &amp; Live Stats</h3>
+            <p>Full gear layout with real wiki icons, PoB2 DPS/EHP/Spirit/Resistances, and instant item inspection.</p>
+          </div>
+        </div>
+        <div class="shot-card">
+          <img src="../assets/screen-skills.png" alt="Path of Assistant 3-column Skills and Support Gems grid" loading="lazy" />
+          <div class="shot-body">
+            <h3>Skills &amp; Support Gems Grid</h3>
+            <p>Inspect every active skill and linked support gem, then ask for optimal endgame swap recommendations.</p>
+          </div>
+        </div>
+        <div class="shot-card">
+          <img src="../assets/screen-tree.png" alt="Path of Assistant interactive 5,422-node Path of Exile 2 Passive Skill Tree" loading="lazy" />
+          <div class="shot-body">
+            <h3>Interactive 5,422-Node Passive Tree</h3>
+            <p>Pan, zoom, highlight allocated nodes, and compute exact BFS shortest-path point costs to any Keystone.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2 class="section-title">100% ToS-Safe — Never Touches Game Files or Memory</h2>
+      <p class="section-sub">
+        Many third-party PoE 2 tools modify local game resource files, inject overlays, or automate inputs — carrying
+        real account risk. Path of Assistant stays strictly outside the game client.
+      </p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Safety Check</th>
+              <th>Path of Assistant</th>
+              <th>Game-File Modifiers / Memory Overlays</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Modifies PoE 2 game files</strong></td>
+              <td><span class="badge-yes">Never</span></td>
+              <td><span class="badge-no">Modifies local assets</span></td>
+            </tr>
+            <tr>
+              <td><strong>Reads game process memory / hooks client</strong></td>
+              <td><span class="badge-yes">Never</span></td>
+              <td><span class="badge-no">Often required</span></td>
+            </tr>
+            <tr>
+              <td><strong>Data sources used</strong></td>
+              <td><strong>Saved PoB2 XML, manual Ctrl+C text, public wiki/guides</strong></td>
+              <td>Game client files / live process</td>
+            </tr>
+            <tr>
+              <td><strong>Pricing &amp; Source Code</strong></td>
+              <td><span class="badge-yes">100% Free &amp; Open Source (MIT)</span></td>
+              <td>Often closed-source / VIP subscription</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2 class="section-title">Bring Your Own Local AI CLI (10 Supported, $0 API Fees)</h2>
+      <p class="section-sub">
+        No cloud subscriptions or paid API keys. Choose whichever local AI CLI you already have installed:
+      </p>
+      <div class="cli-pill-grid">
+        <span class="cli-pill">agy (Antigravity)</span>
+        <span class="cli-pill">gemini</span>
+        <span class="cli-pill">codex</span>
+        <span class="cli-pill">claude</span>
+        <span class="cli-pill">opencode</span>
+        <span class="cli-pill">cursor</span>
+        <span class="cli-pill">copilot</span>
+        <span class="cli-pill">qwen</span>
+        <span class="cli-pill">amp</span>
+        <span class="cli-pill">goose</span>
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="cta-banner">
+        <div>
+          <h2>Install in 1 Prompt or Run as a Standalone MCP Server</h2>
+          <p>
+            Give <span class="inline-code">SETUP.md</span> to your coding agent for automatic setup, or connect all 12
+            deterministic tools directly into Claude Desktop / Cursor via MCP.
+          </p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <a
+            class="btn btn-primary"
+            href="https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open SETUP.md
+          </a>
+          <a class="btn btn-secondary" href="../mcp/">PoE 2 MCP Server Guide</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-row">
+        <a href="../" class="brand">
+          <img src="../assets/logo.png" alt="Path of Assistant emblem" />
+          <span>Path of Assistant</span>
+        </a>
+        <div class="footer-links">
+          <a href="../">Home</a>
+          <a href="../dps-calculator/">Item DPS Calculator</a>
+          <a href="./">PoB2 AI Companion</a>
+          <a href="../mcp/">PoE 2 MCP Server</a>
+          <a href="https://github.com/ariftahab/path-of-assistant" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://www.youtube.com/watch?v=Gkoc9WLpJpE" target="_blank" rel="noopener noreferrer">YouTube Demo</a>
+        </div>
+      </div>
+      <p class="disclaimer">
+        MIT License. Independent open-source fan project, not affiliated with or endorsed by Grinding Gear Games. Path of Exile 2 is a trademark of Grinding Gear Games.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PoE 2 Item DPS Calculator (Ctrl+C Paste &amp; Compare) — Path of Assistant</title>
+  <meta
+    name="description"
+    content="Free browser-based Path of Exile 2 (PoE 2) Ctrl+C Item DPS Calculator. Paste any weapon, bow, crossbow, quarterstaff, or armour directly from PoE 2 or trade to calculate exact pDPS, eDPS, cDPS, Total DPS, resistances, and side-by-side gear upgrades."
+  />
+  <meta name="author" content="Arif Taha" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <link rel="canonical" href="https://pathofassistant.ariftahab.dev/dps-calculator/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Path of Assistant" />
+  <meta property="og:title" content="PoE 2 Item DPS Calculator (Ctrl+C Paste &amp; Side-by-Side Compare)" />
+  <meta
+    property="og:description"
+    content="Paste any Path of Exile 2 item with Ctrl+C to calculate exact Physical DPS, Elemental DPS, Chaos DPS, Total DPS, resistances, and side-by-side upgrade deltas instantly in your browser."
+  />
+  <meta property="og:image" content="https://pathofassistant.ariftahab.dev/assets/screen-equipment.png?v=2" />
+  <meta property="og:url" content="https://pathofassistant.ariftahab.dev/dps-calculator/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="PoE 2 Item DPS Calculator (Ctrl+C Paste &amp; Compare)" />
+  <meta
+    name="twitter:description"
+    content="Free deterministic Path of Exile 2 weapon DPS &amp; resistance calculator. Paste Ctrl+C items from PoE 2 or trade and compare upgrades side by side."
+  />
+  <meta name="twitter:image" content="https://pathofassistant.ariftahab.dev/assets/screen-equipment.png?v=2" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "@id": "https://pathofassistant.ariftahab.dev/dps-calculator/#app",
+        "name": "PoE 2 Ctrl+C Item DPS Calculator",
+        "alternateName": ["Path of Exile 2 Weapon DPS Calculator", "PoE 2 Bow DPS Calculator"],
+        "url": "https://pathofassistant.ariftahab.dev/dps-calculator/",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any (Web Browser)",
+        "browserRequirements": "Requires JavaScript",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "Free client-side Path of Exile 2 Ctrl+C item DPS and resistance calculator. Computes deterministic Physical DPS (pDPS), Elemental DPS (eDPS), Chaos DPS (cDPS), Total DPS, Fire/Cold/Lightning split, defences, total elemental resistance, and side-by-side gear comparison deltas.",
+        "creator": {
+          "@type": "Person",
+          "name": "Arif Taha",
+          "url": "https://github.com/ariftahab"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Path of Assistant",
+            "item": "https://pathofassistant.ariftahab.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "PoE 2 Item DPS Calculator",
+            "item": "https://pathofassistant.ariftahab.dev/dps-calculator/"
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How do I copy an item from Path of Exile 2 into this DPS calculator?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Hover over any weapon, ring, or armour piece in Path of Exile 2 (or click the Copy Item button on the official PoE 2 trade site) and press Ctrl+C (or Ctrl+Alt+C). Then paste it directly into either box above for instant pDPS, eDPS, Total DPS, and resistance totals."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How are Physical DPS (pDPS), Elemental DPS (eDPS), and Total DPS calculated?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "For each damage line on the weapon (Physical, Fire, Cold, Lightning, Elemental, and Chaos), the calculator takes the exact average of each min-max range ((min + max) / 2) and multiplies by the weapon's Attacks per Second (APS). Total DPS is the exact sum of pDPS + eDPS + cDPS."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does this calculator read my Path of Exile 2 game memory or violate ToS?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. It runs 100% in your browser on plain text you manually paste with Ctrl+C. Nothing is sent to a server, and nothing hooks into the Path of Exile 2 client."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I compare an item against my full Path of Building 2 (PoB2) character?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. This browser calculator uses the exact same deterministic parser built into Path of Assistant, our free local-first PoE 2 workspace. Install Path of Assistant to sync your PoB2 character, Act resistance penalties, skill gems, and 5,422-node passive tree, then ask your local AI CLI whether an item is a real upgrade for your exact build."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="icon" href="../assets/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="../assets/subpage.css" />
+  <style>
+    .calc-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .preset-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .preset-btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--ink-muted);
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    .calc-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .slot-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .slot-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .slot-label {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gold);
+      letter-spacing: 0.03em;
+    }
+
+    .slot-clear {
+      background: transparent;
+      border: 1px solid var(--border-subtle);
+      color: var(--ink-faint);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .slot-clear:hover {
+      color: var(--ink);
+      border-color: var(--border-brass);
+    }
+
+    .item-textarea {
+      width: 100%;
+      min-height: 210px;
+      resize: vertical;
+      background: #090506;
+      border: 1px solid var(--border-brass);
+      border-radius: 9px;
+      padding: 12px 14px;
+      color: var(--ink);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .item-textarea::placeholder {
+      color: var(--ink-faint);
+    }
+
+    .result-box {
+      background: #0b0607;
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 16px;
+      min-height: 180px;
+    }
+
+    .result-empty {
+      color: var(--ink-faint);
+      font-size: 13.5px;
+      margin: 0;
+    }
+
+    .item-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .item-name {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 16px;
+      font-weight: 600;
+      color: #f6d58e;
+    }
+
+    .item-name.rarity-unique { color: #d97736; }
+    .item-name.rarity-magic { color: #889eff; }
+    .item-name.rarity-normal { color: #e5e5e5; }
+
+    .item-meta {
+      font-size: 12px;
+      color: var(--ink-faint);
+      font-family: "JetBrains Mono", monospace;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .stat-tile {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .stat-tile.primary {
+      grid-column: span 2;
+      border-color: var(--border-brass);
+      background: linear-gradient(180deg, rgba(223, 186, 120, 0.08), rgba(23, 12, 14, 0.9));
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .stat-k {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-faint);
+      display: block;
+    }
+
+    .stat-v {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 18px;
+      font-weight: 600;
+      color: #fff6e8;
+    }
+
+    .stat-tile.primary .stat-v {
+      font-size: 24px;
+      color: var(--gold);
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .chip {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11.5px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--ink-muted);
+    }
+
+    .chip.fire { color: #fca5a5; border-color: rgba(248, 113, 113, 0.25); }
+    .chip.cold { color: #93c5fd; border-color: rgba(147, 197, 253, 0.25); }
+    .chip.lightning { color: #fde047; border-color: rgba(253, 224, 71, 0.25); }
+    .chip.chaos { color: #d8b4fe; border-color: rgba(216, 180, 254, 0.25); }
+    .chip.res { color: var(--gold); border-color: rgba(223, 186, 120, 0.3); }
+
+    .mod-list {
+      margin: 12px 0 0;
+      padding: 10px 0 0;
+      border-top: 1px solid var(--border-subtle);
+      list-style: none;
+      display: grid;
+      gap: 4px;
+      font-size: 12.5px;
+      color: #a9b8e8;
+    }
+
+    .compare-banner {
+      margin-top: 18px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-brass);
+      border-radius: 12px;
+      padding: 18px 20px;
+      display: none;
+    }
+
+    .compare-banner.visible {
+      display: block;
+    }
+
+    .compare-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .compare-head h2 {
+      margin: 0;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 17px;
+      color: var(--gold);
+    }
+
+    .delta-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .delta-pill {
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--ink);
+    }
+
+    .delta-pill.pos {
+      color: var(--green);
+      background: var(--green-bg);
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    .delta-pill.neg {
+      color: var(--red);
+      background: var(--red-bg);
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    @media (max-width: 860px) {
+      .calc-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="../" class="brand">
+        <img src="../assets/logo.png" alt="Path of Assistant emblem" />
+        <span>Path of Assistant</span>
+      </a>
+      <nav class="nav-links" aria-label="Site navigation">
+        <a href="../" class="nav-link">Home</a>
+        <a href="./" class="nav-link active" aria-current="page">DPS Calculator</a>
+        <a href="../pob2-ai/" class="nav-link">PoB2 AI</a>
+        <a href="../mcp/" class="nav-link">MCP Server</a>
+      </nav>
+      <a
+        class="btn btn-primary btn-compact"
+        href="https://github.com/ariftahab/path-of-assistant"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <svg class="icon-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.95c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+        </svg>
+        GitHub
+      </a>
+    </div>
+  </header>
+
+  <main class="container">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="../">Path of Assistant</a>
+      <span>/</span>
+      <span>PoE 2 Item DPS Calculator</span>
+    </nav>
+
+    <div class="page-hero">
+      <div class="eyebrow">100% Browser-Side &bull; Deterministic PoE 2 Math &bull; ToS-Safe</div>
+      <h1>Path of Exile 2 Ctrl+C Item DPS &amp; Upgrade Calculator</h1>
+      <p class="lead">
+        Hover any item in <strong>Path of Exile 2</strong> or on the official trade site, press
+        <span class="inline-code">Ctrl+C</span>, and paste it below. Instantly compute exact
+        <strong>Physical DPS (pDPS)</strong>, <strong>Elemental DPS (eDPS)</strong>, <strong>Chaos DPS</strong>,
+        <strong>Total DPS</strong>, defences, resistances, and side-by-side upgrade deltas — with zero servers and zero logins.
+      </p>
+    </div>
+
+    <div class="calc-toolbar">
+      <div class="preset-group" role="group" aria-label="Example items">
+        <button type="button" class="preset-btn" data-preset="bows">Example: Bow Upgrade</button>
+        <button type="button" class="preset-btn" data-preset="ring">Example: Resistance Ring</button>
+        <button type="button" class="preset-btn" data-preset="armour">Example: Endgame Armour</button>
+      </div>
+      <button type="button" class="preset-btn" id="clear-all-btn">Clear Both</button>
+    </div>
+
+    <div class="calc-grid">
+      <div class="slot-panel">
+        <div class="slot-head">
+          <span class="slot-label">Item A &mdash; Current Equipped</span>
+          <button type="button" class="slot-clear" data-clear="a">Clear</button>
+        </div>
+        <textarea
+          id="input-a"
+          class="item-textarea"
+          spellcheck="false"
+          aria-label="Current item Ctrl+C text"
+          placeholder="Press Ctrl+C on an item in Path of Exile 2 and paste it here..."
+        ></textarea>
+        <div class="result-box" id="result-a" aria-live="polite">
+          <p class="result-empty">Paste a PoE 2 Ctrl+C item block above to see exact DPS, defences, and resistances.</p>
+        </div>
+      </div>
+
+      <div class="slot-panel">
+        <div class="slot-head">
+          <span class="slot-label">Item B &mdash; Upgrade / Trade Listing (Optional)</span>
+          <button type="button" class="slot-clear" data-clear="b">Clear</button>
+        </div>
+        <textarea
+          id="input-b"
+          class="item-textarea"
+          spellcheck="false"
+          aria-label="Comparison item Ctrl+C text"
+          placeholder="Optional: paste a second item from PoE 2 or trade to compare upgrade deltas side by side..."
+        ></textarea>
+        <div class="result-box" id="result-b" aria-live="polite">
+          <p class="result-empty">Paste a second item to see exact DPS and resistance upgrade differences.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="compare-banner" id="compare-banner" aria-live="polite">
+      <div class="compare-head">
+        <h2>Upgrade Comparison (Item B vs Item A)</h2>
+        <span class="item-meta" id="compare-subtitle"></span>
+      </div>
+      <div class="delta-grid" id="delta-grid"></div>
+    </div>
+
+    <section class="block">
+      <div class="cta-banner">
+        <div>
+          <h2>Want to know if this item is actually better for YOUR build?</h2>
+          <p>
+            Raw weapon DPS is only half the story. <strong>Path of Assistant</strong> connects this exact parser to your
+            real <strong>Path of Building 2 (PoB2)</strong> character — including your Act resistance penalty, linked
+            support gems, and 5,422-node passive tree — using your own local AI CLI with zero paid API keys.
+          </p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <a class="btn btn-primary" href="../pob2-ai/">Explore PoB2 AI Workspace</a>
+          <a class="btn btn-secondary" href="../mcp/">Use as MCP Server</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2 class="section-title">What This PoE 2 Item Parser Supports</h2>
+      <p class="section-sub">
+        Powered by the exact same deterministic parser shipped in Path of Assistant (<span class="inline-code">backend/app/item_parser.py</span>).
+      </p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Weapons &amp; Elemental Splits</h3>
+          <p>
+            Bows, Crossbows, Quarterstaves, Maces, Spears, and Wands. Calculates Physical DPS, Fire/Cold/Lightning eDPS,
+            Chaos DPS, Total DPS, APS, and local Critical Hit Chance.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Resistances &amp; Defences</h3>
+          <p>
+            Sums Fire, Cold, Lightning, Chaos, and <em>+to all Elemental Resistances</em> into exact Total Elemental
+            Resistance, alongside Armour, Evasion Rating, Energy Shield, Block, Spirit, Life, and Movement Speed.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Multi-Locale &amp; Ctrl+Alt+C</h3>
+          <p>
+            Cleanly strips <span class="inline-code">{ Prefix / Suffix Modifier }</span> advanced mod headers from
+            <span class="inline-code">Ctrl+Alt+C</span> copies and handles both English and Turkish PoE 2 item tooltips.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2 class="section-title">Frequently Asked Questions</h2>
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>How do I copy an item from Path of Exile 2?</summary>
+          <p>
+            Hover over any item in your inventory, stash, or on the official Path of Exile 2 trade site and press
+            <span class="inline-code">Ctrl+C</span> (or click the clipboard icon on trade). Paste it straight into Item A
+            or Item B above — the calculation updates live in milliseconds.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>How are pDPS, eDPS, and Total DPS computed?</summary>
+          <p>
+            Each damage range on the weapon is averaged using <span class="inline-code">(min + max) / 2</span> and
+            multiplied by <span class="inline-code">Attacks per Second</span>. Physical, Elemental (Fire + Cold +
+            Lightning), and Chaos DPS are shown individually and summed into Total DPS.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>Is this safe with Grinding Gear Games' Terms of Service?</summary>
+          <p>
+            Yes — 100% ToS-safe. It never touches game files, never reads process memory, and never automates gameplay.
+            It only parses plain text you paste into your browser.
+          </p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-row">
+        <a href="../" class="brand">
+          <img src="../assets/logo.png" alt="Path of Assistant emblem" />
+          <span>Path of Assistant</span>
+        </a>
+        <div class="footer-links">
+          <a href="../">Home</a>
+          <a href="./">Item DPS Calculator</a>
+          <a href="../pob2-ai/">PoB2 AI Companion</a>
+          <a href="../mcp/">PoE 2 MCP Server</a>
+          <a href="https://github.com/ariftahab/path-of-assistant" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://www.youtube.com/watch?v=Gkoc9WLpJpE" target="_blank" rel="noopener noreferrer">YouTube Demo</a>
+        </div>
+      </div>
+      <p class="disclaimer">
+        MIT License. Independent open-source fan project, not affiliated with or endorsed by Grinding Gear Games. Path of Exile 2 is a trademark of Grinding Gear Games.
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var SECTION_SEP = "--------";
+      var RANGE_RE = /(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g;
+      var NUMBER_RE = /([+-]?\d+(?:\.\d+)?)/;
+
+      var ITEM_CLASS_PREFIXES = ["Item Class:", "Eşya Sınıfı:"];
+      var RARITY_PREFIXES = ["Rarity:", "Nadirlik:", "Seltenheit:", "Rareté:", "Rareza:", "Raridade:", "Редкость:"];
+      var RARITY_NORMALIZE = {
+        nadir: "Rare",
+        "eşsiz": "Unique",
+        benzersiz: "Unique",
+        "büyülü": "Magic",
+        sihirli: "Magic",
+        normal: "Normal",
+        "para birimi": "Currency",
+        "mücevher": "Gem",
+        "taş": "Gem"
+      };
+
+      var DEFENCE_PREFIXES = [
+        ["Armour:", "armour"],
+        ["Zırh:", "armour"],
+        ["Evasion Rating:", "evasion_rating"],
+        ["Kaçınma Puanı:", "evasion_rating"],
+        ["Kaçınma:", "evasion_rating"],
+        ["Energy Shield:", "energy_shield"],
+        ["Enerji Kalkanı:", "energy_shield"],
+        ["Block Chance:", "block_chance"],
+        ["Blok Şansı:", "block_chance"],
+        ["Spirit:", "spirit"],
+        ["Ruh:", "spirit"]
+      ];
+
+      var RES_PATTERNS = {
+        fire: /(?:\+(\d+)% to Fire Resistance|Ateş Direncine %\+?(\d+))/i,
+        cold: /(?:\+(\d+)% to Cold Resistance|Soğuk Direncine %\+?(\d+))/i,
+        lightning: /(?:\+(\d+)% to Lightning Resistance|Yıldırım Direncine %\+?(\d+))/i,
+        chaos: /(?:\+(\d+)% to Chaos Resistance|Kaos Direncine %\+?(\d+))/i,
+        all_elemental: /(?:\+(\d+)% to all Elemental Resistances|Tüm Elemental Dirençlere %\+?(\d+))/i
+      };
+
+      var HIGHLIGHT_PATTERNS = {
+        max_life: /\+(\d+) to maximum Life/i,
+        max_mana: /\+(\d+) to maximum Mana/i,
+        max_es: /\+(\d+) to maximum Energy Shield/i,
+        spirit: /\+(\d+) to Spirit/i,
+        movement_speed: /(\d+)% increased Movement Speed/i
+      };
+
+      function startsWithAny(str, list) {
+        for (var i = 0; i < list.length; i++) {
+          if (str.indexOf(list[i]) === 0) return true;
+        }
+        return false;
+      }
+
+      function avgRanges(text) {
+        var total = 0;
+        var m;
+        RANGE_RE.lastIndex = 0;
+        while ((m = RANGE_RE.exec(text)) !== null) {
+          total += (parseFloat(m[1]) + parseFloat(m[2])) / 2;
+        }
+        return total;
+      }
+
+      function firstFloat(text) {
+        var m = NUMBER_RE.exec(text);
+        return m ? parseFloat(m[1]) : null;
+      }
+
+      function round2(n) {
+        return Math.round(n * 100) / 100;
+      }
+
+      function escHtml(s) {
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function parseSingleItem(rawText) {
+        var cleaned = (rawText || "").trim().replace(/\r\n/g, "\n");
+        if (!cleaned) return null;
+
+        var parts = cleaned.split(SECTION_SEP);
+        var sections = [];
+        for (var p = 0; p < parts.length; p++) {
+          var lines = parts[p]
+            .trim()
+            .split("\n")
+            .map(function (l) { return l.trim(); })
+            .filter(Boolean);
+          if (lines.length) sections.push(lines);
+        }
+        if (!sections.length) return null;
+
+        var res = {
+          item_class: null,
+          rarity: null,
+          name: null,
+          base_type: null,
+          item_level: null,
+          quality: 0,
+          dps: null,
+          defences: {},
+          resistances: {},
+          highlights: {},
+          mods: []
+        };
+
+        var remainingHeader = [];
+        sections[0].forEach(function (line) {
+          if (startsWithAny(line, ITEM_CLASS_PREFIXES)) {
+            res.item_class = line.split(":").slice(1).join(":").trim();
+          } else if (startsWithAny(line, RARITY_PREFIXES)) {
+            var rawRarity = line.split(":").slice(1).join(":").trim();
+            res.rarity = RARITY_NORMALIZE[rawRarity.toLowerCase()] || rawRarity;
+          } else {
+            remainingHeader.push(line);
+          }
+        });
+
+        if (remainingHeader.length >= 2) {
+          res.name = remainingHeader[0];
+          res.base_type = remainingHeader[1];
+        } else if (remainingHeader.length === 1) {
+          res.name = remainingHeader[0];
+          res.base_type = remainingHeader[0];
+        }
+
+        var physAvg = 0, fireAvg = 0, coldAvg = 0, lightAvg = 0, untypedEleAvg = 0, chaosAvg = 0;
+        var aps = null, crit = null;
+
+        var metaPrefixes = [
+          "Requirements:", "Requires:", "Gerektirdiği:", "Gereksinimler:",
+          "Level:", "Seviye:", "Str:", "Dex:", "Int:",
+          "Sockets:", "Yuvalar:", "Note:", "Not:"
+        ];
+        var flagWords = {
+          corrupted: 1, unidentified: 1, mirrored: 1,
+          "yozlaşmış": 1, "tanımlanmamış": 1, "aynalanmış": 1
+        };
+
+        for (var s = 1; s < sections.length; s++) {
+          var isMeta = false;
+          var secMods = [];
+          var sec = sections[s];
+
+          for (var i = 0; i < sec.length; i++) {
+            var line = sec[i];
+            if (startsWithAny(line, ["Quality:", "Kalite:"])) {
+              var qv = firstFloat(line);
+              if (qv !== null) res.quality = parseInt(qv, 10);
+              isMeta = true;
+            } else if (startsWithAny(line, ["Physical Damage:", "Fiziksel Hasar:"])) {
+              physAvg = avgRanges(line);
+              isMeta = true;
+            } else if (startsWithAny(line, ["Fire Damage:", "Ateş Hasarı:"])) {
+              fireAvg += avgRanges(line);
+              isMeta = true;
+            } else if (startsWithAny(line, ["Cold Damage:", "Soğuk Hasarı:"])) {
+              coldAvg += avgRanges(line);
+              isMeta = true;
+            } else if (startsWithAny(line, ["Lightning Damage:", "Yıldırım Hasarı:"])) {
+              lightAvg += avgRanges(line);
+              isMeta = true;
+            } else if (startsWithAny(line, ["Elemental Damage:", "Elemental Hasar:"])) {
+              untypedEleAvg += avgRanges(line);
+              isMeta = true;
+            } else if (startsWithAny(line, ["Chaos Damage:", "Kaos Hasarı:"])) {
+              chaosAvg += avgRanges(line);
+              isMeta = true;
+            } else if (startsWithAny(line, ["Attacks per Second:", "Saniye Başına Saldırı:"])) {
+              aps = firstFloat(line.split(":").slice(1).join(":"));
+              isMeta = true;
+            } else if (startsWithAny(line, ["Critical Hit Chance:", "Critical Strike Chance:", "Kritik Vuruş Şansı:"])) {
+              crit = firstFloat(line.split(":").slice(1).join(":"));
+              isMeta = true;
+            } else if (startsWithAny(line, ["Item Level:", "Eşya Seviyesi:"])) {
+              var ilvl = firstFloat(line);
+              if (ilvl !== null) res.item_level = parseInt(ilvl, 10);
+              isMeta = true;
+            } else if (startsWithAny(line, metaPrefixes) || flagWords[line.toLowerCase()]) {
+              isMeta = true;
+            } else if (line.charAt(0) === "{" && line.charAt(line.length - 1) === "}") {
+              continue;
+            } else {
+              var matchedDef = false;
+              for (var d = 0; d < DEFENCE_PREFIXES.length; d++) {
+                if (line.indexOf(DEFENCE_PREFIXES[d][0]) === 0) {
+                  var dn = firstFloat(line.split(":").slice(1).join(":"));
+                  if (dn !== null) res.defences[DEFENCE_PREFIXES[d][1]] = dn;
+                  isMeta = true;
+                  matchedDef = true;
+                  break;
+                }
+              }
+              if (!matchedDef) secMods.push(line);
+            }
+          }
+
+          if (!isMeta && secMods.length) {
+            res.mods = res.mods.concat(secMods);
+          }
+        }
+
+        var eleAvg = fireAvg + coldAvg + lightAvg + untypedEleAvg;
+        if (aps && (physAvg > 0 || eleAvg > 0 || chaosAvg > 0)) {
+          var pdps = round2(physAvg * aps);
+          var edps = round2(eleAvg * aps);
+          var cdps = round2(chaosAvg * aps);
+          res.dps = {
+            physical_dps: pdps,
+            elemental_dps: edps,
+            chaos_dps: cdps,
+            total_dps: round2(pdps + edps + cdps),
+            attacks_per_second: aps,
+            critical_hit_chance_pct: crit,
+            fire_dps: fireAvg > 0 ? round2(fireAvg * aps) : 0,
+            cold_dps: coldAvg > 0 ? round2(coldAvg * aps) : 0,
+            lightning_dps: lightAvg > 0 ? round2(lightAvg * aps) : 0
+          };
+        }
+
+        var rTot = { fire: 0, cold: 0, lightning: 0, chaos: 0 };
+        res.mods.forEach(function (mod) {
+          var allM = RES_PATTERNS.all_elemental.exec(mod);
+          if (allM) {
+            var v = parseInt(allM[1] || allM[2], 10);
+            rTot.fire += v;
+            rTot.cold += v;
+            rTot.lightning += v;
+          }
+          ["fire", "cold", "lightning", "chaos"].forEach(function (el) {
+            var m = RES_PATTERNS[el].exec(mod);
+            if (m) rTot[el] += parseInt(m[1] || m[2], 10);
+          });
+          Object.keys(HIGHLIGHT_PATTERNS).forEach(function (hk) {
+            var hm = HIGHLIGHT_PATTERNS[hk].exec(mod);
+            if (hm) {
+              res.highlights[hk] = (res.highlights[hk] || 0) + parseInt(hm[1], 10);
+            }
+          });
+        });
+
+        var totalEleRes = rTot.fire + rTot.cold + rTot.lightning;
+        if (totalEleRes > 0 || rTot.chaos > 0) {
+          res.resistances = {
+            fire: rTot.fire,
+            cold: rTot.cold,
+            lightning: rTot.lightning,
+            chaos: rTot.chaos,
+            total_elemental_res: totalEleRes
+          };
+        }
+
+        return res;
+      }
+
+      function renderItem(item, container, emptyMsg) {
+        if (!item) {
+          container.innerHTML = '<p class="result-empty">' + escHtml(emptyMsg) + "</p>";
+          return;
+        }
+
+        var rarityClass = item.rarity ? "rarity-" + item.rarity.toLowerCase() : "";
+        var metaParts = [];
+        if (item.item_class) metaParts.push(item.item_class);
+        if (item.item_level) metaParts.push("iLvl " + item.item_level);
+        if (item.quality) metaParts.push("+" + item.quality + "% Q");
+
+        var titleText = item.name || "Unnamed Item";
+        if (item.base_type && item.base_type !== item.name) {
+          titleText += " — " + item.base_type;
+        }
+
+        var html = '<div class="item-title-row">';
+        html += '<div class="item-name ' + escHtml(rarityClass) + '">' + escHtml(titleText) + "</div>";
+        if (metaParts.length) {
+          html += '<div class="item-meta">' + escHtml(metaParts.join(" · ")) + "</div>";
+        }
+        html += "</div>";
+
+        if (item.dps) {
+          html += '<div class="stat-grid">';
+          html += '<div class="stat-tile primary"><span class="stat-k">Total Weapon DPS</span><span class="stat-v">' + item.dps.total_dps.toFixed(1) + "</span></div>";
+          html += '<div class="stat-tile"><span class="stat-k">Physical DPS (pDPS)</span><span class="stat-v">' + item.dps.physical_dps.toFixed(1) + "</span></div>";
+          html += '<div class="stat-tile"><span class="stat-k">Elemental DPS (eDPS)</span><span class="stat-v">' + item.dps.elemental_dps.toFixed(1) + "</span></div>";
+          if (item.dps.chaos_dps > 0) {
+            html += '<div class="stat-tile"><span class="stat-k">Chaos DPS (cDPS)</span><span class="stat-v">' + item.dps.chaos_dps.toFixed(1) + "</span></div>";
+          }
+          html += '<div class="stat-tile"><span class="stat-k">APS / Crit</span><span class="stat-v">' + item.dps.attacks_per_second.toFixed(2) + (item.dps.critical_hit_chance_pct ? " / " + item.dps.critical_hit_chance_pct.toFixed(2) + "%" : "") + "</span></div>";
+          html += "</div>";
+
+          var splitChips = [];
+          if (item.dps.fire_dps > 0) splitChips.push('<span class="chip fire">Fire ' + item.dps.fire_dps.toFixed(1) + "</span>");
+          if (item.dps.cold_dps > 0) splitChips.push('<span class="chip cold">Cold ' + item.dps.cold_dps.toFixed(1) + "</span>");
+          if (item.dps.lightning_dps > 0) splitChips.push('<span class="chip lightning">Lightning ' + item.dps.lightning_dps.toFixed(1) + "</span>");
+          if (item.dps.chaos_dps > 0) splitChips.push('<span class="chip chaos">Chaos ' + item.dps.chaos_dps.toFixed(1) + "</span>");
+          if (splitChips.length) html += '<div class="chip-row">' + splitChips.join("") + "</div>";
+        }
+
+        var defKeys = Object.keys(item.defences);
+        if (defKeys.length) {
+          var defLabels = {
+            armour: "Armour",
+            evasion_rating: "Evasion",
+            energy_shield: "Energy Shield",
+            block_chance: "Block %",
+            spirit: "Spirit"
+          };
+          html += '<div class="stat-grid" style="margin-top:10px;">';
+          defKeys.forEach(function (k) {
+            html += '<div class="stat-tile"><span class="stat-k">' + escHtml(defLabels[k] || k) + '</span><span class="stat-v">' + item.defences[k] + "</span></div>";
+          });
+          html += "</div>";
+        }
+
+        var extraChips = [];
+        if (item.resistances && (item.resistances.total_elemental_res > 0 || item.resistances.chaos > 0)) {
+          if (item.resistances.total_elemental_res > 0) {
+            extraChips.push('<span class="chip res">Total Ele Res: +' + item.resistances.total_elemental_res + "%</span>");
+          }
+          if (item.resistances.fire > 0) extraChips.push('<span class="chip fire">Fire +' + item.resistances.fire + "%</span>");
+          if (item.resistances.cold > 0) extraChips.push('<span class="chip cold">Cold +' + item.resistances.cold + "%</span>");
+          if (item.resistances.lightning > 0) extraChips.push('<span class="chip lightning">Lightning +' + item.resistances.lightning + "%</span>");
+          if (item.resistances.chaos > 0) extraChips.push('<span class="chip chaos">Chaos +' + item.resistances.chaos + "%</span>");
+        }
+
+        if (item.highlights.max_life) extraChips.push('<span class="chip">+' + item.highlights.max_life + " Life</span>");
+        if (item.highlights.max_es) extraChips.push('<span class="chip">+' + item.highlights.max_es + " ES</span>");
+        if (item.highlights.max_mana) extraChips.push('<span class="chip">+' + item.highlights.max_mana + " Mana</span>");
+        if (item.highlights.spirit) extraChips.push('<span class="chip res">+' + item.highlights.spirit + " Spirit</span>");
+        if (item.highlights.movement_speed) extraChips.push('<span class="chip">+' + item.highlights.movement_speed + "% Move Speed</span>");
+
+        if (extraChips.length) {
+          html += '<div class="chip-row">' + extraChips.join("") + "</div>";
+        }
+
+        if (item.mods.length) {
+          html += '<ul class="mod-list">';
+          item.mods.slice(0, 8).forEach(function (m) {
+            html += "<li>" + escHtml(m) + "</li>";
+          });
+          html += "</ul>";
+        }
+
+        container.innerHTML = html;
+      }
+
+      function formatDelta(label, aVal, bVal, unit, showPct) {
+        var diff = round2(bVal - aVal);
+        if (Math.abs(diff) < 0.01) return null;
+        var sign = diff > 0 ? "+" : "";
+        var cls = diff > 0 ? "pos" : "neg";
+        var pctStr = "";
+        if (showPct && aVal > 0) {
+          var pct = round2((diff / aVal) * 100);
+          pctStr = " (" + (pct > 0 ? "+" : "") + pct.toFixed(1) + "%)";
+        }
+        return '<div class="delta-pill ' + cls + '">' + escHtml(label) + ": " + sign + diff + (unit || "") + pctStr + "</div>";
+      }
+
+      function renderCompare(itemA, itemB) {
+        var banner = document.getElementById("compare-banner");
+        var grid = document.getElementById("delta-grid");
+        var sub = document.getElementById("compare-subtitle");
+
+        if (!itemA || !itemB) {
+          banner.classList.remove("visible");
+          return;
+        }
+
+        var pills = [];
+        if (itemA.dps && itemB.dps) {
+          var t = formatDelta("Total DPS", itemA.dps.total_dps, itemB.dps.total_dps, "", true);
+          var p = formatDelta("pDPS", itemA.dps.physical_dps, itemB.dps.physical_dps, "", false);
+          var e = formatDelta("eDPS", itemA.dps.elemental_dps, itemB.dps.elemental_dps, "", false);
+          if (t) pills.push(t);
+          if (p) pills.push(p);
+          if (e) pills.push(e);
+        }
+
+        var resA = (itemA.resistances && itemA.resistances.total_elemental_res) || 0;
+        var resB = (itemB.resistances && itemB.resistances.total_elemental_res) || 0;
+        var rPill = formatDelta("Total Ele Res", resA, resB, "%", false);
+        if (rPill) pills.push(rPill);
+
+        var chaosA = (itemA.resistances && itemA.resistances.chaos) || 0;
+        var chaosB = (itemB.resistances && itemB.resistances.chaos) || 0;
+        var cPill = formatDelta("Chaos Res", chaosA, chaosB, "%", false);
+        if (cPill) pills.push(cPill);
+
+        var lifeA = (itemA.highlights && itemA.highlights.max_life) || 0;
+        var lifeB = (itemB.highlights && itemB.highlights.max_life) || 0;
+        var lPill = formatDelta("Max Life", lifeA, lifeB, "", false);
+        if (lPill) pills.push(lPill);
+
+        var esA = (itemA.defences && itemA.defences.energy_shield) || 0;
+        var esB = (itemB.defences && itemB.defences.energy_shield) || 0;
+        var esPill = formatDelta("Energy Shield", esA, esB, "", false);
+        if (esPill) pills.push(esPill);
+
+        var evA = (itemA.defences && itemA.defences.evasion_rating) || 0;
+        var evB = (itemB.defences && itemB.defences.evasion_rating) || 0;
+        var evPill = formatDelta("Evasion", evA, evB, "", false);
+        if (evPill) pills.push(evPill);
+
+        if (!pills.length) {
+          banner.classList.remove("visible");
+          return;
+        }
+
+        sub.textContent = (itemB.name || "Item B") + " vs " + (itemA.name || "Item A");
+        grid.innerHTML = pills.join("");
+        banner.classList.add("visible");
+      }
+
+      var inputA = document.getElementById("input-a");
+      var inputB = document.getElementById("input-b");
+      var resAEl = document.getElementById("result-a");
+      var resBEl = document.getElementById("result-b");
+
+      function updateAll() {
+        var a = parseSingleItem(inputA.value);
+        var b = parseSingleItem(inputB.value);
+        renderItem(a, resAEl, "Paste a PoE 2 Ctrl+C item block above to see exact DPS, defences, and resistances.");
+        renderItem(b, resBEl, "Paste a second item to see exact DPS and resistance upgrade differences.");
+        renderCompare(a, b);
+      }
+
+      inputA.addEventListener("input", updateAll);
+      inputB.addEventListener("input", updateAll);
+
+      var PRESETS = {
+        bows: {
+          a: [
+            "Item Class: Bows",
+            "Rarity: Rare",
+            "Gale Volley",
+            "Dualstring Bow",
+            "--------",
+            "Quality: +20% (augmented)",
+            "Physical Damage: 64-126 (augmented)",
+            "Lightning Damage: 18-74 (augmented)",
+            "Critical Hit Chance: 5.00%",
+            "Attacks per Second: 1.25",
+            "--------",
+            "Item Level: 74",
+            "--------",
+            "Bow Attacks fire an additional Arrow (implicit)",
+            "--------",
+            "118% increased Physical Damage",
+            "Adds 18 to 74 Lightning Damage",
+            "+18% to Fire Resistance"
+          ].join("\n"),
+          b: [
+            "Item Class: Bows",
+            "Rarity: Rare",
+            "Tempest Fletch",
+            "Dualstring Bow",
+            "--------",
+            "Quality: +20% (augmented)",
+            "Physical Damage: 88-168 (augmented)",
+            "Cold Damage: 24-48 (augmented)",
+            "Lightning Damage: 12-98 (augmented)",
+            "Critical Hit Chance: 6.40% (augmented)",
+            "Attacks per Second: 1.38 (augmented)",
+            "--------",
+            "Item Level: 81",
+            "--------",
+            "Bow Attacks fire an additional Arrow (implicit)",
+            "--------",
+            "152% increased Physical Damage",
+            "Adds 24 to 48 Cold Damage",
+            "Adds 12 to 98 Lightning Damage",
+            "10% increased Attack Speed",
+            "+1.40% to Critical Hit Chance"
+          ].join("\n")
+        },
+        ring: {
+          a: [
+            "Item Class: Rings",
+            "Rarity: Rare",
+            "Viper Band",
+            "Prismatic Ring",
+            "--------",
+            "Item Level: 78",
+            "--------",
+            "+10% to all Elemental Resistances (implicit)",
+            "--------",
+            "+78 to maximum Life",
+            "+34% to Fire Resistance",
+            "+29% to Cold Resistance",
+            "+19% to Chaos Resistance"
+          ].join("\n"),
+          b: [
+            "Item Class: Rings",
+            "Rarity: Rare",
+            "Storm Loop",
+            "Topaz Ring",
+            "--------",
+            "Item Level: 82",
+            "--------",
+            "+26% to Lightning Resistance (implicit)",
+            "--------",
+            "+96 to maximum Life",
+            "+14% to all Elemental Resistances",
+            "+38% to Cold Resistance",
+            "+25% to Chaos Resistance"
+          ].join("\n")
+        },
+        armour: {
+          a: [
+            "Item Class: Body Armours",
+            "Rarity: Rare",
+            "Dread Shroud",
+            "Sleek Jacket",
+            "--------",
+            "Quality: +20% (augmented)",
+            "Evasion Rating: 1184 (augmented)",
+            "Energy Shield: 312 (augmented)",
+            "--------",
+            "Item Level: 80",
+            "--------",
+            "+112 to maximum Life",
+            "+46 to Spirit",
+            "+36% to Lightning Resistance",
+            "+28% to Fire Resistance"
+          ].join("\n"),
+          b: ""
+        }
+      };
+
+      document.querySelectorAll("[data-preset]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var key = btn.getAttribute("data-preset");
+          if (!PRESETS[key]) return;
+          inputA.value = PRESETS[key].a;
+          inputB.value = PRESETS[key].b;
+          updateAll();
+        });
+      });
+
+      document.querySelectorAll("[data-clear]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          if (btn.getAttribute("data-clear") === "a") inputA.value = "";
+          else inputB.value = "";
+          updateAll();
+        });
+      });
+
+      document.getElementById("clear-all-btn").addEventListener("click", function () {
+        inputA.value = "";
+        inputB.value = "";
+        updateAll();
+      });
+
+      // Pre-load the Bow Upgrade example so visitors immediately see live results
+      inputA.value = PRESETS.bows.a;
+      inputB.value = PRESETS.bows.b;
+      updateAll();
+    })();
+  </script>
+</body>
+</html>

@@ -3,6 +3,9 @@
 > Open-source, local-first Path of Exile 2 build guide workspace, Path of Building 2 (PoB2) companion, and standalone MCP server with zero paid LLM API keys required.
 
 - Website: https://pathofassistant.ariftahab.dev/
+- Free Browser PoE 2 Ctrl+C Item DPS Calculator: https://pathofassistant.ariftahab.dev/dps-calculator/
+- Path of Building 2 (PoB2) AI Companion Guide: https://pathofassistant.ariftahab.dev/pob2-ai/
+- Path of Exile 2 MCP Server (12 Deterministic Tools): https://pathofassistant.ariftahab.dev/mcp/
 - 1-Minute Live Demo (YouTube): https://www.youtube.com/watch?v=Gkoc9WLpJpE
 - GitHub Repository: https://github.com/ariftahab/path-of-assistant
 - Latest Release (v1.1.0 — MCP Support): https://github.com/ariftahab/path-of-assistant/releases/tag/v1.1.0
