@@ -1,0 +1,42 @@
+name: Bug Report
+description: Report a bug in Path of Assistant (Web Workspace, PoB2 Sync, Passive Tree, DPS Parser, or MCP Server)
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Setup Mode
+      options:
+        - Full Hybrid Workspace (Web UI + Local CLI)
+        - Standalone MCP Server (stdio)
+        - Website / Browser DPS Calculator
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: OS & Local CLI / MCP Client
+      placeholder: "e.g. Windows 11, Python 3.12, Claude Code / Cursor / agy / gemini"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Paste any PoB2 share code, Ctrl+C item text, or command that reproduces the issue (remove any personal secrets).
+      placeholder: |
+        1. Open Path of Assistant
+        2. Import ...
+        3. See error ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs / Error Output
+      render: shell

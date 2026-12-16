@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Setup Guide (Full Hybrid Workspace)
+    url: https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md
+    about: Step-by-step installation guide for all 10 local AI CLIs
+  - name: MCP Server Setup Guide
+    url: https://github.com/ariftahab/path-of-assistant/blob/main/mcp-setup.md
+    about: Connect all 12 deterministic PoE 2 tools to Claude Desktop, Cursor, Antigravity, Codex, or Gemini CLI
+  - name: Browser PoE 2 Item DPS Calculator
+    url: https://pathofassistant.ariftahab.dev/dps-calculator/
+    about: Paste Ctrl+C items directly in your browser to calculate pDPS, eDPS, Total DPS, and resistances

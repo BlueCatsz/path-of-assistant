@@ -1,0 +1,25 @@
+name: Feature Request
+description: Suggest a new PoE 2 tool, PoB2 feature, UI improvement, or local CLI adapter
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve for PoE 2 players?
+      description: Describe the workflow gap or mechanics question you want supported.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: How should it work in the Full Hybrid Workspace and/or MCP Server?
+    validations:
+      required: true
+  - type: checkboxes
+    id: tos
+    attributes:
+      label: Safety Confirmation
+      options:
+        - label: This feature stays 100% ToS-safe (no game memory reading, file modification, or in-game automation).
+          required: true
