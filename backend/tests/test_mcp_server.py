@@ -46,6 +46,28 @@ def test_mcp_tools_registered():
     assert EXPECTED_TOOLS.issubset(names)
 
 
+def test_mcp_tool_schemas_and_annotations_complete():
+    tools = asyncio.run(mcp_server.mcp.list_tools())
+    for tool in tools:
+        assert tool.title, f"{tool.name} missing title"
+        assert tool.description and not tool.description.startswith(" "), (
+            f"{tool.name} has empty or leading-space description"
+        )
+        assert "\n    " not in tool.description, f"{tool.name} has indented description lines"
+        assert tool.annotations is not None, f"{tool.name} missing annotations"
+        ann = tool.annotations.model_dump(by_alias=True)
+        assert ann["readOnlyHint"] is True, f"{tool.name} should be readOnlyHint=True"
+        assert ann["destructiveHint"] is False, f"{tool.name} should be destructiveHint=False"
+        assert ann["idempotentHint"] is True, f"{tool.name} should be idempotentHint=True"
+        assert isinstance(ann["openWorldHint"], bool), f"{tool.name} missing openWorldHint"
+
+        schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None) or {}
+        for param_name, param_schema in (schema.get("properties") or {}).items():
+            assert param_schema.get("description"), (
+                f"{tool.name}.{param_name} missing JSON schema description"
+            )
+
+
 def test_mcp_tree_search_and_path():
     search = mcp_server.poe2_tree_search(query="Chaos Inoculation", node_type="keystone", limit=5)
     assert "results" in search

@@ -17,7 +17,9 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from pydantic import Field
 
 BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
@@ -27,6 +29,8 @@ try:
     from mcp.server.mcpserver import MCPServer as _MCPServer
 except ModuleNotFoundError:
     from mcp.server.fastmcp import FastMCP as _MCPServer  # type: ignore[no-redef]
+
+from mcp.types import ToolAnnotations
 
 from app.item_parser import parse_poe2_items
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build
@@ -46,26 +50,95 @@ from app.tools.wiki import (
 # Log strictly to stderr so stdout stays clean for MCP JSON-RPC frames.
 logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
 
+_OFFLINE_READONLY = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+)
+
+_NETWORK_READONLY = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
+)
+
 mcp = _MCPServer(
     "poe2-oracle",
     instructions=(
-        "Deterministic Path of Exile 2 (PoE 2) tools: offline v1.0 Passive Skill Tree "
-        "search & BFS pathing (5,422 nodes), poe2wiki.net MediaWiki/Cargo item & skill "
-        "queries, Ctrl+C item DPS & resistance parsing, Path of Building 2 (PoB2) "
-        "share-code/pobb.in/local XML import, and Mobalytics build parsing."
+        "Read-only deterministic Path of Exile 2 (PoE 2) build and mechanics server with "
+        "three tool groups: "
+        "(1) Offline v1.0 Passive Skill Tree (5,422 nodes): `poe2_tree_search` (discover nodes/ascendancies), "
+        "`poe2_tree_nearby` (explore clusters within N hops), `poe2_tree_path` (exact BFS route cost and summed stats). "
+        "(2) Live poe2wiki.net API (12h cache): `poe2_query_items` and `poe2_query_skills` (structured Cargo queries), "
+        "`poe2_wiki_search` (full-text mechanics/articles), `poe2_wiki_page` (full Markdown for an exact title). "
+        "(3) Gear & Build Parsers: `poe2_parse_items` (Ctrl+C clipboard DPS/resistances), "
+        "`poe2_import_pob` (PoB2 share codes or pobb.in/pastebin URLs), "
+        "`poe2_list_local_pob_builds` + `poe2_import_local_pob` (local desktop PoB2 XMLs, local stdio only), "
+        "and `poe2_parse_mobalytics` (mobalytics.gg PoE 2 build guides)."
     ),
 )
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Search PoE 2 Passive Skill Tree",
+    description=(
+        "Search the offline PoE 2 v1.0 Passive Skill Tree (5,422 nodes) by name, stat text, tier, class origin, or ascendancy.\n"
+        "Use when: discovering exact passive node names, inspecting Ascendancy nodes, or ranking candidates by point distance from a class start. "
+        "Use `poe2_tree_path` for multi-node routing cost or `poe2_tree_nearby` for nodes within N hops of an anchor.\n"
+        "Behavior: Read-only, offline, deterministic. Returns `tree_version`, `total_matches`, and `results` "
+        "(`id`, `name`, `type`, `stats`, optional `points_from_start`/`ascendancy`). Pass main-tree `results[].name` to `poe2_tree_path`."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
 def poe2_tree_search(
-    query: str | None = None,
-    node_type: Literal["all", "keystone", "notable", "ascendancy", "small"] = "all",
-    class_origin: str | None = None,
-    ascendancy: str | None = None,
-    limit: int = 12,
+    query: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Case-insensitive keywords matched against node names and stats (all 2+ char tokens must match; "
+                "e.g. 'Chaos Inoculation', 'maximum energy shield', 'attack speed'). Omit to list top nodes matching other filters."
+            )
+        ),
+    ] = None,
+    node_type: Annotated[
+        Literal["all", "keystone", "notable", "ascendancy", "small"],
+        Field(
+            description=(
+                "Passive tier filter. Default 'all' searches main-tree nodes and major ascendancies while excluding "
+                "small ascendancy travel nodes. Ignored when `ascendancy` is provided."
+            )
+        ),
+    ] = "all",
+    class_origin: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional starting class, ascendancy, or main-tree node name used to compute `points_from_start` "
+                "and sort ties by distance. Valid classes: Witch, Sorceress, Ranger, Huntress, Monk, Mercenary, "
+                "Warrior, Marauder, Duelist, Shadow, Templar, Druid."
+            )
+        ),
+    ] = None,
+    ascendancy: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional case-insensitive ascendancy substring filter (e.g. 'Deadeye', 'Stormweaver', 'Invoker', "
+                "'Infernalist', 'Titan', 'Chronomancer'). Restricts results to matching ascendancy nodes."
+            )
+        ),
+    ] = None,
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=25,
+            description="Maximum number of matching nodes to return (1-25, default 12).",
+        ),
+    ] = 12,
 ) -> dict[str, Any]:
-    """Search the offline PoE 2 v1.0 Passive Skill Tree (5,422 nodes) by name, stat text, type, class origin, or ascendancy."""
     return get_passive_tree().search_nodes(
         query=query,
         node_type=node_type,
@@ -75,20 +148,92 @@ def poe2_tree_search(
     )
 
 
-@mcp.tool()
-def poe2_tree_path(start: str, targets: list[str]) -> dict[str, Any]:
-    """Compute the exact BFS shortest passive tree path, passive point cost, and summed route stats from a starting class or node to one or more target nodes."""
+@mcp.tool(
+    title="Plan Shortest PoE 2 Passive Tree Path",
+    description=(
+        "Compute the exact BFS shortest main-tree passive route, passive point cost, and summed stats from a starting class or node to 1-8 target nodes.\n"
+        "Use when: calculating exact passive point budgets or aggregating travel and target stats. "
+        "Do not use for Ascendancy sub-tree nodes (`poe2_tree_search` with `ascendancy`) or open-ended discovery (`poe2_tree_search` / `poe2_tree_nearby`).\n"
+        "Behavior: Read-only, offline, deterministic BFS (excludes free class start from `total_passive_points`). "
+        "Returns `total_passive_points`, `targets_reached`, `not_found`, `notables_and_keystones_on_path`, "
+        "`jewel_sockets_on_path`, and `aggregated_stats`, or `error` if unresolved."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
+def poe2_tree_path(
+    start: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description=(
+                "Starting class name (e.g. 'Witch', 'Ranger', 'Monk'), ascendancy name (mapped to its base class, "
+                "e.g. 'Deadeye'), or exact main-tree node name."
+            ),
+        ),
+    ],
+    targets: Annotated[
+        list[str],
+        Field(
+            min_length=1,
+            max_length=8,
+            description=(
+                "1 to 8 target main-tree Keystone, Notable, or passive node names (e.g. ['Chaos Inoculation', 'Mind Over Matter']). "
+                "Ascendancy sub-tree nodes are not reachable on the main graph."
+            ),
+        ),
+    ],
+) -> dict[str, Any]:
     return get_passive_tree().plan_path(start=start, targets=targets)
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Find Nearby PoE 2 Passive Notables",
+    description=(
+        "Find reachable main-tree Keystones and Notables within a fixed passive-point radius of an anchor node or class start.\n"
+        "Use when: exploring efficient passive upgrades near an already-allocated node or class start within a tight point budget. "
+        "Use `poe2_tree_search` for tree-wide searches or `poe2_tree_path` for multi-target routing.\n"
+        "Behavior: Read-only, offline, deterministic BFS. Returns `anchor`, `count`, and `nearby_nodes` sorted by ascending "
+        "`distance_points` (Keystones first on ties), or `error` if `anchor` is unresolved. Pass chosen names to `poe2_tree_path`."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
 def poe2_tree_nearby(
-    anchor: str,
-    max_distance: int = 8,
-    stat_filter: str | None = None,
-    limit: int = 12,
+    anchor: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description=(
+                "Anchor on the main tree: class name (e.g. 'Monk'), ascendancy name (e.g. 'Invoker'), "
+                "or exact passive node name (e.g. 'Chaos Inoculation')."
+            ),
+        ),
+    ],
+    max_distance: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=20,
+            description="Maximum BFS hop radius in passive points from `anchor` (1-20, default 8).",
+        ),
+    ] = 8,
+    stat_filter: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional case-insensitive keywords required in node name or stats (e.g. 'crit', 'evasion', "
+                "'lightning penetration'). Omit to list all nearby Keystones and Notables."
+            )
+        ),
+    ] = None,
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=25,
+            description="Maximum number of nearby nodes to return (1-25, default 12).",
+        ),
+    ] = 12,
 ) -> dict[str, Any]:
-    """Find notable/keystone passive nodes within `max_distance` hops of an anchor node or class start, optionally filtered by stat text."""
     return get_passive_tree().find_nearby_notables(
         anchor=anchor,
         max_distance=max_distance,
@@ -97,27 +242,118 @@ def poe2_tree_nearby(
     )
 
 
-@mcp.tool()
-async def poe2_wiki_search(query: str, limit: int = 5) -> dict[str, Any]:
-    """Search official poe2wiki.net MediaWiki pages for PoE 2 mechanics, items, skills, or bosses."""
+@mcp.tool(
+    title="Search poe2wiki.net Articles",
+    description=(
+        "Full-text search across poe2wiki.net MediaWiki pages for PoE 2 mechanics, bosses, ailments, quests, currencies, or exact article titles.\n"
+        "Use when: finding authoritative mechanics pages or resolving exact titles before calling `poe2_wiki_page`. "
+        "Prefer `poe2_query_items` for filtered item lookups, `poe2_query_skills` for active skills, and `poe2_tree_search` for offline passives.\n"
+        "Behavior: Read-only live HTTP call to poe2wiki.net MediaWiki API (cached 12h). "
+        "Returns `results` (`title`, `url`, `snippet`) and `cached`. Pass `results[].title` to `poe2_wiki_page`."
+    ),
+    annotations=_NETWORK_READONLY,
+)
+async def poe2_wiki_search(
+    query: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description=(
+                "Full-text search query for poe2wiki.net (e.g. 'Freeze mechanics', 'Trial of the Sekhemas', "
+                "'Spirit', 'Support Gem')."
+            ),
+        ),
+    ],
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=8,
+            description="Maximum number of wiki search results to return (1-8, default 5).",
+        ),
+    ] = 5,
+) -> dict[str, Any]:
     return await search_poe2_wiki(query, limit=limit)
 
 
-@mcp.tool()
-async def poe2_wiki_page(title: str) -> dict[str, Any]:
-    """Fetch the full text and metadata of an exact poe2wiki.net page title."""
+@mcp.tool(
+    title="Fetch poe2wiki.net Page Content",
+    description=(
+        "Fetch the full Markdown text and stat tables of one exact poe2wiki.net article.\n"
+        "Use when: reading full formulas, gem scaling tables, unique mechanics, or boss info once the exact title is known "
+        "(from `poe2_wiki_search`, `poe2_query_items`, or `poe2_query_skills`). Do not use for fuzzy search; call `poe2_wiki_search` first.\n"
+        "Behavior: Read-only live HTTP call to poe2wiki.net Parse API (cached 12h, follows redirects, truncates very long pages). "
+        "Returns `title`, `url`, `content`, `truncated`, and `cached`, or `error` if not found."
+    ),
+    annotations=_NETWORK_READONLY,
+)
+async def poe2_wiki_page(
+    title: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description=(
+                "Exact poe2wiki.net page title (e.g. 'Freeze', 'Spark', 'Ingenuity', 'Chaos Inoculation'). "
+                "Redirects are followed automatically."
+            ),
+        ),
+    ],
+) -> dict[str, Any]:
     return await get_poe2_wiki_page(title)
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Query PoE 2 Items Database (Cargo)",
+    description=(
+        "Query structured in-game PoE 2 items (uniques, bases, weapons, armour, jewellery) via the poe2wiki.net Cargo database.\n"
+        "Use when: filtering items by partial name, item class, exact rarity, or stat substring (provide at least one filter). "
+        "Do not use to compute DPS on a pasted player item (`poe2_parse_items`) or general mechanics (`poe2_wiki_search`).\n"
+        "Behavior: Read-only live HTTP Cargo query to poe2wiki.net (cached 12h, in-game items only). "
+        "Returns `count` and `items` (`name`, `url`, `class`, `rarity`, `base_item`, `required_level`, `implicit`, `explicit`, `stats`, `drop_info`). "
+        "Pass `items[].name` to `poe2_wiki_page` for full wiki notes."
+    ),
+    annotations=_NETWORK_READONLY,
+)
 async def poe2_query_items(
-    name: str | None = None,
-    item_class: str | None = None,
-    rarity: str | None = None,
-    stat_contains: str | None = None,
-    limit: int = 8,
+    name: Annotated[
+        str | None,
+        Field(
+            description="Optional partial item name substring (SQL LIKE match; e.g. 'Ingenuity', 'Dualstring', 'Astramentis')."
+        ),
+    ] = None,
+    item_class: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional partial PoE 2 item class filter (e.g. 'Bows', 'Quarterstaves', 'Body Armours', "
+                "'Belts', 'Rings', 'Amulets', 'Foci', 'Jewels')."
+            )
+        ),
+    ] = None,
+    rarity: Annotated[
+        Literal["Normal", "Magic", "Rare", "Unique"] | None,
+        Field(
+            description="Optional exact item rarity filter ('Normal', 'Magic', 'Rare', or 'Unique'). Omit to match all rarities."
+        ),
+    ] = None,
+    stat_contains: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional substring matched against implicit, explicit, or combined item stats "
+                "(e.g. 'Spirit', 'Skill Speed', 'Chaos Resistance', 'Equipped Rings')."
+            )
+        ),
+    ] = None,
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=15,
+            description="Maximum number of matching items to return (1-15, default 8).",
+        ),
+    ] = 8,
 ) -> dict[str, Any]:
-    """Query the poe2wiki.net Cargo item database by name, item class, rarity, or stat substring."""
     return await query_poe2_items(
         name=name,
         item_class=item_class,
@@ -127,14 +363,46 @@ async def poe2_query_items(
     )
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Query PoE 2 Active Skills Database (Cargo)",
+    description=(
+        "Query structured PoE 2 active skill gems by partial name, weapon restriction, or stat/description text via the poe2wiki.net Cargo database.\n"
+        "Use when: looking up active skills, weapon requirements, cast times, or ailment synergies (provide at least one filter). "
+        "Do not use for support gems or full level-by-level scaling tables (use `poe2_wiki_search` + `poe2_wiki_page`).\n"
+        "Behavior: Read-only live HTTP Cargo query to poe2wiki.net (cached 12h). "
+        "Returns `count` and `skills` (`name`, `url`, `description`, `stats`, `cast_time`, `weapon_restriction`). "
+        "Pass `skills[].name` to `poe2_wiki_page` for full scaling tables."
+    ),
+    annotations=_NETWORK_READONLY,
+)
 async def poe2_query_skills(
-    name: str | None = None,
-    weapon_restriction: str | None = None,
-    stat_contains: str | None = None,
-    limit: int = 8,
+    name: Annotated[
+        str | None,
+        Field(
+            description="Optional partial active skill name substring (e.g. 'Spark', 'Lightning Arrow', 'Tempest Flurry', 'Herald')."
+        ),
+    ] = None,
+    weapon_restriction: Annotated[
+        str | None,
+        Field(
+            description="Optional partial weapon/item-class restriction filter (e.g. 'Bow', 'Quarterstaff', 'Crossbow', 'Mace', 'Spear', 'Unarmed')."
+        ),
+    ] = None,
+    stat_contains: Annotated[
+        str | None,
+        Field(
+            description="Optional substring matched against skill description and stats (e.g. 'Freeze', 'Shock', 'Chain', 'Projectile', 'Armour Break')."
+        ),
+    ] = None,
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=15,
+            description="Maximum number of matching skills to return (1-15, default 8).",
+        ),
+    ] = 8,
 ) -> dict[str, Any]:
-    """Query the poe2wiki.net Cargo skill gem database by name, weapon restriction, or stat substring."""
     return await query_poe2_skills(
         name=name,
         item_class_restriction=weapon_restriction,
@@ -143,35 +411,122 @@ async def poe2_query_skills(
     )
 
 
-@mcp.tool()
-def poe2_parse_items(raw_text: str) -> dict[str, Any]:
-    """Deterministically parse one or more PoE 2 Ctrl+C item text blocks (exact pDPS, eDPS, Total DPS, crit, defences, and resistances)."""
+@mcp.tool(
+    title="Parse PoE 2 Ctrl+C Item Text",
+    description=(
+        "Deterministically parse one or more raw PoE 2 Ctrl+C clipboard item blocks into exact weapon DPS, crit, defences, and resistances.\n"
+        "Use when: a user pastes raw in-game item text to calculate pDPS, eDPS, Total DPS, Armour/Evasion/ES, or compare upgrades. "
+        "Do not use for wiki item lookups (`poe2_query_items`) or PoB2 character imports (`poe2_import_pob`).\n"
+        "Behavior: Read-only, offline, pure deterministic calculation (no network calls). "
+        "Returns `count` and `items` with parsed metadata, `dps`, `defences`, `resistances`, and mod lines."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
+def poe2_parse_items(
+    raw_text: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description=(
+                "Raw PoE 2 item clipboard text copied via Ctrl+C in-game (with 'Item Class:', 'Rarity:', and '--------' separators; "
+                "supports multiple items and localized client headers)."
+            ),
+        ),
+    ],
+) -> dict[str, Any]:
     items = parse_poe2_items(raw_text)
     return {"count": len(items), "items": items}
 
 
-@mcp.tool()
-async def poe2_import_pob(code_or_url: str) -> dict[str, Any]:
-    """Import a Path of Building 2 (PoB2) share code, pobb.in URL, or pastebin.com URL. Returns authoritative <PlayerStat> values (DPS, Life/ES/Spirit, EHP, Act-adjusted resistances), <Config>, items, skills, and passives."""
+@mcp.tool(
+    title="Import Path of Building 2 Share Code or URL",
+    description=(
+        "Import a Path of Building 2 (PoB2) character from a base64 share code, pobb.in URL, or pastebin.com URL.\n"
+        "Use when: analyzing a full PoB2 build with authoritative `<PlayerStat>` metrics (DPS, Life/ES/Spirit, EHP, Act-adjusted resistances), "
+        "`<Config>`, gear, skills, and passives (works in both local and hosted/Docker runs). "
+        "Use `poe2_import_local_pob` for local desktop `.xml` files or `poe2_parse_mobalytics` for Mobalytics guides.\n"
+        "Behavior: Read-only; fetches allowlisted `pobb.in`/`pastebin.com` HTTPS links (max 2 MB, no redirects) or decodes raw share codes, "
+        "then enriches icons via `poe2wiki.net` (non-fatal). Raises a validation error on disallowed URLs or malformed codes."
+    ),
+    annotations=_NETWORK_READONLY,
+)
+async def poe2_import_pob(
+    code_or_url: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description=(
+                "Raw PoB2 base64/zlib share code, `https://pobb.in/...` URL, or `https://pastebin.com/...` URL. "
+                "Other URL hosts and HTTP redirects are rejected."
+            ),
+        ),
+    ],
+) -> dict[str, Any]:
     return await import_pob2_build(code_or_url)
 
 
-@mcp.tool()
+@mcp.tool(
+    title="List Local Path of Building 2 Builds",
+    description=(
+        "List saved local Path of Building 2 (.xml) build files on the host machine, sorted newest-first.\n"
+        "Use when: discovering saved desktop PoB2 files in a local stdio session before calling `poe2_import_local_pob`. "
+        "In remote/hosted container sessions without mounted Documents folders, returns `count: 0`; use `poe2_import_pob` instead.\n"
+        "Behavior: Read-only local scan of OS-localized `Documents/Path of Building (PoE2)/Builds` (or `POB2_BUILDS_DIR`). "
+        "Returns `count` and `builds` (`name`, `path`, `modified_at`). Pass `builds[].path` to `poe2_import_local_pob`."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
 def poe2_list_local_pob_builds() -> dict[str, Any]:
-    """List saved local Path of Building 2 (.xml) build files found in the user's Documents/Path of Building (PoE2)/Builds folders."""
     builds = find_local_pob2_builds()
     return {"count": len(builds), "builds": builds}
 
 
-@mcp.tool()
-async def poe2_import_local_pob(file_path: str | None = None) -> dict[str, Any]:
-    """Read and parse the most recently modified (or specified `file_path`) local Path of Building 2 XML build file."""
+@mcp.tool(
+    title="Import Local Path of Building 2 XML File",
+    description=(
+        "Read and parse a saved local Path of Building 2 (.xml) build file from the user's desktop PoB2 Builds folder.\n"
+        "Use when: loading the user's newest or chosen local PoB2 character in a local stdio session without exporting a share code. "
+        "Do not use in remote/hosted sessions (`poe2_import_pob` works anywhere).\n"
+        "Behavior: Read-only local file read (restricted strictly to paths discovered by `poe2_list_local_pob_builds`) plus non-fatal "
+        "`poe2wiki.net` icon enrichment. Returns authoritative `<PlayerStat>`, `<Config>`, items, skills, passives, and `local_file`, "
+        "or raises an error if no builds exist or `file_path` is outside the discovered list."
+    ),
+    annotations=_NETWORK_READONLY,
+)
+async def poe2_import_local_pob(
+    file_path: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional exact `path` returned by `poe2_list_local_pob_builds`. Omit (null) to load the most recently modified "
+                "local PoB2 `.xml` file. Arbitrary paths outside discovered PoB2 Builds directories are rejected."
+            )
+        ),
+    ] = None,
+) -> dict[str, Any]:
     return await import_local_pob2_xml(file_path=file_path)
 
 
-@mcp.tool()
-async def poe2_parse_mobalytics(url: str) -> dict[str, Any]:
-    """Fetch and parse a https://mobalytics.gg/poe-2/builds/... build guide directly over HTTP (no API keys required)."""
+@mcp.tool(
+    title="Parse Mobalytics PoE 2 Build Guide",
+    description=(
+        "Fetch and parse a public Mobalytics Path of Exile 2 build guide page into structured gear, skill links, passives, and guide notes.\n"
+        "Use when: inspecting a `https://mobalytics.gg/poe-2/builds/...` guide URL. "
+        "Use `poe2_import_pob` for `pobb.in`/`pastebin.com`/PoB2 share codes or `poe2_wiki_page` for wiki articles.\n"
+        "Behavior: Read-only live HTTP GET to `mobalytics.gg` (no API keys required, cached). "
+        "Returns class/ascendancy, equipment slots, skill groups, passive tree nodes, and notes, or raises a validation/HTTP error."
+    ),
+    annotations=_NETWORK_READONLY,
+)
+async def poe2_parse_mobalytics(
+    url: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description="Full public Mobalytics PoE 2 build URL starting with `https://mobalytics.gg/poe-2/builds/...`.",
+        ),
+    ],
+) -> dict[str, Any]:
     return await fetch_and_parse_mobalytics_build(url)
 
 
