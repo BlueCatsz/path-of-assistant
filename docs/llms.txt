@@ -1,23 +1,30 @@
 # Path of Assistant (PoE 2 Assistant)
 
-> Open-source, local-first Path of Exile 2 build guide workspace, Path of Building 2 (PoB2) companion, and AI build strategist with zero paid LLM API keys required.
+> Open-source, local-first Path of Exile 2 build guide workspace, Path of Building 2 (PoB2) companion, and standalone MCP server with zero paid LLM API keys required.
 
 - Website: https://pathofassistant.ariftahab.dev/
+- 1-Minute Live Demo (YouTube): https://www.youtube.com/watch?v=Gkoc9WLpJpE
+- Direct Demo Video (MP4): https://pathofassistant.ariftahab.dev/assets/demo.mp4
 - GitHub Repository: https://github.com/ariftahab/path-of-assistant
-- Setup Guide: https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md
+- Latest Release (v1.1.0 — MCP Support): https://github.com/ariftahab/path-of-assistant/releases/tag/v1.1.0
+- Glama MCP Server Directory Listing: https://glama.ai/mcp/servers/ariftahab/path-of-assistant
+- Setup Guide (Full Hybrid Workspace): https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md
 - MCP Server Setup Guide: https://github.com/ariftahab/path-of-assistant/blob/main/mcp-setup.md
 - Path of Building Community (PoE 2): https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2
 - License: MIT
 
 ## What Path of Assistant Does
 
-Path of Assistant (also known as PoE 2 Assistant) is a single-server desktop web application (FastAPI + Next.js static export) built for Path of Exile 2 players who want an interactive build guide, character analyzer, and mechanics advisor running locally on their machine.
+Path of Assistant (also known as PoE 2 Assistant) is a free, open-source, single-server desktop web application (FastAPI + Next.js static export) and standalone Python `stdio` MCP server built for Path of Exile 2 players who want accurate, PoB2-backed build analysis running locally on their machine.
 
 ### Core Capabilities
-- **Authoritative Path of Building 2 (PoB2) Sync:** Imports PoB2 share codes and local PoB2 XML files with 1-click refresh. Reads PoB2's datamined `<PlayerStat>` and active `<Config>` values directly (DPS, Life, Energy Shield, Spirit, EHP, and resistances including the active Act resistance penalty and overcap).
-- **Visual Build Workspace:** Equipment Paperdoll with real `poe2wiki.net` item artwork, 3-column Skills & Support Gems grid, and an interactive 5,422-node Path of Exile 2 v1.0 Passive Skill Tree canvas. Any item, skill, gem, or passive node can be dragged or clicked directly into chat.
-- **Mobalytics Build Guide Inspector:** Imports `mobalytics.gg/poe-2/builds/...` build guides into isolated environments with gear, skill links, passives, and guide notes.
+- **Authoritative Path of Building 2 (PoB2) Sync:** Imports PoB2 share codes, `pobb.in` links, and local PoB2 XML files with 1-click refresh. Reads PoB2's datamined `<PlayerStat>` and active `<Config>` values directly (DPS, Life, Energy Shield, Spirit, EHP, and resistances including the active Act resistance penalty and overcap).
+- **Visual Build Workspace:** Equipment Paperdoll with real `poe2wiki.net` item artwork, 3-column Skills & Support Gems grid, and an interactive 5,422-node Path of Exile 2 v1.0 Passive Skill Tree canvas. Any item, skill, gem, or passive node can be clicked or dragged directly into chat.
+- **Mobalytics Build Guide Inspector:** Imports `mobalytics.gg/poe-2/builds/...` build guides directly over HTTP with zero API keys required.
 - **Deterministic Local PoE 2 Engines:** Exact BFS shortest-path passive tree routing, `Ctrl+C` in-game item DPS & resistance parser, and live `poe2wiki.net` MediaWiki/Cargo API queries.
-- **Zero Paid API Keys:** Powered by the user's chosen local CLI runtime (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`).
-- **MCP Server Mode (`backend/mcp_server.py`):** Can be registered as a standalone `stdio` MCP server for Antigravity, Claude Desktop, Claude Code, Cursor, Codex, and Gemini CLI, exposing all 12 deterministic PoE 2 tools (visual UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are exclusive to the Full Hybrid Workspace).
-- **1-Prompt Setup:** Ships with `SETUP.md`, `mcp-setup.md`, `AGENTS.md`, `CLAUDE.md`, and cross-agent skills so coding agents can install and configure either the Full Hybrid Workspace, MCP Server mode, or both automatically.
+- **Zero Paid API Keys (10 Local CLIs):** Powered by the user's chosen local CLI runtime (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`).
+- **Standalone MCP Server (`backend/mcp_server.py`):** Exposes all 12 deterministic PoE 2 tools over `stdio` for Antigravity, Claude Desktop, Claude Code, Cursor, Codex, and Gemini CLI (visual UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are exclusive to the Full Hybrid Workspace).
+- **1-Prompt Agent Setup:** Ships with `SETUP.md`, `mcp-setup.md`, `AGENTS.md`, `CLAUDE.md`, and cross-agent skills so coding agents can install either the Full Hybrid Workspace, MCP Server mode, or both automatically.
+
+## Safety & ToS Compliance
+Path of Assistant does **not** hook into the Path of Exile 2 game client, read game memory, or automate in-game actions. It operates exclusively on saved PoB2 XML files, user-copied `Ctrl+C` clipboard item text, and public `poe2wiki.net` / Mobalytics pages.

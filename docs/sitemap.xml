@@ -2,10 +2,11 @@
 <urlset
   xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
   xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+  xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"
 >
   <url>
     <loc>https://pathofassistant.ariftahab.dev/</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-17</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
@@ -20,5 +21,27 @@
       <image:loc>https://pathofassistant.ariftahab.dev/assets/screen-tree.png</image:loc>
       <image:title>Path of Assistant — Interactive 5,422-Node Path of Exile 2 Passive Skill Tree</image:title>
     </image:image>
+    <video:video>
+      <video:thumbnail_loc>https://pathofassistant.ariftahab.dev/assets/screen-equipment.png</video:thumbnail_loc>
+      <video:title>Path of Assistant — Free Open-Source Path of Exile 2 &amp; PoB2 AI Companion (1-Minute Demo)</video:title>
+      <video:description>Live 1-minute walkthrough of Path of Assistant for Path of Exile 2: 1-click Path of Building 2 sync, Equipment Paperdoll with Act resistance penalty analysis, Skills &amp; Support Gem optimization, interactive 5,422-node Passive Skill Tree, Ctrl+C item DPS comparison, 10 local AI CLIs with zero paid API keys, and standalone MCP Server.</video:description>
+      <video:content_loc>https://pathofassistant.ariftahab.dev/assets/demo.mp4</video:content_loc>
+      <video:player_loc>https://www.youtube.com/embed/Gkoc9WLpJpE</video:player_loc>
+      <video:duration>62</video:duration>
+      <video:publication_date>2026-12-17T00:55:00+03:00</video:publication_date>
+      <video:family_friendly>yes</video:family_friendly>
+      <video:tag>Path of Exile 2</video:tag>
+      <video:tag>PoE 2</video:tag>
+      <video:tag>Path of Building 2</video:tag>
+      <video:tag>PoB2</video:tag>
+      <video:tag>MCP Server</video:tag>
+      <video:tag>Open Source</video:tag>
+    </video:video>
+  </url>
+  <url>
+    <loc>https://pathofassistant.ariftahab.dev/llms.txt</loc>
+    <lastmod>2026-12-17</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
   </url>
 </urlset>
