@@ -4,7 +4,6 @@
 
 - Website: https://pathofassistant.ariftahab.dev/
 - 1-Minute Live Demo (YouTube): https://www.youtube.com/watch?v=Gkoc9WLpJpE
-- Direct Demo Video (MP4): https://pathofassistant.ariftahab.dev/assets/demo.mp4
 - GitHub Repository: https://github.com/ariftahab/path-of-assistant
 - Latest Release (v1.1.0 — MCP Support): https://github.com/ariftahab/path-of-assistant/releases/tag/v1.1.0
 - Glama MCP Server Directory Listing: https://glama.ai/mcp/servers/ariftahab/path-of-assistant

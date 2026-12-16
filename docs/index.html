@@ -27,9 +27,9 @@
   <meta property="og:image:height" content="1800" />
   <meta property="og:image:alt" content="Path of Assistant (PoE 2 Assistant) workspace showing Equipment Paperdoll, PoB2 calculated stats, and AI build guide chat" />
   <meta property="og:url" content="https://pathofassistant.ariftahab.dev/" />
-  <meta property="og:video" content="https://pathofassistant.ariftahab.dev/assets/demo.mp4" />
-  <meta property="og:video:secure_url" content="https://pathofassistant.ariftahab.dev/assets/demo.mp4" />
-  <meta property="og:video:type" content="video/mp4" />
+  <meta property="og:video" content="https://www.youtube.com/embed/Gkoc9WLpJpE" />
+  <meta property="og:video:secure_url" content="https://www.youtube.com/embed/Gkoc9WLpJpE" />
+  <meta property="og:video:type" content="text/html" />
   <meta property="og:video:width" content="1920" />
   <meta property="og:video:height" content="1080" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -112,8 +112,8 @@
         ],
         "uploadDate": "2026-12-17T00:55:00+03:00",
         "duration": "PT1M2S",
-        "contentUrl": "https://pathofassistant.ariftahab.dev/assets/demo.mp4",
         "embedUrl": "https://www.youtube.com/embed/Gkoc9WLpJpE",
+        "url": "https://www.youtube.com/watch?v=Gkoc9WLpJpE",
         "sameAs": "https://www.youtube.com/watch?v=Gkoc9WLpJpE",
         "inLanguage": "en",
         "isAccessibleForFree": true,
@@ -597,11 +597,88 @@
       cursor: default;
     }
 
-    .stage-viewport video {
+    .yt-lite {
+      position: relative;
       display: block;
       width: 100%;
       aspect-ratio: 16 / 9;
       background: #070405;
+      overflow: hidden;
+    }
+
+    .yt-lite img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: brightness(0.76);
+      transition: transform 240ms ease, filter 240ms ease;
+    }
+
+    .yt-lite:hover img {
+      transform: scale(1.015);
+      filter: brightness(0.86);
+    }
+
+    .yt-play-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      background: radial-gradient(circle at 50% 50%, rgba(7, 4, 5, 0.16), rgba(7, 4, 5, 0.6));
+      border: 0;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+      color: var(--gold);
+    }
+
+    .yt-play-circle {
+      width: 84px;
+      height: 84px;
+      border-radius: 999px;
+      background: rgba(15, 8, 9, 0.9);
+      border: 2px solid var(--gold);
+      box-shadow: 0 0 42px rgba(223, 186, 120, 0.42), 0 12px 32px rgba(0, 0, 0, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 160ms ease, background-color 160ms ease;
+    }
+
+    .yt-play-overlay:hover .yt-play-circle {
+      transform: scale(1.07);
+      background: rgba(158, 42, 43, 0.92);
+    }
+
+    .yt-play-circle svg {
+      width: 34px;
+      height: 34px;
+      margin-left: 4px;
+      fill: #f7dca6;
+    }
+
+    .yt-play-label {
+      padding: 8px 20px;
+      border-radius: 999px;
+      background: rgba(10, 5, 6, 0.92);
+      border: 1px solid var(--border-brass);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #f7dca6;
+    }
+
+    .yt-lite iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
     }
 
     .stage-viewport {
@@ -1280,7 +1357,7 @@
               role="tab"
               aria-selected="true"
               data-kind="video"
-              data-src="assets/demo.mp4"
+              data-src="https://www.youtube.com/watch?v=Gkoc9WLpJpE"
               data-title="1-Minute Live Demo Walkthrough"
               data-desc="1-click PoB2 import, live Act-penalty gear Q&amp;A, support gem optimization, Passive Tree routing, and Ctrl+C bow DPS comparison."
             >
@@ -1336,15 +1413,23 @@
             </div>
 
             <div class="stage-viewport video-mode" id="stage-viewport">
-              <video
-                id="stage-video"
-                controls
-                playsinline
-                preload="metadata"
-                poster="assets/screen-equipment.png?v=2"
-              >
-                <source src="assets/demo.mp4" type="video/mp4" />
-              </video>
+              <div class="yt-lite" id="stage-video" data-yt-id="Gkoc9WLpJpE">
+                <img
+                  src="assets/screen-equipment.png?v=2"
+                  alt="Path of Assistant 1-Minute Live Demo Video Thumbnail"
+                />
+                <button
+                  type="button"
+                  class="yt-play-overlay"
+                  id="yt-play-btn"
+                  aria-label="Play 1-Minute Path of Assistant Demo Video on YouTube"
+                >
+                  <span class="yt-play-circle">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+                  </span>
+                  <span class="yt-play-label">Play 1-Min Demo (YouTube)</span>
+                </button>
+              </div>
               <img
                 id="stage-img"
                 src="assets/screen-equipment.png?v=2"
@@ -1791,12 +1876,35 @@
       var tabs = document.querySelectorAll(".stage-tab");
       var stageImg = document.getElementById("stage-img");
       var stageVideo = document.getElementById("stage-video");
+      var ytPlayBtn = document.getElementById("yt-play-btn");
       var stageLabel = document.getElementById("stage-chrome-label");
       var captionTitle = document.getElementById("stage-caption-title");
       var captionDesc = document.getElementById("stage-caption-desc");
       var stageViewport = document.getElementById("stage-viewport");
       var stageZoomBtn = document.getElementById("stage-zoom-btn");
       var activeKind = "video";
+
+      function stopYouTubeEmbed() {
+        if (!stageVideo) return;
+        var iframe = stageVideo.querySelector("iframe");
+        if (iframe) iframe.remove();
+        if (ytPlayBtn) ytPlayBtn.style.display = "flex";
+      }
+
+      if (ytPlayBtn && stageVideo) {
+        ytPlayBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var ytId = stageVideo.getAttribute("data-yt-id");
+          if (!ytId) return;
+          var iframe = document.createElement("iframe");
+          iframe.src = "https://www.youtube.com/embed/" + ytId + "?autoplay=1&rel=0&modestbranding=1";
+          iframe.title = "Path of Assistant — 1-Minute Live Demo";
+          iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+          iframe.allowFullscreen = true;
+          ytPlayBtn.style.display = "none";
+          stageVideo.appendChild(iframe);
+        });
+      }
 
       tabs.forEach(function (tab) {
         tab.addEventListener("click", function () {
@@ -1813,10 +1921,8 @@
             if (stageZoomBtn) stageZoomBtn.style.display = "none";
             stageViewport.classList.add("video-mode");
           } else {
-            if (stageVideo) {
-              stageVideo.pause();
-              stageVideo.style.display = "none";
-            }
+            stopYouTubeEmbed();
+            if (stageVideo) stageVideo.style.display = "none";
             stageImg.src = tab.getAttribute("data-src");
             stageImg.alt = tab.getAttribute("data-title");
             stageImg.style.display = "block";
