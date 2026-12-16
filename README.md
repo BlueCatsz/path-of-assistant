@@ -4,7 +4,9 @@
 
 **Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) plus deterministic PoE 2 engines.
 
-![Path of Assistant Workspace](assets/screenshot.jpg)
+[![Watch the 1-Minute Path of Assistant Live Demo](assets/demo-thumbnail.jpg)](https://pathofassistant.ariftahab.dev/#workspace)
+
+> **▶ [Watch the 1-minute live demo](https://pathofassistant.ariftahab.dev/#workspace)** — 1-click PoB2 import, live Act resistance analysis, support gem optimization, Passive Skill Tree routing, and `Ctrl+C` item DPS comparison.
 
 ---
 
