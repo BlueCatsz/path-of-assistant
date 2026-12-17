@@ -1,8 +1,10 @@
 """Translate a non-English PoE 2 Ctrl+C item into the English text Path of Building 2 reads.
 
 PoB2 parses items with English patterns only, so a copy from a Turkish (or any
-non-English) client gives it nothing to work with. The configured CLI translates
-the item once; the result is only used when it passes deterministic checks:
+non-English) client gives it nothing to work with. The game's own text table
+(``app.item_text_table``) translates it first, instantly. Only an item with lines
+the table does not know goes to the configured CLI, once; every translation is
+used only when it passes deterministic checks:
 
 * the English text has the Ctrl+C structure (``Item Class:``, ``Rarity:``, the
   same number of ``--------`` sections), and
@@ -208,6 +210,34 @@ def _cache_put(key: str, value: str) -> None:
             logger.info("Could not save item translation cache: %s", exc)
 
 
+def translate_item_offline(item_text: str, language: str = "turkish") -> dict[str, Any]:
+    """Translate with the game's own text table (instant, no LLM).
+
+    ``{"ok": True, "text": ...}`` only when every line is known and the checks pass;
+    otherwise ``{"ok": False, "unknown": [lines], "error": ...}``.
+    """
+    from app.item_text_table import load_table
+
+    source = strip_advanced_headers(item_text)
+    if is_english_item(source):
+        return {"ok": True, "text": source, "source": "english"}
+    table = load_table(language)
+    if table is None:
+        return {"ok": False, "unknown": [], "error": f"No {language} item text table."}
+    translated, unknown = table.translate(source)
+    if unknown:
+        return {"ok": False, "unknown": unknown, "error": f"{len(unknown)} line(s) not in the game text table."}
+    problems = validate_translation(source, translated)
+    note = None
+    if not problems:
+        translated, note, base_problem = verify_weapon_base(translated)
+        if base_problem:
+            problems.append(base_problem)
+    if problems:
+        return {"ok": False, "unknown": [], "error": "; ".join(problems)}
+    return {"ok": True, "text": translated, "source": "game data", **({"note": note} if note else {})}
+
+
 async def translate_item_to_english(item_text: str, runner: Runner | None = None) -> dict[str, Any]:
     """Return ``{"ok": True, "text": <English item>, "cached": bool}`` or ``{"ok": False, "error": ...}``."""
     source = strip_advanced_headers(item_text)
@@ -215,6 +245,10 @@ async def translate_item_to_english(item_text: str, runner: Runner | None = None
         return {"ok": False, "error": "Empty item text."}
     if is_english_item(source):
         return {"ok": True, "text": source, "cached": False}
+
+    offline = translate_item_offline(source)
+    if offline.get("ok"):
+        return {"ok": True, "text": offline["text"], "cached": False, "source": "game data"}
 
     key = _cache_key(source)
     hit = _cache_get(key)

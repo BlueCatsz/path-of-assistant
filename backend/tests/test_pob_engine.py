@@ -286,3 +286,30 @@ def test_background_translation_failure_adds_a_note_and_skips_stale_items(monkey
     monkeypatch.setattr(main_mod.overlay_hub, "latest_comparison_raw", "another item")
     asyncio.run(main_mod._overlay_translated_character_dps(req, build, "<x/>", raw))
     assert published == []
+
+
+def test_item_the_game_table_knows_gets_character_dps_at_once(monkeypatch, tmp_path: Path):
+    build = _mock_loaded_build()
+    xml_file = tmp_path / "build.xml"
+    xml_file.write_text("<PathOfBuilding2/>", encoding="utf-8")
+    build["pob_xml_path"] = str(xml_file)
+    monkeypatch.setattr(main_mod, "_resolve_active_overlay_session", lambda _sid: {"id": "s1", "loaded_build": build})
+    monkeypatch.setattr(
+        main_mod, "translate_item_offline", lambda text: {"ok": True, "text": SAMPLE_BOW_NEW, "source": "game data"}
+    )
+    pob_calls: list[str] = []
+
+    def fake_compare(xml, text):
+        pob_calls.append(text)
+        return _pob_result(182.0, 372.0)
+
+    monkeypatch.setattr(main_mod.pob_engine, "compare_item", fake_compare)
+    monkeypatch.setattr(main_mod.asyncio, "create_task", lambda coro: pytest.fail("no background task expected"))
+    monkeypatch.setattr(main_mod.overlay_hub, "record_comparison", lambda *a, **k: None)
+    client = TestClient(main_mod.app)
+    r = client.post("/api/overlay/compare-item", json={"raw_text": SAMPLE_BOW_NEW.replace("Item Class:", "Eşya Sınıfı:", 1)})
+    comparison = r.json()["comparison"]
+    assert pob_calls == [SAMPLE_BOW_NEW]
+    assert "character_pending" not in comparison
+    assert comparison["deltas"]["character"]["translated"] is True
+    assert comparison["deltas"]["character"]["dps_after"] == 372.0
