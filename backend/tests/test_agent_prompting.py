@@ -78,7 +78,10 @@ def test_resumed_prompt_is_lightweight_unless_context_changed():
         character_memory=mem,
         loaded_build=build,
     )
-    assert unchanged == "Peki quiver ne alayım?"
+    # Lightweight: only the message plus the one-line reply-language reminder, no build context
+    assert unchanged.startswith("Peki quiver ne alayım?")
+    assert "UPDATED BUILD" not in unchanged and "Lightning Arrow Deadeye Endgame" not in unchanged
+    assert unchanged.endswith("league names in English.")
 
     changed = _build_resumed_prompt(
         "PoB2 güncelledim, şimdi bak.",

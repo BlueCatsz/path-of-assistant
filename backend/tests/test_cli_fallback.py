@@ -134,3 +134,31 @@ def test_fallback_setting_ignores_same_or_unknown_provider():
     assert _settings(cli_fallback_provider="agy").fallback_cli_provider() is None
     assert _settings(cli_fallback_provider="nope").fallback_cli_provider() is None
     assert _settings(cli_fallback_provider=" Claude ").fallback_cli_provider() == "claude"
+
+
+def test_prompt_uses_each_clis_own_tool_names():
+    claude = agent._build_system_prompt("wiki_only", "claude")
+    assert "`Bash`" in claude and "`WebSearch`" in claude and "`WebFetch`" in claude
+    assert "run_command" not in claude and "search_web" not in claude
+    agy = agent._build_system_prompt("wiki_only", "agy")
+    assert "`run_command`" in agy and "`search_web`" in agy and "`read_url_content`" in agy
+    assert "{" not in agent._build_system_prompt("wiki_only", "goose").split("poe2_tool.py")[0][-5:]
+
+
+def test_turkish_message_gets_explicit_turkish_reply_instruction():
+    for text in ("güç sınavı diye bi şey açıldı o ne", "bu ne ne secicem", "Lightning Arrow mi iyi bi de ne alayim"):
+        assert agent._looks_turkish(text), text
+    for text in ("What does Lightning Arrow do?", "Is this bow an upgrade for my build?"):
+        assert not agent._looks_turkish(text), text
+
+    fresh = agent._build_fresh_prompt(
+        [{"role": "user", "content": "güç sınavı diye bi şey açıldı o ne"}], "wiki_only", provider="claude"
+    )
+    assert fresh.rstrip().endswith(
+        "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
+    )
+    assert "Write your entire answer in Turkish" in fresh
+    resumed = agent._build_resumed_prompt("bu silah iyi mi", context_changed=False)
+    assert "Write your entire answer in Turkish" in resumed.split("bu silah iyi mi")[-1]
+    english = agent._build_fresh_prompt([{"role": "user", "content": "What is Lightning Arrow?"}], "wiki_only")
+    assert "Turkish." not in english.split("LATEST USER MESSAGE")[-1]

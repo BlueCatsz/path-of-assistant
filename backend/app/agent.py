@@ -58,7 +58,7 @@ BASE_SYSTEM_PROMPT = """You are an expert Path of Exile 2 (PoE 2) build strategi
 ## Your Live PoE 2 Tools (Use Them Autonomously!)
 You have FULL multi-turn tool access — NEVER guess or say "I don't have data" without searching first!
 
-1. **Deterministic PoE 2 Local CLI (`run_command`)** — working directory is already `backend/`. Run with `{python_exe} scripts/poe2_tool.py ...`:
+1. **Deterministic PoE 2 Local CLI (`{shell_tool}`)** — working directory is already `backend/`. Run with `{python_exe} scripts/poe2_tool.py ...`:
    - `tree-search --query "<keywords>" [--type keystone|notable|ascendancy|all] [--class-origin Ranger]` → Search all 5,422 PoE 2 v1.0 passive nodes with exact stats & point distance.
    - `tree-path --start <ClassOrNode> --targets "<Node1>" "<Node2>"` → Exact BFS shortest-path passive point cost + summed route stats.
    - `tree-nearby --anchor <ClassOrNode> --max-distance 8 [--filter "<stat>"]` → Closest Keystones & Notables.
@@ -66,13 +66,13 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
    - `items --name "<name>" [--item-class Bow] [--rarity Unique] [--stat Spirit]` → `poe2wiki.net` Cargo structured item DB.
    - `skills --name "<name>"` → `poe2wiki.net` Cargo structured skill DB.
 
-2. **Live Web Search (`search_web` & `read_url_content`)**:
-   - Use `search_web` for **latest patch notes, current league mechanics (e.g. 1.0.0 Conquerors of Wraeclast), recent buffs/nerfs, and anything not found in `poe2_tool.py`**.
+2. **Live Web Search (`{search_tool}` & `{fetch_tool}`)**:
+   - Use `{search_tool}` for **latest patch notes, current league mechanics (e.g. 1.0.0 Conquerors of Wraeclast), recent buffs/nerfs, and anything not found in `poe2_tool.py`**.
    - Prefer authoritative sources: `poe2wiki.net`, `pathofexile.com`, `poe2db.tw`{mobalytics_hint}.
    - If the user asks in Turkish, translate your search queries into **English** PoE 2 terms!
 
 ## Strict Rules
-- NEVER modify, create, or delete any files. Only read/query data using `poe2_tool.py`, `search_web`, and `read_url_content`.
+- NEVER modify, create, or delete any files. Only read/query data using `poe2_tool.py`, `{search_tool}`, and `{fetch_tool}`.
 - Never confuse PoE 1 with PoE 2 mechanics.
 - Trust deterministic DPS numbers and passive path point totals from `poe2_tool.py` / the Item Parser — never redo weapon DPS math mentally.
 - Always respond in the **same language as the user's latest message** (Turkish if they write in Turkish, English if in English), keeping official PoE 2 item, skill, ascendancy, passive node, and league names in English.
@@ -580,7 +580,41 @@ def _extract_urls_from_text(text: str) -> list[dict[str, str]]:
     return found
 
 
-def _build_system_prompt(sources_mode: str) -> str:
+# Each CLI names its shell / web tools differently; the prompt must use the names the model sees.
+_CLI_TOOL_NAMES: dict[str, dict[str, str]] = {
+    "agy": {"shell_tool": "run_command", "search_tool": "search_web", "fetch_tool": "read_url_content"},
+    "claude": {"shell_tool": "Bash", "search_tool": "WebSearch", "fetch_tool": "WebFetch"},
+    "gemini": {"shell_tool": "run_shell_command", "search_tool": "google_web_search", "fetch_tool": "web_fetch"},
+    "qwen": {"shell_tool": "run_shell_command", "search_tool": "web_search", "fetch_tool": "web_fetch"},
+}
+_GENERIC_TOOL_NAMES = {"shell_tool": "your shell tool", "search_tool": "your web search tool", "fetch_tool": "your web page fetch tool"}
+
+_TURKISH_CHARS_RE = re.compile(r"[çğışöüÇĞİŞÖÜ]")
+_TURKISH_WORDS_RE = re.compile(
+    r"\b(ne|bu|şu|nasıl|nasil|neden|niye|mı|mi|mu|mü|var|yok|bi|bir|diye|için|icin|ile|ve|ama|"
+    r"hangi|nerde|nerede|kaç|kac|iyi|olur|yap|yapayım|seçeyim|lazım|lazim|bunu|şunu|oyun|build)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_turkish(text: str) -> bool:
+    text = text or ""
+    if _TURKISH_CHARS_RE.search(text):
+        return True
+    return len(_TURKISH_WORDS_RE.findall(text)) >= 2
+
+
+def _language_directive(latest_user_text: str) -> str:
+    """Closing reminder placed after the user's message, where every CLI's model honours it."""
+    if _looks_turkish(latest_user_text):
+        return (
+            "IMPORTANT: The user wrote in Turkish. Write your entire answer in Turkish. "
+            "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
+        )
+    return "Answer in the same language as the user's latest message."
+
+
+def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
     mobalytics_hint = (
         ", and especially `site:mobalytics.gg/poe-2/builds` since **+ Mobalytics** mode is ACTIVE (compare against Mobalytics meta builds!)"
         if sources_mode == "full"
@@ -589,6 +623,7 @@ def _build_system_prompt(sources_mode: str) -> str:
     return BASE_SYSTEM_PROMPT.format(
         python_exe=PYTHON_EXE,
         mobalytics_hint=mobalytics_hint,
+        **_CLI_TOOL_NAMES.get(provider, _GENERIC_TOOL_NAMES),
     ).strip()
 
 
@@ -598,10 +633,11 @@ def _build_fresh_prompt(
     character_memory: dict[str, Any] | None = None,
     loaded_build: dict[str, Any] | None = None,
     precomputed_blocks: list[str] | None = None,
+    provider: str = "agy",
 ) -> str:
     """Build a full initial/fallback prompt with priority budgeting. Never truncates system prompt or latest user message."""
     latest_user_text = str(history[-1].get("content") or "")
-    parts: list[str] = [_build_system_prompt(sources_mode)]
+    parts: list[str] = [_build_system_prompt(sources_mode, provider)]
 
     mem_block = _format_character_memory(character_memory)
     if mem_block:
@@ -619,7 +655,10 @@ def _build_fresh_prompt(
         parts.append("## PRECOMPUTED DETERMINISTIC DATA\n" + "\n\n".join(precomputed_blocks))
 
     parts.append(f"## LATEST USER MESSAGE\n{latest_user_text}")
-    parts.append("Use your tools as needed, then give a clear, accurate, grounded response:")
+    parts.append(
+        "Use your tools as needed, then give a clear, accurate, grounded response. "
+        + _language_directive(latest_user_text)
+    )
 
     return "\n\n---\n\n".join(parts)
 
@@ -653,6 +692,7 @@ def _build_resumed_prompt(
         parts.append("## PRECOMPUTED DETERMINISTIC DATA\n" + "\n\n".join(precomputed_blocks))
 
     parts.append(latest_user_text)
+    parts.append(_language_directive(latest_user_text))
     return "\n\n---\n\n".join(parts)
 
 
@@ -1169,7 +1209,11 @@ async def _run_claude_turn(
                     if block.get("type") == "tool_use":
                         tname = str(block.get("name") or "tool")
                         tinput = block.get("input") if isinstance(block.get("input"), dict) else {}
-                        norm_name = "run_command" if tname.lower() == "bash" else tname
+                        norm_name = {
+                            "bash": "run_command",
+                            "websearch": "search_web",
+                            "webfetch": "read_url_content",
+                        }.get(tname.lower(), tname)
                         norm_params = (
                             {"CommandLine": tinput.get("command", "")}
                             if norm_name == "run_command"
@@ -2231,13 +2275,14 @@ async def stream_poe2_chat(
         used_provider = provider
         turn_succeeded = False
 
-        def _fresh_prompt() -> str:
+        def _fresh_prompt(for_provider: str) -> str:
             return _build_fresh_prompt(
                 history,
                 sources_mode=sources_mode,
                 character_memory=char_mem,
                 loaded_build=loaded_build,
                 precomputed_blocks=precomputed_blocks,
+                provider=for_provider,
             )
 
         for idx, attempt in enumerate(attempts):
@@ -2262,7 +2307,7 @@ async def stream_poe2_chat(
                     precomputed_blocks=precomputed_blocks,
                 )
             else:
-                prompt = _fresh_prompt()
+                prompt = _fresh_prompt(att_provider)
 
             state: dict[str, Any] = {}
             async for ev in _stream_cli_attempt(
@@ -2287,7 +2332,7 @@ async def stream_poe2_chat(
                     session_store.clear_agy_state(session_id)
                 state = {}
                 async for ev in _stream_cli_attempt(
-                    att_provider, attempt["bin_path"], att_model, _fresh_prompt(), cli_timeout,
+                    att_provider, attempt["bin_path"], att_model, _fresh_prompt(att_provider), cli_timeout,
                     None, saved_image_paths, collected_tokens, state,
                 ):
                     yield ev
