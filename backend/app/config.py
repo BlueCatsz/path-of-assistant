@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # Local CLI runtime provider (agy | gemini | codex | claude | opencode | cursor | copilot | qwen | amp | goose)
     cli_provider: CliProvider = "agy"
     cli_timeout_seconds: int = 120
+    # Optional second CLI used when the main one fails before answering (e.g. agy quota reached).
+    # Same values as CLI_PROVIDER; leave blank to disable.
+    cli_fallback_provider: str = ""
 
     # Antigravity (agy) CLI configuration
     agy_bin: str = "agy"
@@ -109,7 +112,17 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
+    def fallback_cli_provider(self) -> str | None:
+        """The configured fallback CLI, or None when unset, unknown or the same as the main one."""
+        fb = (self.cli_fallback_provider or "").strip().lower()
+        if not fb or fb == self.cli_provider or fb not in get_args(CliProvider):
+            return None
+        return fb
+
     def active_cli_bin(self) -> str:
+        return self.cli_bin_for(self.cli_provider)
+
+    def cli_bin_for(self, provider: str) -> str:
         return {
             "agy": self.agy_bin,
             "gemini": self.gemini_bin,
@@ -121,9 +134,12 @@ class Settings(BaseSettings):
             "qwen": self.qwen_bin,
             "amp": self.amp_bin,
             "goose": self.goose_bin,
-        }[self.cli_provider]
+        }[provider]
 
     def active_cli_models(self) -> dict[str, str]:
+        return self.cli_models_for(self.cli_provider)
+
+    def cli_models_for(self, provider: str) -> dict[str, str]:
         model_map = {
             "agy": (self.agy_fast_model, self.agy_auto_model, self.agy_deep_model),
             "gemini": (self.gemini_fast_model, self.gemini_auto_model, self.gemini_deep_model),
@@ -136,11 +152,14 @@ class Settings(BaseSettings):
             "amp": (self.amp_fast_model, self.amp_auto_model, self.amp_deep_model),
             "goose": (self.goose_fast_model, self.goose_auto_model, self.goose_deep_model),
         }
-        fast, auto, deep = model_map[self.cli_provider]
+        fast, auto, deep = model_map[provider]
         return {"fast": fast, "auto": auto, "deep": deep}
 
     def active_cli_timeout(self) -> int:
-        if self.cli_provider == "agy":
+        return self.cli_timeout_for(self.cli_provider)
+
+    def cli_timeout_for(self, provider: str) -> int:
+        if provider == "agy":
             return self.agy_timeout_seconds
         return self.cli_timeout_seconds
 

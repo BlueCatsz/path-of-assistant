@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -80,10 +81,10 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
 
 
 def select_model(
-    user_message: str, mode: str, sources_mode: str = "wiki_only"
+    user_message: str, mode: str, sources_mode: str = "wiki_only", provider: str | None = None
 ) -> tuple[str, str]:
     settings = get_settings()
-    models = settings.active_cli_models()
+    models = settings.cli_models_for(provider or settings.cli_provider)
     if mode == "fast":
         return models["fast"], "Fast"
     if mode == "deep":
@@ -93,6 +94,94 @@ def select_model(
     ):
         return models["deep"], "Auto (Deep)"
     return models["auto"], "Auto (Balanced)"
+
+
+_RESUMABLE_PROVIDERS = ("agy", "gemini", "claude", "opencode", "cursor", "qwen")
+_QUOTA_ERROR_RE = re.compile(
+    r"quota|rate.?limit|resource_exhausted|\b429\b|usage limit|limit reached|too many requests|out of credits",
+    re.IGNORECASE,
+)
+_RESET_IN_RE = re.compile(
+    r"resets?\s+in\s+(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?", re.IGNORECASE
+)
+DEFAULT_QUOTA_COOLDOWN_S = 30 * 60
+MAX_QUOTA_COOLDOWN_S = 7 * 24 * 3600
+# (provider, model) -> time.monotonic() deadline; only consulted when a fallback CLI is configured
+_quota_cooldowns: dict[tuple[str, str], float] = {}
+
+
+def _is_quota_error(message: str | None) -> bool:
+    return bool(message and _QUOTA_ERROR_RE.search(message))
+
+
+def _quota_cooldown_seconds(message: str | None) -> float:
+    """Use the CLI's own "Resets in 62h52m14s" hint when present, else a short default."""
+    m = _RESET_IN_RE.search(message or "")
+    if m and any(m.groups()):
+        h, mi, sec = (int(x or 0) for x in m.groups())
+        total = h * 3600 + mi * 60 + sec
+        if total > 0:
+            return float(min(total, MAX_QUOTA_COOLDOWN_S))
+    return float(DEFAULT_QUOTA_COOLDOWN_S)
+
+
+def _mark_quota_cooldown(provider: str, model: str, message: str | None) -> None:
+    _quota_cooldowns[(provider, model or "")] = time.monotonic() + _quota_cooldown_seconds(message)
+
+
+def _quota_cooldown_left(provider: str, model: str) -> float:
+    deadline = _quota_cooldowns.get((provider, model or ""), 0.0)
+    return max(0.0, deadline - time.monotonic())
+
+
+def _format_duration(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds >= 3600:
+        return f"{seconds // 3600}h{(seconds % 3600) // 60:02d}m"
+    return f"{max(1, seconds // 60)}m"
+
+
+def _plan_cli_attempts(
+    user_message: str, mode: str, sources_mode: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Order the CLIs to try: the main CLI_PROVIDER, then CLI_FALLBACK_PROVIDER.
+
+    The main CLI is skipped (not removed) while its model is cooling down after a quota
+    error or when its binary is missing, as long as a fallback exists to answer instead.
+    Returns the attempts and short notes explaining any skip, for the UI.
+    """
+    settings = get_settings()
+    primary = settings.cli_provider
+    fallback = settings.fallback_cli_provider()
+    attempts: list[dict[str, Any]] = []
+    notes: list[str] = []
+    for provider in [primary] + ([fallback] if fallback else []):
+        cli_bin = settings.cli_bin_for(provider)
+        model, route_reason = select_model(user_message, mode, sources_mode=sources_mode, provider=provider)
+        attempts.append(
+            {
+                "provider": provider,
+                "cli_bin": cli_bin,
+                "bin_path": shutil.which(cli_bin),
+                "model": model,
+                "route_reason": route_reason,
+            }
+        )
+    if fallback:
+        usable = [a for a in attempts if a["bin_path"]]
+        main = attempts[0]
+        if main["bin_path"]:
+            left = _quota_cooldown_left(main["provider"], main["model"])
+            if left > 0 and len(usable) > 1:
+                notes.append(
+                    f"{main['provider']} quota for {main['model'] or 'its model'} resets in "
+                    f"{_format_duration(left)} — using {attempts[1]['provider']} CLI"
+                )
+                usable = usable[1:]
+        else:
+            notes.append(f"`{main['cli_bin']}` CLI not found — using {attempts[1]['provider']} CLI")
+        return usable, notes
+    return [a for a in attempts if a["bin_path"]], notes
 
 
 def _decode_provider_conv_id(provider: str, stored: str) -> str:
@@ -1818,6 +1907,49 @@ async def _run_goose_turn(
         }
 
 
+async def _stream_cli_attempt(
+    provider: str,
+    bin_path: str,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None,
+    image_paths: list[str] | None,
+    collected_tokens: list[str],
+    state: dict[str, Any],
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Run one CLI turn, forwarding tokens/status and recording ok/error/usage in ``state``."""
+    async for ev in _run_cli_turn(
+        provider=provider,
+        bin_path=bin_path,
+        model=model,
+        prompt=prompt,
+        timeout_seconds=timeout_seconds,
+        conversation_id=conversation_id,
+        image_paths=image_paths or None,
+    ):
+        etype = ev.get("type")
+        if etype == "token":
+            collected_tokens.append(ev["text"])
+            state["streamed"] = True
+            yield ev
+        elif etype == "status":
+            yield ev
+        elif etype == "_turn_result":
+            state["ok"] = True
+            state["conv_id"] = ev.get("conversation_id") or conversation_id or ""
+            full_resp_text = ev.get("response") or ""
+            state["response"] = full_resp_text
+            state["usage"] = ev.get("usage") or {}
+            if not ev.get("streamed_any_delta") and full_resp_text:
+                collected_tokens.append(full_resp_text)
+                yield {"type": "token", "text": full_resp_text}
+        elif etype == "_turn_error":
+            state["error"] = ev.get("message") or "Assistant CLI error."
+            state["streamed"] = bool(state.get("streamed") or ev.get("streamed_any_delta"))
+            return
+
+
 async def _run_cli_turn(
     provider: str,
     bin_path: str,
@@ -1927,9 +2059,15 @@ async def stream_poe2_chat(
     """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
     provider = settings.cli_provider
-    cli_bin = settings.active_cli_bin()
-    bin_path = shutil.which(cli_bin)
-    if not bin_path:
+
+    if not history:
+        yield {"type": "error", "message": "Message history cannot be empty."}
+        return
+
+    latest_user_text = history[-1].get("content", "")
+    attempts, attempt_notes = _plan_cli_attempts(latest_user_text, mode, sources_mode)
+    if not attempts:
+        cli_bin = settings.active_cli_bin()
         yield {
             "type": "error",
             "message": (
@@ -1938,15 +2076,14 @@ async def stream_poe2_chat(
             ),
         }
         return
-
-    if not history:
-        yield {"type": "error", "message": "Message history cannot be empty."}
-        return
-
-    latest_user_text = history[-1].get("content", "")
-    model, route_reason = select_model(latest_user_text, mode, sources_mode=sources_mode)
-    display_model = model or f"{provider} (default)"
+    first = attempts[0]
+    display_model = first["model"] or f"{first['provider']} (default)"
+    route_reason = first["route_reason"]
+    if first["provider"] != provider:
+        route_reason = f"{route_reason} · fallback"
     yield {"type": "meta", "model": display_model, "route_reason": route_reason}
+    for note in attempt_notes:
+        yield {"type": "status", "tool": first["provider"], "label": note}
 
     # Load existing session memory & provider-scoped CLI conversation state
     active_session = (
@@ -1960,7 +2097,6 @@ async def stream_poe2_chat(
         if active_session
         else ""
     )
-    existing_conv_id = _decode_provider_conv_id(provider, stored_conv_id)
     existing_ctx_hash = (
         str(active_session.get("agy_context_hash") or "").strip()
         if active_session
@@ -2075,7 +2211,7 @@ async def stream_poe2_chat(
 
         yield {
             "type": "status",
-            "tool": provider,
+            "tool": first["provider"],
             "label": (
                 f"Inspecting {len(saved_image_paths)} screenshot(s) and PoE 2 build data..."
                 if saved_image_paths
@@ -2084,32 +2220,6 @@ async def stream_poe2_chat(
         }
 
         current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode)
-        use_resume = bool(existing_conv_id) and provider in (
-            "agy",
-            "gemini",
-            "claude",
-            "opencode",
-            "cursor",
-            "qwen",
-        )
-
-        if use_resume:
-            prompt = _build_resumed_prompt(
-                latest_user_text,
-                context_changed=(existing_ctx_hash != current_ctx_hash),
-                character_memory=char_mem,
-                loaded_build=loaded_build,
-                precomputed_blocks=precomputed_blocks,
-            )
-        else:
-            prompt = _build_fresh_prompt(
-                history,
-                sources_mode=sources_mode,
-                character_memory=char_mem,
-                loaded_build=loaded_build,
-                precomputed_blocks=precomputed_blocks,
-            )
-
         usage_out = {
             "input_tokens": 0,
             "output_tokens": 0,
@@ -2117,100 +2227,112 @@ async def stream_poe2_chat(
             "cache_creation_input_tokens": 0,
         }
         collected_tokens: list[str] = []
-        captured_conv_id = existing_conv_id
+        captured_conv_id = ""
+        used_provider = provider
         turn_succeeded = False
-        retry_fresh = False
-        cli_timeout = settings.active_cli_timeout()
 
-        async for ev in _run_cli_turn(
-            provider=provider,
-            bin_path=bin_path,
-            model=model,
-            prompt=prompt,
-            timeout_seconds=cli_timeout,
-            conversation_id=existing_conv_id if use_resume else None,
-            image_paths=saved_image_paths or None,
-        ):
-            etype = ev.get("type")
-            if etype == "token":
-                collected_tokens.append(ev["text"])
-                yield ev
-            elif etype == "status":
-                yield ev
-            elif etype == "_turn_result":
-                turn_succeeded = True
-                captured_conv_id = ev.get("conversation_id") or captured_conv_id
-                full_resp_text = ev.get("response") or ""
-                if not ev.get("streamed_any_delta") and full_resp_text:
-                    collected_tokens.append(full_resp_text)
-                    yield {"type": "token", "text": full_resp_text}
-                sources.extend(_extract_urls_from_text(full_resp_text))
-                u = ev.get("usage") or {}
-                usage_out["input_tokens"] = u.get("input_tokens", 0) or 0
-                usage_out["output_tokens"] = u.get("output_tokens", 0) or 0
-                usage_out["cache_read_input_tokens"] = u.get("cache_read_tokens", 0) or 0
-            elif etype == "_turn_error":
-                if use_resume and not ev.get("streamed_any_delta"):
-                    logger.warning(
-                        "Resuming %s conversation %s failed (%s); falling back to a fresh session.",
-                        provider,
-                        existing_conv_id,
-                        ev.get("message"),
-                    )
-                    if session_id and active_session:
-                        session_store.clear_agy_state(session_id)
-                    retry_fresh = True
-                    break
-                if session_id and active_session:
-                    session_store.clear_agy_state(session_id)
-                yield {"type": "error", "message": ev.get("message") or "Assistant CLI error."}
-                return
-
-        if retry_fresh:
-            fresh_prompt = _build_fresh_prompt(
+        def _fresh_prompt() -> str:
+            return _build_fresh_prompt(
                 history,
                 sources_mode=sources_mode,
                 character_memory=char_mem,
                 loaded_build=loaded_build,
                 precomputed_blocks=precomputed_blocks,
             )
-            async for ev in _run_cli_turn(
-                provider=provider,
-                bin_path=bin_path,
-                model=model,
-                prompt=fresh_prompt,
-                timeout_seconds=cli_timeout,
-                conversation_id=None,
-                image_paths=saved_image_paths or None,
+
+        for idx, attempt in enumerate(attempts):
+            att_provider = attempt["provider"]
+            att_model = attempt["model"]
+            cli_timeout = settings.cli_timeout_for(att_provider)
+            if idx > 0:
+                yield {
+                    "type": "meta",
+                    "model": att_model or f"{att_provider} (default)",
+                    "route_reason": f"{attempt['route_reason']} · fallback",
+                }
+
+            att_conv_id = _decode_provider_conv_id(att_provider, stored_conv_id)
+            use_resume = bool(att_conv_id) and att_provider in _RESUMABLE_PROVIDERS
+            if use_resume:
+                prompt = _build_resumed_prompt(
+                    latest_user_text,
+                    context_changed=(existing_ctx_hash != current_ctx_hash),
+                    character_memory=char_mem,
+                    loaded_build=loaded_build,
+                    precomputed_blocks=precomputed_blocks,
+                )
+            else:
+                prompt = _fresh_prompt()
+
+            state: dict[str, Any] = {}
+            async for ev in _stream_cli_attempt(
+                att_provider, attempt["bin_path"], att_model, prompt, cli_timeout,
+                att_conv_id if use_resume else None, saved_image_paths, collected_tokens, state,
             ):
-                etype = ev.get("type")
-                if etype == "token":
-                    collected_tokens.append(ev["text"])
+                yield ev
+
+            if (
+                state.get("error")
+                and use_resume
+                and not state.get("streamed")
+                and not _is_quota_error(state.get("error"))
+            ):
+                logger.warning(
+                    "Resuming %s conversation %s failed (%s); falling back to a fresh session.",
+                    att_provider,
+                    att_conv_id,
+                    state.get("error"),
+                )
+                if session_id and active_session:
+                    session_store.clear_agy_state(session_id)
+                state = {}
+                async for ev in _stream_cli_attempt(
+                    att_provider, attempt["bin_path"], att_model, _fresh_prompt(), cli_timeout,
+                    None, saved_image_paths, collected_tokens, state,
+                ):
                     yield ev
-                elif etype == "status":
-                    yield ev
-                elif etype == "_turn_result":
-                    turn_succeeded = True
-                    captured_conv_id = ev.get("conversation_id") or ""
-                    full_resp_text = ev.get("response") or ""
-                    if not ev.get("streamed_any_delta") and full_resp_text:
-                        collected_tokens.append(full_resp_text)
-                        yield {"type": "token", "text": full_resp_text}
-                    sources.extend(_extract_urls_from_text(full_resp_text))
-                    u = ev.get("usage") or {}
-                    usage_out["input_tokens"] = u.get("input_tokens", 0) or 0
-                    usage_out["output_tokens"] = u.get("output_tokens", 0) or 0
-                    usage_out["cache_read_input_tokens"] = u.get("cache_read_tokens", 0) or 0
-                elif etype == "_turn_error":
-                    yield {"type": "error", "message": ev.get("message") or "Assistant CLI error."}
-                    return
+
+            if state.get("ok"):
+                turn_succeeded = True
+                used_provider = att_provider
+                captured_conv_id = state.get("conv_id") or ""
+                sources.extend(_extract_urls_from_text(state.get("response") or ""))
+                u = state.get("usage") or {}
+                usage_out["input_tokens"] = u.get("input_tokens", 0) or 0
+                usage_out["output_tokens"] = u.get("output_tokens", 0) or 0
+                usage_out["cache_read_input_tokens"] = u.get("cache_read_tokens", 0) or 0
+                break
+
+            error_message = state.get("error") or "Assistant CLI error."
+            if session_id and active_session:
+                session_store.clear_agy_state(session_id)
+            quota = _is_quota_error(error_message)
+            if quota:
+                _mark_quota_cooldown(att_provider, att_model, error_message)
+            is_last = idx == len(attempts) - 1
+            if state.get("streamed") or is_last:
+                yield {"type": "error", "message": error_message}
+                return
+            next_provider = attempts[idx + 1]["provider"]
+            logger.warning(
+                "%s CLI failed before answering (%s); falling back to %s CLI.",
+                att_provider, error_message, next_provider,
+            )
+            yield {
+                "type": "status",
+                "tool": next_provider,
+                "label": (
+                    f"{att_provider} {'quota reached' if quota else 'failed'} — "
+                    f"answering with {next_provider} CLI instead..."
+                ),
+            }
     finally:
         _cleanup_temp_images(upload_dir)
 
     if turn_succeeded and session_id and active_session and captured_conv_id:
         session_store.set_agy_state(
             session_id,
-            _encode_provider_conv_id(provider, captured_conv_id),
+            _encode_provider_conv_id(used_provider, captured_conv_id),
             current_ctx_hash,
         )
 
