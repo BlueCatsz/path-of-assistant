@@ -368,12 +368,90 @@ def _compute_resistance_impact(
     return impacts, warnings
 
 
+_POB_TO_PAPERDOLL = {
+    "Weapon 1": "mainHand",
+    "Weapon 2": "offHand",
+    "Helmet": "helmet",
+    "Body Armour": "body",
+    "Gloves": "gloves",
+    "Boots": "boots",
+    "Amulet": "amulet",
+    "Belt": "belt",
+    "Ring 1": "leftRing",
+    "Ring 2": "rightRing",
+    "Ring 3": "extraRing",
+    "Flask 1": "flask1",
+    "Flask 2": "flask2",
+    "Charm 1": "charm1",
+    "Charm 2": "charm2",
+    "Charm 3": "charm3",
+}
+_CHARACTER_DPS_THRESHOLD_PCT = 2.0
+
+
+def character_impact_from_pob(
+    pob_calc: dict[str, Any] | None, matched_slot: str | None
+) -> dict[str, Any] | None:
+    """Turn a PoB2 engine result into before/after character stats for the matched paperdoll slot."""
+    if not pob_calc or not pob_calc.get("ok"):
+        return None
+    slots = pob_calc.get("slots") or []
+    if not slots:
+        return None
+    chosen = next(
+        (s for s in slots if _POB_TO_PAPERDOLL.get(str(s.get("slot"))) == matched_slot),
+        slots[0],
+    )
+    base = pob_calc.get("base") or {}
+    after = chosen.get("stats") or {}
+    dps_stat = str(pob_calc.get("dps_stat") or "CombinedDPS")
+
+    def _num(stats: dict[str, Any], key: str) -> float | None:
+        v = stats.get(key)
+        return float(v) if isinstance(v, (int, float)) else None
+
+    dps_before = _num(base, dps_stat)
+    dps_after = _num(after, dps_stat)
+    if dps_before is None or dps_after is None:
+        dps_before, dps_after = _num(base, "TotalDPS"), _num(after, "TotalDPS")
+    impact: dict[str, Any] = {
+        "source": "PoB2",
+        "pob_slot": chosen.get("slot"),
+        "slot": _POB_TO_PAPERDOLL.get(str(chosen.get("slot"))),
+        "dps_stat": dps_stat,
+        "dps_label": "Full DPS" if dps_stat == "FullDPS" else "Combined DPS",
+        "dps_before": round(dps_before, 1) if dps_before is not None else None,
+        "dps_after": round(dps_after, 1) if dps_after is not None else None,
+        "dps_pct": None,
+    }
+    if dps_before and dps_after is not None and dps_before > 0:
+        impact["dps_pct"] = round((dps_after - dps_before) / dps_before * 100.0, 1)
+
+    for key, label in (("Life", "life"), ("EnergyShield", "energy_shield"), ("TotalEHP", "ehp")):
+        b, a = _num(base, key), _num(after, key)
+        if b is not None and a is not None:
+            impact[f"{label}_before"] = round(b, 1)
+            impact[f"{label}_after"] = round(a, 1)
+    res: dict[str, dict[str, float]] = {}
+    for key, label in (("FireResist", "fire"), ("ColdResist", "cold"), ("LightningResist", "lightning"), ("ChaosResist", "chaos")):
+        b, a = _num(base, key), _num(after, key)
+        if b is not None and a is not None and b != a:
+            res[label] = {"before": b, "after": a}
+    impact["resistances"] = res
+    return impact
+
+
 def compare_item_against_build(
     raw_text: str,
     loaded_build: dict[str, Any] | None = None,
     slot_override: str | None = None,
+    pob_calc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Parse a PoE 2 Ctrl+C item and compare it deterministically against the equipped slot in loaded_build."""
+    """Parse a PoE 2 Ctrl+C item and compare it deterministically against the equipped slot in loaded_build.
+
+    ``pob_calc`` is the optional result of equipping the item in the user's own PoB2
+    (see ``app.pob_engine``); when present the verdict follows PoB2's character DPS.
+    """
     parsed_list = parse_poe2_items(raw_text)
     if not parsed_list:
         single = parse_single_item(raw_text)
@@ -493,14 +571,29 @@ def compare_item_against_build(
     pob_res = ((loaded_build or {}).get("pob_stats") or {}).get("resistances")
     res_impact, warnings = _compute_resistance_impact(res_deltas, pob_res)
 
-    # 6. Verdict heuristic (transparent, deterministic)
+    # 6. Character impact from the user's own PoB2 (exact, when available)
+    character = character_impact_from_pob(pob_calc, matched_slot)
+    if character:
+        deltas["character"] = character
+
+    # 7. Verdict heuristic (transparent, deterministic)
     verdict = "sidegrade"
     summary_parts: list[str] = []
 
+    char_pct = character.get("dps_pct") if character else None
+    if char_pct is not None:
+        sign = "+" if char_pct > 0 else ""
+        summary_parts.append(f"{sign}{char_pct}% Character DPS (PoB2)")
+        if character.get("dps_after") == 0 and (character.get("dps_before") or 0) > 0:
+            warnings.insert(0, "Your main skill cannot use this item (PoB2: 0 DPS).")
     if "dps" in deltas:
         pct = deltas["dps"]["pct"]
-        sign = "+" if pct > 0 else ""
-        summary_parts.append(f"{sign}{pct}% Weapon DPS")
+        summary_parts.append(f"{'+' if pct > 0 else ''}{pct}% Weapon DPS")
+
+    if char_pct is not None and abs(char_pct) >= _CHARACTER_DPS_THRESHOLD_PCT:
+        verdict = "upgrade" if char_pct > 0 else "downgrade"
+    elif "dps" in deltas and char_pct is None:
+        pct = deltas["dps"]["pct"]
         if pct >= 3.0:
             verdict = "upgrade"
         elif pct <= -3.0:
