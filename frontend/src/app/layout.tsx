@@ -22,7 +22,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PoE 2 Assistant — Build & Mechanics Workspace",
+  title: "Path of Assistant — PoE 2 Build & Mechanics Workspace",
   description:
     "Local-first Path of Exile 2 build workspace with PoB2 & Mobalytics import, interactive passive tree, deterministic item DPS parser, and live wiki grounding.",
 };
