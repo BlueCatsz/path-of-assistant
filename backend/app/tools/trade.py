@@ -10,8 +10,9 @@ memory produces broken searches. This module resolves human-readable mod text
 against the official public trade data endpoints
 (``/api/trade2/data/{leagues,stats,items,filters}``), which are cached in memory.
 
-It only builds URLs: it never calls the trade *search* API, never logs in and
-never sends anything to the game, so it stays within GGG's rate limits and ToS.
+This module only builds URLs: it never calls the trade *search* API, never logs
+in and never sends anything to the game. Live searches (price checks) live in
+``trade_price.py``, behind a rate-limit guard shared by every process.
 The query is embedded in the URL (``?q=<json>``), which the trade site reads on
 page load.
 """
@@ -168,13 +169,30 @@ def resolve_stat(
     text: str,
     stats_data: list[dict[str, Any]],
     stat_type: str | None = None,
+    prefer_local: bool = False,
 ) -> dict[str, Any]:
     """Resolve human mod text to an official trade stat ID.
 
     Exact template matches win; otherwise every word of the query must appear in
     the stat text, and the shortest such stat is chosen. Explicit mods are
-    preferred unless `stat_type` says otherwise.
+    preferred unless `stat_type` says otherwise. With ``prefer_local`` (searching
+    weapons or armour) the "(Local)" twin of a stat wins: '12% increased Attack
+    Speed' on a bow is the local mod, and the global one only rolls on other slots.
     """
+    hit = _resolve_stat(text, stats_data, stat_type)
+    if prefer_local and "error" not in hit and not hit["text"].endswith("(Local)"):
+        twin = f"{hit['text']} (Local)"
+        for entry in _stat_entries(stats_data):
+            if entry["text"] == twin and entry["type"] == hit["type"]:
+                return {**hit, "id": entry["id"], "text": entry["text"]}
+    return hit
+
+
+def _resolve_stat(
+    text: str,
+    stats_data: list[dict[str, Any]],
+    stat_type: str | None = None,
+) -> dict[str, Any]:
     if text.startswith(STAT_TYPES) and "." in text.split(" ")[0]:
         # Already a stat ID such as 'explicit.stat_3299347043' or 'pseudo.pseudo_total_life'.
         sid = text.split(" ")[0]
@@ -388,13 +406,16 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
             currency = "exalted"
         put("trade_filters", "price", {"max": _num(spec["max_price"]), "option": currency})
 
+    # Mods on a weapon or armour piece are local ("(Local)" stats on the trade site)
+    category_opt = (filters.get("type_filters", {}).get("filters", {}).get("category") or {}).get("option", "")
+    prefer_local = str(category_opt).startswith(("weapon", "armour"))
     resolved_stats: list[dict[str, Any]] = []
     for raw in spec.get("stats") or []:
         item = {"text": raw} if isinstance(raw, str) else dict(raw)
         text = str(item.get("text") or item.get("id") or "").strip()
         if not text:
             continue
-        hit = resolve_stat(text, data.get("stats", []), item.get("type"))
+        hit = resolve_stat(text, data.get("stats", []), item.get("type"), prefer_local=prefer_local)
         if "error" in hit:
             warnings.append(hit["error"])
             continue
