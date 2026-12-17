@@ -1157,7 +1157,7 @@ export default function ChatInterface() {
                   II
                 </div>
                 <span className="hidden font-display text-sm font-semibold text-[#f3e9dc] lg:inline">
-                  Path of Assistant
+                  PoE 2 Assistant
                 </span>
               </div>
 
@@ -1472,7 +1472,7 @@ export default function ChatInterface() {
                 </>
               )}
               <span className="font-display text-sm font-semibold text-[#f3e9dc]">
-                {buildStageOpen ? "Assistant" : "Path of Assistant"}
+                {buildStageOpen ? "Assistant" : "PoE 2 Assistant"}
               </span>
               <span className="truncate rounded border border-[#2c1719] bg-[#140b0c] px-2 py-0.5 text-[11px] text-[#9c8985]">
                 {activeEnvTitle}
@@ -1595,7 +1595,7 @@ export default function ChatInterface() {
                   II
                 </div>
                 <h2 className="font-display text-2xl font-semibold tracking-wide text-[#f6ead9]">
-                  Path of Assistant
+                  PoE 2 Assistant
                 </h2>
                 <p className="mt-2.5 max-w-md text-sm leading-relaxed text-[#a3928c]">
                   Ask in any language about builds, gear upgrades, skills, or passive routing — or
