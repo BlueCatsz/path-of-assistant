@@ -204,6 +204,31 @@ def test_codex_turn_streaming():
     assert results[0]["usage"]["cache_read_tokens"] == 50
 
 
+@pytest.mark.parametrize("end_event", ["turn.completed", "turn.failed", None])
+def test_codex_final_message_after_progress(end_event):
+    lines = [
+        json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": text}})
+        for text in ("Checking gear.", "Checking passives.", "Upgrade fire resistance.")
+    ]
+    if end_event:
+        lines.append(json.dumps({"type": end_event}))
+
+    async def _collect():
+        return [ev async for ev in _run_codex_turn("codex", "", "test", 30)]
+
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=_FakeProcess(lines))) as spawn:
+        events = asyncio.run(_collect())
+
+    tokens = [ev["text"] for ev in events if ev["type"] == "token"]
+    if end_event == "turn.failed":
+        assert not tokens
+        assert events[-1]["type"] == "_turn_error"
+    else:
+        assert tokens == ["Upgrade fire resistance."]
+        assert events[-1]["response"] == tokens[0]
+    assert spawn.call_args.args == ("codex", "--search", "exec", "--json", "--skip-git-repo-check", "-")
+
+
 def test_claude_turn_streaming():
     lines = [
         json.dumps({"type": "system", "subtype": "init", "session_id": "cl-42"}),
