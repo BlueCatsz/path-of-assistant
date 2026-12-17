@@ -989,9 +989,9 @@ async def _run_codex_turn(
     conversation_id: str | None = None,
     image_paths: list[str] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Execute one turn via OpenAI Codex CLI (`codex exec --json --skip-git-repo-check --search -`)."""
+    """Execute one turn via OpenAI Codex CLI (`codex --search exec --json --skip-git-repo-check -`)."""
     del conversation_id  # Codex exec runs statelessly with recent history in prompt
-    cmd = [bin_path, "exec", "--json", "--skip-git-repo-check", "--search"]
+    cmd = [bin_path, "--search", "exec", "--json", "--skip-git-repo-check"]
     if model:
         cmd.extend(["-m", model])
     for img_path in image_paths or []:
@@ -1001,6 +1001,7 @@ async def _run_codex_turn(
     proc: asyncio.subprocess.Process | None = None
     streamed_any_delta = False
     collected_text: list[str] = []
+    pending_message = ""
     usage: dict[str, int] = {}
 
     try:
@@ -1062,10 +1063,9 @@ async def _run_codex_turn(
                 item = ev.get("item") or {}
                 if item.get("type") == "agent_message":
                     text = str(item.get("text") or "")
-                    if text and not streamed_any_delta:
-                        streamed_any_delta = True
-                        collected_text.append(text)
-                        yield {"type": "token", "text": text}
+                    # Codex can complete several progress messages before its final answer.
+                    if text:
+                        pending_message = text
             elif ev_type == "turn.completed":
                 u = ev.get("usage") or {}
                 usage = {
@@ -1100,6 +1100,11 @@ async def _run_codex_turn(
                 "streamed_any_delta": streamed_any_delta,
             }
             return
+
+        if pending_message and not streamed_any_delta:
+            collected_text.append(pending_message)
+            streamed_any_delta = True
+            yield {"type": "token", "text": pending_message}
 
         yield {
             "type": "_turn_result",
