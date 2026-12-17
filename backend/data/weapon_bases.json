@@ -1,0 +1,2958 @@
+{
+ "Aberrant Sledge": {
+  "type": "Two Hand Mace",
+  "physical_min": 68,
+  "physical_max": 141,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Abyssal Flail": {
+  "type": "Flail",
+  "physical_min": 34,
+  "physical_max": 63,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Adherent Bow": {
+  "type": "Bow",
+  "physical_min": 35,
+  "physical_max": 59,
+  "chaos_min": 14,
+  "chaos_max": 32,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Aegis Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 63,
+  "physical_max": 104,
+  "crit_chance": 10,
+  "attacks_per_second": 1.3
+ },
+ "Aeonic Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 49,
+  "physical_max": 82,
+  "crit_chance": 10,
+  "attacks_per_second": 1.3
+ },
+ "Akoyan Club": {
+  "type": "One Hand Mace",
+  "physical_min": 50,
+  "physical_max": 83,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Akoyan Spear": {
+  "type": "Spear",
+  "physical_min": 37,
+  "physical_max": 69,
+  "crit_chance": 7.5,
+  "attacks_per_second": 1.55
+ },
+ "Alloy Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 13,
+  "physical_max": 45,
+  "crit_chance": 5,
+  "attacks_per_second": 1.65
+ },
+ "Alpha Talisman": {
+  "type": "Talisman",
+  "physical_min": 71,
+  "physical_max": 107,
+  "crit_chance": 9,
+  "attacks_per_second": 1.25
+ },
+ "Amphora Trap": {
+  "type": "Trap",
+  "physical_min": 46,
+  "physical_max": 69,
+  "crit_chance": 10,
+  "attacks_per_second": 1.75
+ },
+ "Ancestral Sword": {
+  "type": "Two Hand Sword",
+  "physical_min": 59,
+  "physical_max": 110,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Anima Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 47,
+  "physical_max": 79,
+  "crit_chance": 10,
+  "attacks_per_second": 1.3
+ },
+ "Anvil Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 86,
+  "physical_max": 117,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Arced Blade": {
+  "type": "Two Hand Sword",
+  "physical_min": 30,
+  "physical_max": 55,
+  "crit_chance": 5,
+  "attacks_per_second": 1.3
+ },
+ "Arced Claw": {
+  "type": "Claw",
+  "physical_min": 12,
+  "physical_max": 46,
+  "crit_chance": 5,
+  "attacks_per_second": 1.65
+ },
+ "Arched Greataxe": {
+  "type": "Two Hand Axe",
+  "physical_min": 16,
+  "physical_max": 54,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Arcing Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 13,
+  "physical_max": 53,
+  "lightning_min": 1,
+  "lightning_max": 75,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Arming Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 46,
+  "physical_max": 96,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Armoured Claw": {
+  "type": "Claw",
+  "physical_min": 27,
+  "physical_max": 63,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Arsonist's Trap": {
+  "type": "Trap",
+  "physical_min": 38,
+  "physical_max": 63,
+  "fire_min": 20,
+  "fire_max": 34,
+  "crit_chance": 10,
+  "attacks_per_second": 1.65
+ },
+ "Artillery Bow": {
+  "type": "Bow",
+  "physical_min": 31,
+  "physical_max": 57,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Ashbark Talisman": {
+  "type": "Talisman",
+  "physical_min": 51,
+  "physical_max": 107,
+  "fire_min": 22,
+  "fire_max": 45,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Balanced Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 92,
+  "physical_max": 124,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Bandit Hatchet": {
+  "type": "One Hand Axe",
+  "physical_min": 13,
+  "physical_max": 31,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Bandit Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 47,
+  "physical_max": 64,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Barbarous Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 42,
+  "physical_max": 70,
+  "crit_chance": 13,
+  "attacks_per_second": 1.3
+ },
+ "Barbed Spear": {
+  "type": "Spear",
+  "physical_min": 20,
+  "physical_max": 38,
+  "crit_chance": 6,
+  "attacks_per_second": 1.5
+ },
+ "Barrier Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 37,
+  "physical_max": 62,
+  "crit_chance": 10,
+  "attacks_per_second": 1.3
+ },
+ "Basket Trap": {
+  "type": "Trap",
+  "physical_min": 6,
+  "physical_max": 9,
+  "crit_chance": 10,
+  "attacks_per_second": 1.8
+ },
+ "Bastard Sword": {
+  "type": "Two Hand Sword",
+  "physical_min": 12,
+  "physical_max": 22,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Battle Axe": {
+  "type": "One Hand Axe",
+  "physical_min": 29,
+  "physical_max": 67,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Battle Pick": {
+  "type": "One Hand Mace",
+  "physical_min": 36,
+  "physical_max": 48,
+  "crit_chance": 7,
+  "attacks_per_second": 1.4
+ },
+ "Bearded Axe": {
+  "type": "One Hand Axe",
+  "physical_min": 8,
+  "physical_max": 21,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Blackfire Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 11,
+  "physical_max": 66,
+  "fire_min": 6,
+  "fire_max": 36,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Blacksmith Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 65,
+  "physical_max": 88,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Bladed Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 44,
+  "physical_max": 91,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Bladed Spear": {
+  "type": "Spear",
+  "physical_min": 33,
+  "physical_max": 62,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Bladed Trap": {
+  "type": "Trap",
+  "physical_min": 18,
+  "physical_max": 33,
+  "crit_chance": 14,
+  "attacks_per_second": 1.75
+ },
+ "Bleak Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 24,
+  "physical_max": 95,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Bloodletting Dagger": {
+  "type": "Dagger",
+  "physical_min": 13,
+  "physical_max": 34,
+  "crit_chance": 15,
+  "attacks_per_second": 1.7
+ },
+ "Boarding Hatchet": {
+  "type": "One Hand Axe",
+  "physical_min": 24,
+  "physical_max": 55,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Bolting Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 23,
+  "physical_max": 93,
+  "lightning_min": 1,
+  "lightning_max": 100,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Bombard Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 12,
+  "physical_max": 55,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Branched Spear": {
+  "type": "Spear",
+  "physical_min": 23,
+  "physical_max": 69,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Brazier Trap": {
+  "type": "Trap",
+  "physical_min": 14,
+  "physical_max": 24,
+  "fire_min": 7,
+  "fire_max": 12,
+  "crit_chance": 10,
+  "attacks_per_second": 1.65
+ },
+ "Brigand Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 26,
+  "physical_max": 35,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Broad Spear": {
+  "type": "Spear",
+  "physical_min": 32,
+  "physical_max": 48,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Broadsword": {
+  "type": "One Hand Sword",
+  "physical_min": 9,
+  "physical_max": 12,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Calescent Hammer": {
+  "type": "One Hand Mace",
+  "physical_min": 23,
+  "physical_max": 38,
+  "fire_min": 23,
+  "fire_max": 38,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Cannonade Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 19,
+  "physical_max": 90,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Carving Hatchet": {
+  "type": "One Hand Axe",
+  "physical_min": 19,
+  "physical_max": 44,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Cavalry Bow": {
+  "type": "Bow",
+  "physical_min": 49,
+  "physical_max": 82,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Ceremonial Halberd": {
+  "type": "Two Hand Axe",
+  "physical_min": 50,
+  "physical_max": 116,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Chain Flail": {
+  "type": "Flail",
+  "physical_min": 8,
+  "physical_max": 14,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Changeling Talisman": {
+  "type": "Talisman",
+  "physical_min": 8,
+  "physical_max": 13,
+  "crit_chance": 8,
+  "attacks_per_second": 1.25
+ },
+ "Charged Dirk": {
+  "type": "Dagger",
+  "physical_min": 9,
+  "physical_max": 49,
+  "lightning_min": 3,
+  "lightning_max": 21,
+  "crit_chance": 15,
+  "attacks_per_second": 1.7
+ },
+ "Charred Shortsword": {
+  "type": "One Hand Sword",
+  "physical_min": 15,
+  "physical_max": 28,
+  "fire_min": 6,
+  "fire_max": 12,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Chieftain Bow": {
+  "type": "Bow",
+  "physical_min": 38,
+  "physical_max": 79,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Chieftain Sword": {
+  "type": "Two Hand Sword",
+  "physical_min": 39,
+  "physical_max": 72,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Cinderbark Talisman": {
+  "type": "Talisman",
+  "physical_min": 12,
+  "physical_max": 25,
+  "fire_min": 5,
+  "fire_max": 11,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Cinquedea": {
+  "type": "Dagger",
+  "physical_min": 15,
+  "physical_max": 45,
+  "crit_chance": 15,
+  "attacks_per_second": 1.75
+ },
+ "Clamping Trap": {
+  "type": "Trap",
+  "physical_min": 11,
+  "physical_max": 20,
+  "crit_chance": 10,
+  "attacks_per_second": 1.7
+ },
+ "Clay Trap": {
+  "type": "Trap",
+  "physical_min": 8,
+  "physical_max": 14,
+  "crit_chance": 10,
+  "attacks_per_second": 1.75
+ },
+ "Claymore": {
+  "type": "Two Hand Sword",
+  "physical_min": 67,
+  "physical_max": 91,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Clockwork Trap": {
+  "type": "Trap",
+  "physical_min": 31,
+  "physical_max": 58,
+  "crit_chance": 10,
+  "attacks_per_second": 1.8
+ },
+ "Commander Sword": {
+  "type": "One Hand Sword",
+  "physical_min": 40,
+  "physical_max": 54,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Composite Bow": {
+  "type": "Bow",
+  "physical_min": 19,
+  "physical_max": 31,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Condemned Talisman": {
+  "type": "Talisman",
+  "physical_min": 63,
+  "physical_max": 106,
+  "crit_chance": 9,
+  "attacks_per_second": 1.15
+ },
+ "Conduit Trap": {
+  "type": "Trap",
+  "physical_min": 15,
+  "physical_max": 44,
+  "lightning_min": 5,
+  "lightning_max": 14,
+  "crit_chance": 10,
+  "attacks_per_second": 1.75
+ },
+ "Conscripted Instrument": {
+  "type": "Crossbow",
+  "physical_min": 28,
+  "physical_max": 96,
+  "crit_chance": 5,
+  "attacks_per_second": 1.65
+ },
+ "Construct Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 16,
+  "physical_max": 63,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Construct Hammer": {
+  "type": "One Hand Mace",
+  "physical_min": 37,
+  "physical_max": 45,
+  "crit_chance": 5,
+  "attacks_per_second": 1.3
+ },
+ "Corroded Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 9,
+  "physical_max": 14,
+  "crit_chance": 5,
+  "attacks_per_second": 1.3
+ },
+ "Coursing Spear": {
+  "type": "Spear",
+  "physical_min": 31,
+  "physical_max": 52,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Covetous Blade": {
+  "type": "Two Hand Sword",
+  "physical_min": 62,
+  "physical_max": 104,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Crackling Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 6,
+  "physical_max": 23,
+  "lightning_min": 1,
+  "lightning_max": 35,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Crescent Axe": {
+  "type": "One Hand Axe",
+  "physical_min": 18,
+  "physical_max": 37,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.4
+ },
+ "Crescent Dagger": {
+  "type": "Dagger",
+  "physical_min": 22,
+  "physical_max": 50,
+  "crit_chance": 15,
+  "attacks_per_second": 1.8
+ },
+ "Crescent Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 18,
+  "physical_max": 38,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Crone Knife": {
+  "type": "Dagger",
+  "physical_min": 4,
+  "physical_max": 9,
+  "cold_min": 1,
+  "cold_max": 3,
+  "crit_chance": 17,
+  "attacks_per_second": 1.8
+ },
+ "Crossblade Spear": {
+  "type": "Spear",
+  "physical_min": 26,
+  "physical_max": 53,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Crown Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 41,
+  "physical_max": 84,
+  "crit_chance": 5,
+  "attacks_per_second": 1.35
+ },
+ "Crude Bow": {
+  "type": "Bow",
+  "physical_min": 6,
+  "physical_max": 9,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Crude Claw": {
+  "type": "Claw",
+  "physical_min": 4,
+  "physical_max": 10,
+  "crit_chance": 5,
+  "attacks_per_second": 1.65
+ },
+ "Cruel Talisman": {
+  "type": "Talisman",
+  "physical_min": 70,
+  "physical_max": 117,
+  "crit_chance": 8,
+  "attacks_per_second": 1.15
+ },
+ "Crumbling Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 56,
+  "physical_max": 69,
+  "crit_chance": 8,
+  "attacks_per_second": 1.1
+ },
+ "Cultist Bow": {
+  "type": "Bow",
+  "physical_min": 22,
+  "physical_max": 37,
+  "chaos_min": 7,
+  "chaos_max": 19,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.2
+ },
+ "Cultist Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 35,
+  "physical_max": 48,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ },
+ "Cumbrous Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 23,
+  "physical_max": 90,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Cursed Blade": {
+  "type": "Two Hand Sword",
+  "physical_min": 62,
+  "physical_max": 104,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Cutlass": {
+  "type": "One Hand Sword",
+  "physical_min": 33,
+  "physical_max": 49,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Dark Blade": {
+  "type": "One Hand Sword",
+  "physical_min": 33,
+  "physical_max": 69,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Dedalian Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 23,
+  "physical_max": 93,
+  "crit_chance": 7,
+  "attacks_per_second": 1.3
+ },
+ "Desolate Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 28,
+  "physical_max": 113,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Disintegrating Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 84,
+  "physical_max": 102,
+  "crit_chance": 8,
+  "attacks_per_second": 1.1
+ },
+ "Double Limb Bow": {
+  "type": "Bow",
+  "physical_min": 37,
+  "physical_max": 55,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Dread Hatchet": {
+  "type": "One Hand Axe",
+  "physical_min": 32,
+  "physical_max": 74,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Dread Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 54,
+  "physical_max": 112,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Dreaming Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 97,
+  "physical_max": 131,
+  "crit_chance": 0,
+  "attacks_per_second": 1.4
+ },
+ "Dualstring Bow": {
+  "type": "Bow",
+  "physical_min": 19,
+  "physical_max": 35,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Dull Hatchet": {
+  "type": "One Hand Axe",
+  "physical_min": 4,
+  "physical_max": 10,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Dyad Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 10,
+  "physical_max": 39,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Edged Claw": {
+  "type": "Claw",
+  "physical_min": 11,
+  "physical_max": 38,
+  "crit_chance": 5,
+  "attacks_per_second": 1.7
+ },
+ "Elegant Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 24,
+  "physical_max": 111,
+  "crit_chance": 8.5,
+  "attacks_per_second": 1.55
+ },
+ "Elegant Glaive": {
+  "type": "Two Hand Axe",
+  "physical_min": 17,
+  "physical_max": 59,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Ember Greataxe": {
+  "type": "Two Hand Axe",
+  "fire_min": 53,
+  "fire_max": 141,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Energy Blade One Handed": {
+  "type": "One Hand Sword",
+  "physical_min": 0,
+  "physical_max": 0,
+  "crit_chance": 7,
+  "attacks_per_second": 1.7
+ },
+ "Energy Blade Two Handed": {
+  "type": "Two Hand Sword",
+  "physical_min": 0,
+  "physical_max": 0,
+  "crit_chance": 7,
+  "attacks_per_second": 1.6
+ },
+ "Engraved Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 30,
+  "physical_max": 90,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Engraved Knife": {
+  "type": "Dagger",
+  "physical_min": 8,
+  "physical_max": 33,
+  "crit_chance": 15,
+  "attacks_per_second": 1.6
+ },
+ "Esoteric Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 29,
+  "physical_max": 87,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Ethereal Blade": {
+  "type": "Dagger",
+  "physical_min": 5,
+  "physical_max": 10,
+  "crit_chance": 6,
+  "attacks_per_second": 1.5
+ },
+ "Execratus Hammer": {
+  "type": "One Hand Mace",
+  "physical_min": 41,
+  "physical_max": 62,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Executioner Greataxe": {
+  "type": "Two Hand Axe",
+  "physical_min": 9,
+  "physical_max": 38,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Extended Cleaver": {
+  "type": "One Hand Axe",
+  "physical_min": 8,
+  "physical_max": 25,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Extravagant Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 37,
+  "physical_max": 111,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Falchion": {
+  "type": "One Hand Sword",
+  "physical_min": 40,
+  "physical_max": 67,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Familial Talisman": {
+  "type": "Talisman",
+  "physical_min": 22,
+  "physical_max": 37,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Fanatic Bow": {
+  "type": "Bow",
+  "physical_min": 45,
+  "physical_max": 75,
+  "chaos_min": 28,
+  "chaos_max": 64,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.2
+ },
+ "Fanatic Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 92,
+  "physical_max": 125,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ },
+ "Fang Talisman": {
+  "type": "Talisman",
+  "physical_min": 74,
+  "physical_max": 124,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Felled Greatclub": {
+  "type": "Two Hand Mace",
+  "physical_min": 11,
+  "physical_max": 15,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Flamberge": {
+  "type": "Two Hand Sword",
+  "physical_min": 57,
+  "physical_max": 118,
+  "crit_chance": 8,
+  "attacks_per_second": 1.25
+ },
+ "Flanged Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 48,
+  "physical_max": 72,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Flared Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 36,
+  "physical_max": 54,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Flexed Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 24,
+  "physical_max": 111,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Flourished Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 45,
+  "physical_max": 60,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Flying Spear": {
+  "type": "Spear",
+  "physical_min": 47,
+  "physical_max": 79,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Forge Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 22,
+  "physical_max": 30,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Forked Claw": {
+  "type": "Claw",
+  "physical_min": 10,
+  "physical_max": 26,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Forked Spear": {
+  "type": "Spear",
+  "physical_min": 12,
+  "physical_max": 35,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Fortified Hammer": {
+  "type": "One Hand Mace",
+  "physical_min": 70,
+  "physical_max": 86,
+  "crit_chance": 5,
+  "attacks_per_second": 1.3
+ },
+ "Frenzied Talisman": {
+  "type": "Talisman",
+  "physical_min": 26,
+  "physical_max": 44,
+  "crit_chance": 8,
+  "attacks_per_second": 1.3
+ },
+ "Fungal Talisman": {
+  "type": "Talisman",
+  "physical_min": 70,
+  "physical_max": 117,
+  "crit_chance": 8,
+  "attacks_per_second": 1.3
+ },
+ "Fury Cleaver": {
+  "type": "One Hand Axe",
+  "physical_min": 30,
+  "physical_max": 62,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Fury Talisman": {
+  "type": "Talisman",
+  "physical_min": 53,
+  "physical_max": 98,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Gemini Bow": {
+  "type": "Bow",
+  "physical_min": 39,
+  "physical_max": 72,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Gemini Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 29,
+  "physical_max": 118,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Giant Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 104,
+  "physical_max": 156,
+  "crit_chance": 5,
+  "attacks_per_second": 1.0
+ },
+ "Glass Shank": {
+  "type": "Dagger",
+  "physical_min": 4,
+  "physical_max": 7,
+  "crit_chance": 15,
+  "attacks_per_second": 1.85
+ },
+ "Golden Blade": {
+  "type": "One Hand Sword",
+  "physical_min": 6,
+  "physical_max": 9,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Gothic Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 16,
+  "physical_max": 26,
+  "crit_chance": 13,
+  "attacks_per_second": 1.3
+ },
+ "Gothic Sword": {
+  "type": "One Hand Sword",
+  "physical_min": 35,
+  "physical_max": 53,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Graceful Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 42,
+  "physical_max": 78,
+  "crit_chance": 12,
+  "attacks_per_second": 1.35
+ },
+ "Grand Spear": {
+  "type": "Spear",
+  "physical_min": 56,
+  "physical_max": 84,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Great Flail": {
+  "type": "Flail",
+  "physical_min": 35,
+  "physical_max": 58,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Greatbow": {
+  "type": "Bow",
+  "physical_min": 33,
+  "physical_max": 68,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.1
+ },
+ "Greatmace": {
+  "type": "Two Hand Mace",
+  "physical_min": 70,
+  "physical_max": 117,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Greatsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 81,
+  "physical_max": 190,
+  "crit_chance": 7.5,
+  "attacks_per_second": 1.0
+ },
+ "Guarded Flail": {
+  "type": "Flail",
+  "physical_min": 31,
+  "physical_max": 57,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Guardian Bow": {
+  "type": "Bow",
+  "physical_min": 53,
+  "physical_max": 88,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Guardian Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 55,
+  "physical_max": 92,
+  "crit_chance": 10,
+  "attacks_per_second": 1.3
+ },
+ "Guardian Spear": {
+  "type": "Spear",
+  "physical_min": 38,
+  "physical_max": 79,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Hardwood Spear": {
+  "type": "Spear",
+  "physical_min": 5,
+  "physical_max": 9,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Heartwood Shortbow": {
+  "type": "Bow",
+  "physical_min": 41,
+  "physical_max": 76,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Heavy Bow": {
+  "type": "Bow",
+  "physical_min": 45,
+  "physical_max": 75,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Heavy Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 86,
+  "physical_max": 116,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Heavy Trap": {
+  "type": "Trap",
+  "physical_min": 59,
+  "physical_max": 88,
+  "crit_chance": 10,
+  "attacks_per_second": 1.5
+ },
+ "Hefty Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 37,
+  "physical_max": 78,
+  "crit_chance": 10,
+  "attacks_per_second": 1.25
+ },
+ "Helix Spear": {
+  "type": "Spear",
+  "physical_min": 38,
+  "physical_max": 71,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Hexed Blade": {
+  "type": "Dagger",
+  "physical_min": 20,
+  "physical_max": 42,
+  "cold_min": 6,
+  "cold_max": 14,
+  "crit_chance": 17.5,
+  "attacks_per_second": 1.8
+ },
+ "Holy Flail": {
+  "type": "Flail",
+  "physical_min": 10,
+  "physical_max": 17,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Holy Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 79,
+  "physical_max": 131,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Honed Dagger": {
+  "type": "Dagger",
+  "physical_min": 22,
+  "physical_max": 51,
+  "crit_chance": 15,
+  "attacks_per_second": 1.9
+ },
+ "Hook Axe": {
+  "type": "One Hand Axe",
+  "physical_min": 5,
+  "physical_max": 14,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Hook Trap": {
+  "type": "Trap",
+  "physical_min": 40,
+  "physical_max": 67,
+  "crit_chance": 10,
+  "attacks_per_second": 1.7
+ },
+ "Hooked Claw": {
+  "type": "Claw",
+  "physical_min": 16,
+  "physical_max": 49,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Howling Talisman": {
+  "type": "Talisman",
+  "physical_min": 55,
+  "physical_max": 83,
+  "crit_chance": 9,
+  "attacks_per_second": 1.25
+ },
+ "Hungering Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 64,
+  "physical_max": 107,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Hunting Spear": {
+  "type": "Spear",
+  "physical_min": 10,
+  "physical_max": 17,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Icicle Flail": {
+  "type": "Flail",
+  "cold_min": 24,
+  "cold_max": 55,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Imperial Sword": {
+  "type": "One Hand Sword",
+  "physical_min": 55,
+  "physical_max": 74,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Infernal Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 18,
+  "physical_max": 106,
+  "fire_min": 10,
+  "fire_max": 57,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Intricate Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 29,
+  "physical_max": 101,
+  "crit_chance": 5,
+  "attacks_per_second": 1.65
+ },
+ "Iron Flail": {
+  "type": "Flail",
+  "physical_min": 14,
+  "physical_max": 23,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Ironhead Spear": {
+  "type": "Spear",
+  "physical_min": 9,
+  "physical_max": 12,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Ironwood Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 90,
+  "physical_max": 168,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ },
+ "Ironwood Shortbow": {
+  "type": "Bow",
+  "physical_min": 41,
+  "physical_max": 76,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Jade Club": {
+  "type": "One Hand Mace",
+  "physical_min": 34,
+  "physical_max": 56,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Jade Talisman": {
+  "type": "Talisman",
+  "physical_min": 92,
+  "physical_max": 138,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Jagged Greataxe": {
+  "type": "Two Hand Axe",
+  "physical_min": 39,
+  "physical_max": 91,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Jagged Spear": {
+  "type": "Spear",
+  "physical_min": 33,
+  "physical_max": 61,
+  "crit_chance": 6,
+  "attacks_per_second": 1.5
+ },
+ "Jaw Trap": {
+  "type": "Trap",
+  "physical_min": 39,
+  "physical_max": 73,
+  "crit_chance": 10,
+  "attacks_per_second": 1.7
+ },
+ "Kalguuran Forgehammer": {
+  "type": "One Hand Mace",
+  "physical_min": 33,
+  "physical_max": 55,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Kalguuran Shortsword": {
+  "type": "One Hand Sword",
+  "physical_min": 35,
+  "physical_max": 74,
+  "crit_chance": 6,
+  "attacks_per_second": 1.5
+ },
+ "Keyblade": {
+  "type": "Two Hand Sword",
+  "physical_min": 1,
+  "physical_max": 1,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Khanda": {
+  "type": "Two Hand Sword",
+  "physical_min": 72,
+  "physical_max": 133,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Kopis": {
+  "type": "One Hand Sword",
+  "physical_min": 30,
+  "physical_max": 56,
+  "crit_chance": 8,
+  "attacks_per_second": 1.4
+ },
+ "Lead Trap": {
+  "type": "Trap",
+  "physical_min": 40,
+  "physical_max": 61,
+  "crit_chance": 10,
+  "attacks_per_second": 1.5
+ },
+ "Leaden Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 53,
+  "physical_max": 72,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Lethal Trap": {
+  "type": "Trap",
+  "physical_min": 36,
+  "physical_max": 67,
+  "crit_chance": 14,
+  "attacks_per_second": 1.75
+ },
+ "Light Halberd": {
+  "type": "Two Hand Axe",
+  "physical_min": 9,
+  "physical_max": 23,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Lithe Blade": {
+  "type": "Two Hand Sword",
+  "physical_min": 64,
+  "physical_max": 118,
+  "crit_chance": 5,
+  "attacks_per_second": 1.3
+ },
+ "Long Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 8,
+  "physical_max": 17,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Lumbering Talisman": {
+  "type": "Talisman",
+  "physical_min": 65,
+  "physical_max": 98,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Lumen Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 37,
+  "physical_max": 62,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Lunar Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 44,
+  "physical_max": 91,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Machete": {
+  "type": "One Hand Sword",
+  "physical_min": 58,
+  "physical_max": 87,
+  "crit_chance": 5,
+  "attacks_per_second": 1.35
+ },
+ "Mail Breaker": {
+  "type": "Dagger",
+  "physical_min": 17,
+  "physical_max": 35,
+  "crit_chance": 15,
+  "attacks_per_second": 1.8
+ },
+ "Maji Talisman": {
+  "type": "Talisman",
+  "physical_min": 62,
+  "physical_max": 115,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Makeshift Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 6,
+  "physical_max": 11,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Marauding Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 45,
+  "physical_max": 74,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Marching Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 35,
+  "physical_max": 73,
+  "crit_chance": 5,
+  "attacks_per_second": 1.35
+ },
+ "Massive Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 109,
+  "physical_max": 147,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Massive Spear": {
+  "type": "Spear",
+  "physical_min": 46,
+  "physical_max": 69,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Masterwork Trap": {
+  "type": "Trap",
+  "physical_min": 43,
+  "physical_max": 71,
+  "crit_chance": 10,
+  "attacks_per_second": 1.7
+ },
+ "Mechanised Trap": {
+  "type": "Trap",
+  "physical_min": 41,
+  "physical_max": 75,
+  "crit_chance": 10,
+  "attacks_per_second": 1.75
+ },
+ "Medallion Trap": {
+  "type": "Trap",
+  "physical_min": 34,
+  "physical_max": 56,
+  "crit_chance": 12,
+  "attacks_per_second": 1.7
+ },
+ "Messer": {
+  "type": "One Hand Sword",
+  "physical_min": 52,
+  "physical_max": 78,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Midnight Dirk": {
+  "type": "Dagger",
+  "physical_min": 16,
+  "physical_max": 49,
+  "crit_chance": 17,
+  "attacks_per_second": 1.8
+ },
+ "Militant Bow": {
+  "type": "Bow",
+  "physical_min": 46,
+  "physical_max": 69,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Molten Hammer": {
+  "type": "One Hand Mace",
+  "physical_min": 37,
+  "physical_max": 61,
+  "fire_min": 37,
+  "fire_max": 61,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Molten Shortsword": {
+  "type": "One Hand Sword",
+  "physical_min": 43,
+  "physical_max": 79,
+  "fire_min": 18,
+  "fire_max": 34,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Montante": {
+  "type": "Two Hand Sword",
+  "physical_min": 67,
+  "physical_max": 100,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.15
+ },
+ "Monument Greataxe": {
+  "type": "Two Hand Axe",
+  "physical_min": 44,
+  "physical_max": 133,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Moon Dagger": {
+  "type": "Dagger",
+  "physical_min": 9,
+  "physical_max": 20,
+  "crit_chance": 15,
+  "attacks_per_second": 1.8
+ },
+ "Morning Star": {
+  "type": "One Hand Mace",
+  "physical_min": 34,
+  "physical_max": 51,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.35
+ },
+ "Mortuary Sword": {
+  "type": "One Hand Sword",
+  "physical_min": 40,
+  "physical_max": 67,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Nettle Talisman": {
+  "type": "Talisman",
+  "physical_min": 12,
+  "physical_max": 20,
+  "crit_chance": 11,
+  "attacks_per_second": 1.25
+ },
+ "Oak Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 14,
+  "physical_max": 25,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ },
+ "Obliterator Bow": {
+  "type": "Bow",
+  "physical_min": 49,
+  "physical_max": 91,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Obsidian Dagger": {
+  "type": "Dagger",
+  "physical_min": 10,
+  "physical_max": 29,
+  "crit_chance": 16,
+  "attacks_per_second": 1.8
+ },
+ "Orichalcum Spear": {
+  "type": "Spear",
+  "physical_min": 46,
+  "physical_max": 62,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Ornate Knife": {
+  "type": "Dagger",
+  "physical_min": 17,
+  "physical_max": 68,
+  "crit_chance": 15,
+  "attacks_per_second": 1.6
+ },
+ "Ornate Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 64,
+  "physical_max": 133,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Painted Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 28,
+  "physical_max": 73,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Parrying Dagger": {
+  "type": "Dagger",
+  "physical_min": 14,
+  "physical_max": 49,
+  "crit_chance": 15,
+  "attacks_per_second": 1.8
+ },
+ "Phantom Kris": {
+  "type": "Dagger",
+  "physical_min": 14,
+  "physical_max": 43,
+  "crit_chance": 15,
+  "attacks_per_second": 1.75
+ },
+ "Pict Claw": {
+  "type": "Claw",
+  "physical_min": 4,
+  "physical_max": 16,
+  "crit_chance": 5,
+  "attacks_per_second": 1.7
+ },
+ "Piercing Claw": {
+  "type": "Claw",
+  "physical_min": 23,
+  "physical_max": 68,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Piercing Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 17,
+  "physical_max": 78,
+  "crit_chance": 8.5,
+  "attacks_per_second": 1.55
+ },
+ "Pious Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 59,
+  "physical_max": 98,
+  "crit_chance": 10,
+  "attacks_per_second": 1.3
+ },
+ "Plate Piercer": {
+  "type": "Dagger",
+  "physical_min": 24,
+  "physical_max": 50,
+  "crit_chance": 15,
+  "attacks_per_second": 1.8
+ },
+ "Plated Claw": {
+  "type": "Claw",
+  "physical_min": 13,
+  "physical_max": 31,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Plated Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 17,
+  "physical_max": 36,
+  "crit_chance": 5,
+  "attacks_per_second": 1.35
+ },
+ "Pointed Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 62,
+  "physical_max": 93,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.1
+ },
+ "Precise Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 74,
+  "physical_max": 101,
+  "crit_chance": 8,
+  "attacks_per_second": 1.15
+ },
+ "Primal Talisman": {
+  "type": "Talisman",
+  "physical_min": 33,
+  "physical_max": 49,
+  "crit_chance": 9,
+  "attacks_per_second": 1.25
+ },
+ "Primordial Blade": {
+  "type": "Two Hand Sword",
+  "physical_min": 64,
+  "physical_max": 119,
+  "crit_chance": 7,
+  "attacks_per_second": 1.25
+ },
+ "Profane Cleaver": {
+  "type": "One Hand Axe",
+  "physical_min": 28,
+  "physical_max": 73,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Pronged Spear": {
+  "type": "Spear",
+  "physical_min": 24,
+  "physical_max": 71,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Protector Bow": {
+  "type": "Bow",
+  "physical_min": 35,
+  "physical_max": 53,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Rabid Talisman": {
+  "type": "Talisman",
+  "physical_min": 32,
+  "physical_max": 59,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Razor Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 62,
+  "physical_max": 104,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Razorglass Claw": {
+  "type": "Claw",
+  "physical_min": 23,
+  "physical_max": 54,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Reaching Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 34,
+  "physical_max": 70,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Reaver Glaive": {
+  "type": "Two Hand Axe",
+  "physical_min": 39,
+  "physical_max": 103,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Recurve Bow": {
+  "type": "Bow",
+  "physical_min": 15,
+  "physical_max": 31,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Refined Trap": {
+  "type": "Trap",
+  "physical_min": 36,
+  "physical_max": 59,
+  "crit_chance": 10,
+  "attacks_per_second": 1.7
+ },
+ "Regalia Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 63,
+  "physical_max": 104,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Rending Halberd": {
+  "type": "Two Hand Axe",
+  "physical_min": 24,
+  "physical_max": 83,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.2
+ },
+ "Rider Bow": {
+  "type": "Bow",
+  "physical_min": 36,
+  "physical_max": 61,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Ring Flail": {
+  "type": "Flail",
+  "physical_min": 23,
+  "physical_max": 44,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Rippled Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 18,
+  "physical_max": 38,
+  "crit_chance": 8,
+  "attacks_per_second": 1.25
+ },
+ "Ritual Dagger": {
+  "type": "Dagger",
+  "physical_min": 20,
+  "physical_max": 53,
+  "crit_chance": 16,
+  "attacks_per_second": 1.7
+ },
+ "Ritual Sword": {
+  "type": "Two Hand Sword",
+  "physical_min": 26,
+  "physical_max": 49,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Roaring Talisman": {
+  "type": "Talisman",
+  "physical_min": 55,
+  "physical_max": 92,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Robust Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 22,
+  "physical_max": 86,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Ruination Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 95,
+  "physical_max": 116,
+  "crit_chance": 8,
+  "attacks_per_second": 1.1
+ },
+ "Runeforged Arced Blade": {
+  "type": "Two Hand Sword",
+  "physical_min": 46,
+  "physical_max": 86,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Runeforged Barbed Spear": {
+  "type": "Spear",
+  "physical_min": 26,
+  "physical_max": 49,
+  "fire_min": 51,
+  "fire_max": 95,
+  "crit_chance": 6,
+  "attacks_per_second": 1.5
+ },
+ "Runeforged Bastard Sword": {
+  "type": "Two Hand Sword",
+  "physical_min": 52,
+  "physical_max": 96,
+  "crit_chance": 5,
+  "attacks_per_second": 1.35
+ },
+ "Runeforged Bombard Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 20,
+  "physical_max": 94,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Runeforged Changeling Talisman": {
+  "type": "Talisman",
+  "physical_min": 83,
+  "physical_max": 138,
+  "crit_chance": 8,
+  "attacks_per_second": 1.25
+ },
+ "Runeforged Composite Bow": {
+  "type": "Bow",
+  "physical_min": 53,
+  "physical_max": 88,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Runeforged Crescent Quarterstaff": {
+  "type": "Warstaff Staff",
+  "cold_min": 38,
+  "cold_max": 79,
+  "lightning_min": 38,
+  "lightning_max": 79,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Runeforged Crude Bow": {
+  "type": "Bow",
+  "chaos_min": 42,
+  "chaos_max": 62,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Runeforged Crumbling Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 96,
+  "physical_max": 117,
+  "crit_chance": 8,
+  "attacks_per_second": 1.1
+ },
+ "Runeforged Cultist Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 131,
+  "physical_max": 178,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ },
+ "Runeforged Dualstring Bow": {
+  "type": "Bow",
+  "physical_min": 45,
+  "physical_max": 83,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.15
+ },
+ "Runeforged Dyad Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 27,
+  "physical_max": 109,
+  "crit_chance": 7,
+  "attacks_per_second": 1.55
+ },
+ "Runeforged Familial Talisman": {
+  "type": "Talisman",
+  "physical_min": 53,
+  "physical_max": 88,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Runeforged Felled Greatclub": {
+  "type": "Two Hand Mace",
+  "physical_min": 118,
+  "physical_max": 160,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Runeforged Forge Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 126,
+  "physical_max": 171,
+  "crit_chance": 10,
+  "attacks_per_second": 1.1
+ },
+ "Runeforged Forked Spear": {
+  "type": "Spear",
+  "physical_min": 8,
+  "physical_max": 57,
+  "crit_chance": 7,
+  "attacks_per_second": 1.6
+ },
+ "Runeforged Gothic Quarterstaff": {
+  "type": "Warstaff Staff",
+  "fire_min": 72,
+  "fire_max": 120,
+  "crit_chance": 13,
+  "attacks_per_second": 1.4
+ },
+ "Runeforged Hardwood Spear": {
+  "type": "Spear",
+  "physical_min": 24,
+  "physical_max": 45,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Runeforged Hunting Spear": {
+  "type": "Spear",
+  "physical_min": 65,
+  "physical_max": 108,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Runeforged Ironhead Spear": {
+  "type": "Spear",
+  "physical_min": 40,
+  "physical_max": 54,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Runeforged Kalguuran Forgehammer": {
+  "type": "One Hand Mace",
+  "physical_min": 59,
+  "physical_max": 99,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Runeforged Leaden Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 121,
+  "physical_max": 164,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Runeforged Long Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 20,
+  "physical_max": 42,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Runeforged Makeshift Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 37,
+  "physical_max": 70,
+  "cold_min": 31,
+  "cold_max": 57,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Runeforged Marching Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 49,
+  "physical_max": 101,
+  "crit_chance": 7.5,
+  "attacks_per_second": 1.35
+ },
+ "Runeforged Morning Star": {
+  "type": "One Hand Mace",
+  "fire_min": 98,
+  "fire_max": 147,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.35
+ },
+ "Runeforged Nettle Talisman": {
+  "type": "Talisman",
+  "physical_min": 47,
+  "physical_max": 78,
+  "crit_chance": 11,
+  "attacks_per_second": 1.25
+ },
+ "Runeforged Oak Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 62,
+  "physical_max": 116,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ },
+ "Runeforged Pointed Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 114,
+  "physical_max": 172,
+  "crit_chance": 6.5,
+  "attacks_per_second": 1.1
+ },
+ "Runeforged Recurve Bow": {
+  "type": "Bow",
+  "physical_min": 41,
+  "physical_max": 84,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Runeforged Shortbow": {
+  "type": "Bow",
+  "physical_min": 44,
+  "physical_max": 81,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Runeforged Slim Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 51,
+  "physical_max": 77,
+  "cold_min": 51,
+  "cold_max": 77,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Runeforged Spiked Club": {
+  "type": "One Hand Mace",
+  "physical_min": 60,
+  "physical_max": 99,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Runeforged Steelpoint Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 87,
+  "physical_max": 161,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Runeforged Studded Greatclub": {
+  "type": "Two Hand Mace",
+  "physical_min": 20,
+  "physical_max": 53,
+  "lightning_min": 60,
+  "lightning_max": 160,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Runeforged Sturdy Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 4,
+  "physical_max": 40,
+  "lightning_min": 25,
+  "lightning_max": 67,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Runeforged Temple Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 59,
+  "physical_max": 122,
+  "crit_chance": 5,
+  "attacks_per_second": 1.3
+ },
+ "Runeforged Tense Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 41,
+  "physical_max": 75,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Runeforged Vicious Talisman": {
+  "type": "Talisman",
+  "physical_min": 112,
+  "physical_max": 187,
+  "crit_chance": 8,
+  "attacks_per_second": 1.25
+ },
+ "Runeforged War Spear": {
+  "type": "Spear",
+  "physical_min": 61,
+  "physical_max": 101,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Runeforged Warden Bow": {
+  "type": "Bow",
+  "physical_min": 38,
+  "physical_max": 63,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Runeforged Warpick": {
+  "type": "One Hand Mace",
+  "physical_min": 78,
+  "physical_max": 106,
+  "crit_chance": 7,
+  "attacks_per_second": 1.4
+ },
+ "Runeforged Winged Spear": {
+  "type": "Spear",
+  "lightning_min": 0,
+  "lightning_max": 133,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Runeforged Wooden Club": {
+  "type": "One Hand Mace",
+  "physical_min": 83,
+  "physical_max": 138,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Runeforged Wrapped Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 85,
+  "physical_max": 141,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Runeforged Zealot Bow": {
+  "type": "Bow",
+  "physical_min": 44,
+  "physical_max": 67,
+  "chaos_min": 7,
+  "chaos_max": 19,
+  "crit_chance": 10,
+  "attacks_per_second": 1.2
+ },
+ "Runemastered Aberrant Sledge": {
+  "type": "Two Hand Mace",
+  "physical_min": 27,
+  "physical_max": 56,
+  "cold_min": 108,
+  "cold_max": 225,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Runemastered Dyad Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 35,
+  "physical_max": 142,
+  "crit_chance": 10,
+  "attacks_per_second": 1.55
+ },
+ "Runemastered Familial Talisman": {
+  "type": "Talisman",
+  "physical_min": 71,
+  "physical_max": 118,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Runemastered Felled Greatclub": {
+  "type": "Two Hand Mace",
+  "physical_min": 176,
+  "physical_max": 238,
+  "crit_chance": 10,
+  "attacks_per_second": 1.2
+ },
+ "Runemastered Gothic Quarterstaff": {
+  "type": "Warstaff Staff",
+  "fire_min": 98,
+  "fire_max": 163,
+  "crit_chance": 13,
+  "attacks_per_second": 1.5
+ },
+ "Runemastered Ironhead Spear": {
+  "type": "Spear",
+  "physical_min": 94,
+  "physical_max": 127,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Runemastered Long Quarterstaff": {
+  "type": "Warstaff Staff",
+  "cold_min": 37,
+  "cold_max": 76,
+  "crit_chance": 10,
+  "attacks_per_second": 1.5
+ },
+ "Runemastered Nettle Talisman": {
+  "type": "Talisman",
+  "physical_min": 62,
+  "physical_max": 104,
+  "crit_chance": 11,
+  "attacks_per_second": 1.25
+ },
+ "Runemastered Oak Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 96,
+  "physical_max": 177,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ },
+ "Runemastered Studded Greatclub": {
+  "type": "Two Hand Mace",
+  "physical_min": 13,
+  "physical_max": 120,
+  "lightning_min": 40,
+  "lightning_max": 362,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Runemastered Tense Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 57,
+  "physical_max": 105,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Runemastered Torment Club": {
+  "type": "One Hand Mace",
+  "physical_min": 54,
+  "physical_max": 91,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Runemastered Vampiric Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 28,
+  "physical_max": 47,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Runemastered Warding Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 78,
+  "physical_max": 129,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Runemastered Wooden Club": {
+  "type": "One Hand Mace",
+  "physical_min": 132,
+  "physical_max": 220,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Runic Shortsword": {
+  "type": "One Hand Sword",
+  "physical_min": 25,
+  "physical_max": 51,
+  "crit_chance": 6,
+  "attacks_per_second": 1.5
+ },
+ "Sabre": {
+  "type": "One Hand Sword",
+  "physical_min": 42,
+  "physical_max": 70,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Sacred Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 69,
+  "physical_max": 144,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Sacrificial Axe": {
+  "type": "One Hand Axe",
+  "physical_min": 20,
+  "physical_max": 42,
+  "crit_chance": 5,
+  "attacks_per_second": 1.5
+ },
+ "Sanctuary Sword": {
+  "type": "One Hand Sword",
+  "physical_min": 10,
+  "physical_max": 17,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Savage Greataxe": {
+  "type": "Two Hand Axe",
+  "physical_min": 21,
+  "physical_max": 64,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Saw Blade": {
+  "type": "Two Hand Sword",
+  "physical_min": 49,
+  "physical_max": 73,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Scimitar": {
+  "type": "One Hand Sword",
+  "physical_min": 14,
+  "physical_max": 23,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Seaglass Spear": {
+  "type": "Spear",
+  "physical_min": 26,
+  "physical_max": 49,
+  "crit_chance": 7.5,
+  "attacks_per_second": 1.55
+ },
+ "Sharktooth Claw": {
+  "type": "Claw",
+  "physical_min": 25,
+  "physical_max": 52,
+  "crit_chance": 5,
+  "attacks_per_second": 1.7
+ },
+ "Shortbow": {
+  "type": "Bow",
+  "physical_min": 7,
+  "physical_max": 14,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Shortsword": {
+  "type": "One Hand Sword",
+  "physical_min": 6,
+  "physical_max": 9,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Sickle Sword": {
+  "type": "One Hand Sword",
+  "physical_min": 17,
+  "physical_max": 36,
+  "crit_chance": 7,
+  "attacks_per_second": 1.4
+ },
+ "Siege Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 24,
+  "physical_max": 114,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Simple Dagger": {
+  "type": "Dagger",
+  "physical_min": 6,
+  "physical_max": 14,
+  "crit_chance": 15,
+  "attacks_per_second": 1.9
+ },
+ "Sinister Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 54,
+  "physical_max": 90,
+  "crit_chance": 13,
+  "attacks_per_second": 1.3
+ },
+ "Skinning Knife": {
+  "type": "Dagger",
+  "physical_min": 8,
+  "physical_max": 21,
+  "crit_chance": 14,
+  "attacks_per_second": 1.7
+ },
+ "Skullcrusher Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 57,
+  "physical_max": 118,
+  "crit_chance": 10,
+  "attacks_per_second": 1.25
+ },
+ "Slaughter Blade": {
+  "type": "One Hand Sword",
+  "physical_min": 29,
+  "physical_max": 43,
+  "crit_chance": 5,
+  "attacks_per_second": 1.35
+ },
+ "Slender Flail": {
+  "type": "Flail",
+  "physical_min": 19,
+  "physical_max": 32,
+  "crit_chance": 8,
+  "attacks_per_second": 1.5
+ },
+ "Slicing Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 28,
+  "physical_max": 58,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Slim Mace": {
+  "type": "One Hand Mace",
+  "physical_min": 12,
+  "physical_max": 18,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Smithing Hammer": {
+  "type": "One Hand Mace",
+  "physical_min": 5,
+  "physical_max": 9,
+  "fire_min": 5,
+  "fire_max": 9,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Smooth Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 57,
+  "physical_max": 78,
+  "crit_chance": 0,
+  "attacks_per_second": 1.4
+ },
+ "Snakewood Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 57,
+  "physical_max": 105,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ },
+ "Snakewood Shortbow": {
+  "type": "Bow",
+  "physical_min": 29,
+  "physical_max": 54,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Snare Trap": {
+  "type": "Trap",
+  "physical_min": 28,
+  "physical_max": 47,
+  "crit_chance": 10,
+  "attacks_per_second": 1.7
+ },
+ "Soaring Spear": {
+  "type": "Spear",
+  "physical_min": 37,
+  "physical_max": 69,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Solemn Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 54,
+  "physical_max": 112,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Spectral Kris": {
+  "type": "Dagger",
+  "physical_min": 18,
+  "physical_max": 55,
+  "crit_chance": 15,
+  "attacks_per_second": 1.75
+ },
+ "Spike Trap": {
+  "type": "Trap",
+  "physical_min": 21,
+  "physical_max": 43,
+  "crit_chance": 10,
+  "attacks_per_second": 1.7
+ },
+ "Spiked Club": {
+  "type": "One Hand Mace",
+  "physical_min": 15,
+  "physical_max": 25,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Spiked Spear": {
+  "type": "Spear",
+  "physical_min": 41,
+  "physical_max": 77,
+  "crit_chance": 6,
+  "attacks_per_second": 1.5
+ },
+ "Spiny Talisman": {
+  "type": "Talisman",
+  "physical_min": 61,
+  "physical_max": 101,
+  "crit_chance": 11,
+  "attacks_per_second": 1.25
+ },
+ "Splintered Flail": {
+  "type": "Flail",
+  "physical_min": 6,
+  "physical_max": 9,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Splitting Greataxe": {
+  "type": "Two Hand Axe",
+  "physical_min": 8,
+  "physical_max": 18,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Stalking Spear": {
+  "type": "Spear",
+  "physical_min": 47,
+  "physical_max": 79,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Steelhead Spear": {
+  "type": "Spear",
+  "physical_min": 33,
+  "physical_max": 44,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Steelpoint Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 27,
+  "physical_max": 49,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Stone Flail": {
+  "type": "Flail",
+  "physical_min": 23,
+  "physical_max": 38,
+  "crit_chance": 10,
+  "attacks_per_second": 1.45
+ },
+ "Storm Dagger": {
+  "type": "Dagger",
+  "physical_min": 10,
+  "physical_max": 60,
+  "lightning_min": 4,
+  "lightning_max": 25,
+  "crit_chance": 15,
+  "attacks_per_second": 1.7
+ },
+ "Stout Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 30,
+  "physical_max": 121,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Strife Pick": {
+  "type": "One Hand Mace",
+  "physical_min": 51,
+  "physical_max": 69,
+  "crit_chance": 7,
+  "attacks_per_second": 1.4
+ },
+ "Striking Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 51,
+  "physical_max": 107,
+  "crit_chance": 10,
+  "attacks_per_second": 1.35
+ },
+ "Striking Spear": {
+  "type": "Spear",
+  "physical_min": 13,
+  "physical_max": 53,
+  "lightning_min": 13,
+  "lightning_max": 53,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Structured Hammer": {
+  "type": "One Hand Mace",
+  "physical_min": 55,
+  "physical_max": 67,
+  "crit_chance": 5,
+  "attacks_per_second": 1.3
+ },
+ "Studded Greatclub": {
+  "type": "Two Hand Mace",
+  "physical_min": 28,
+  "physical_max": 42,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Sturdy Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 11,
+  "physical_max": 25,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Swift Spear": {
+  "type": "Spear",
+  "physical_min": 33,
+  "physical_max": 55,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Talon Claw": {
+  "type": "Claw",
+  "physical_min": 23,
+  "physical_max": 79,
+  "crit_chance": 5,
+  "attacks_per_second": 1.65
+ },
+ "Taut Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 16,
+  "physical_max": 75,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Tawhoan Greatclub": {
+  "type": "Two Hand Mace",
+  "physical_min": 103,
+  "physical_max": 140,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Tearing Flail": {
+  "type": "Flail",
+  "physical_min": 28,
+  "physical_max": 58,
+  "crit_chance": 12.5,
+  "attacks_per_second": 1.4
+ },
+ "Temple Maul": {
+  "type": "Two Hand Mace",
+  "physical_min": 32,
+  "physical_max": 66,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Temple Spear": {
+  "type": "Spear",
+  "physical_min": 17,
+  "physical_max": 67,
+  "lightning_min": 17,
+  "lightning_max": 67,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Temporal Blade": {
+  "type": "One Hand Sword",
+  "physical_min": 47,
+  "physical_max": 78,
+  "crit_chance": 7,
+  "attacks_per_second": 1.4
+ },
+ "Tense Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 9,
+  "physical_max": 16,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Thunder Talisman": {
+  "type": "Talisman",
+  "physical_min": 27,
+  "physical_max": 155,
+  "lightning_min": 11,
+  "lightning_max": 66,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "Torment Club": {
+  "type": "One Hand Mace",
+  "physical_min": 41,
+  "physical_max": 69,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Totemic Greatclub": {
+  "type": "Two Hand Mace",
+  "physical_min": 71,
+  "physical_max": 96,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Trarthan Cannon": {
+  "type": "Crossbow",
+  "physical_min": 53,
+  "physical_max": 123,
+  "crit_chance": 5,
+  "attacks_per_second": 1.4
+ },
+ "Treasured Blade": {
+  "type": "One Hand Sword",
+  "physical_min": 29,
+  "physical_max": 39,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Tribal Bow": {
+  "type": "Bow",
+  "physical_min": 37,
+  "physical_max": 55,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Twilight Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 48,
+  "physical_max": 101,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Twin Bow": {
+  "type": "Bow",
+  "physical_min": 32,
+  "physical_max": 60,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Twin Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 22,
+  "physical_max": 86,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Twin Flail": {
+  "type": "Flail",
+  "physical_min": 8,
+  "physical_max": 18,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Tyrant Blade": {
+  "type": "Two Hand Sword",
+  "physical_min": 66,
+  "physical_max": 138,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Urn Trap": {
+  "type": "Trap",
+  "physical_min": 13,
+  "physical_max": 20,
+  "crit_chance": 10,
+  "attacks_per_second": 1.75
+ },
+ "Vampiric Longsword": {
+  "type": "Two Hand Sword",
+  "physical_min": 15,
+  "physical_max": 25,
+  "crit_chance": 5,
+  "attacks_per_second": 1.25
+ },
+ "Vampiric Sword": {
+  "type": "One Hand Sword",
+  "physical_min": 43,
+  "physical_max": 64,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Varnished Crossbow": {
+  "type": "Crossbow",
+  "physical_min": 9,
+  "physical_max": 28,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Vicious Talisman": {
+  "type": "Talisman",
+  "physical_min": 43,
+  "physical_max": 72,
+  "crit_chance": 8,
+  "attacks_per_second": 1.25
+ },
+ "Vile Greataxe": {
+  "type": "Two Hand Axe",
+  "physical_min": 51,
+  "physical_max": 134,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Voltaic Trap": {
+  "type": "Trap",
+  "physical_min": 25,
+  "physical_max": 76,
+  "lightning_min": 8,
+  "lightning_max": 25,
+  "crit_chance": 10,
+  "attacks_per_second": 1.75
+ },
+ "Voltfang Talisman": {
+  "type": "Talisman",
+  "physical_min": 17,
+  "physical_max": 99,
+  "lightning_min": 7,
+  "lightning_max": 42,
+  "crit_chance": 8,
+  "attacks_per_second": 1.2
+ },
+ "War Spear": {
+  "type": "Spear",
+  "physical_min": 16,
+  "physical_max": 27,
+  "crit_chance": 5,
+  "attacks_per_second": 1.55
+ },
+ "Warbow": {
+  "type": "Bow",
+  "physical_min": 46,
+  "physical_max": 77,
+  "crit_chance": 5,
+  "attacks_per_second": 1.1
+ },
+ "Warden Bow": {
+  "type": "Bow",
+  "physical_min": 12,
+  "physical_max": 20,
+  "crit_chance": 5,
+  "attacks_per_second": 1.15
+ },
+ "Warding Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 47,
+  "physical_max": 78,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Warmonger Bow": {
+  "type": "Bow",
+  "physical_min": 56,
+  "physical_max": 84,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Warpick": {
+  "type": "One Hand Mace",
+  "physical_min": 19,
+  "physical_max": 25,
+  "crit_chance": 7,
+  "attacks_per_second": 1.4
+ },
+ "Waxing Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 39,
+  "physical_max": 80,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Wildwood Talisman": {
+  "type": "Talisman",
+  "physical_min": 68,
+  "physical_max": 114,
+  "crit_chance": 8,
+  "attacks_per_second": 1.25
+ },
+ "Wingbeat Talisman": {
+  "type": "Talisman",
+  "physical_min": 50,
+  "physical_max": 93,
+  "crit_chance": 7,
+  "attacks_per_second": 1.25
+ },
+ "Winged Dagger": {
+  "type": "Dagger",
+  "physical_min": 23,
+  "physical_max": 69,
+  "crit_chance": 15,
+  "attacks_per_second": 1.4
+ },
+ "Winged Spear": {
+  "type": "Spear",
+  "physical_min": 12,
+  "physical_max": 23,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Wolfbone Claw": {
+  "type": "Claw",
+  "physical_min": 7,
+  "physical_max": 23,
+  "crit_chance": 5,
+  "attacks_per_second": 1.6
+ },
+ "Wooden Club": {
+  "type": "One Hand Mace",
+  "physical_min": 6,
+  "physical_max": 10,
+  "crit_chance": 5,
+  "attacks_per_second": 1.45
+ },
+ "Wrapped Quarterstaff": {
+  "type": "Warstaff Staff",
+  "physical_min": 7,
+  "physical_max": 12,
+  "crit_chance": 10,
+  "attacks_per_second": 1.4
+ },
+ "Zealot Bow": {
+  "type": "Bow",
+  "physical_min": 31,
+  "physical_max": 47,
+  "crit_chance": 5,
+  "attacks_per_second": 1.2
+ },
+ "Zealot Greathammer": {
+  "type": "Two Hand Mace",
+  "physical_min": 64,
+  "physical_max": 87,
+  "crit_chance": 5,
+  "attacks_per_second": 1.05
+ }
+}

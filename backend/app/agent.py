@@ -2097,6 +2097,29 @@ def _extract_attached_pasted_items(
     return pasted_parsed, remaining
 
 
+def _format_overlay_compare_block(compares: list[dict[str, Any]]) -> str:
+    """Prompt block for items the user Ctrl+C'd in game and compared against their equipped gear."""
+    payload = []
+    for el in compares:
+        data = dict(el.get("data") or {})
+        data.pop("source", None)
+        payload.append(data)
+    return (
+        "### IN-GAME ITEM SWAP COMPARISON (deterministic, from the Item Parser)\n"
+        "The user copied `candidate` in game and wants to know whether to swap it in for `equipped`. "
+        "`deltas.dps` compares the two items' weapon DPS (the tooltip DPS: base damage, local mods, "
+        "quality and attack speed), and `equipped.metrics.dps` is the equipped weapon's DPS. "
+        "Trust these numbers and quote them. They do not include the character's skills, supports, "
+        "passives or global mods (e.g. `increased Elemental Damage with Attacks`, `+1 to Level of all "
+        "Projectile Skills`), so weigh those in your own reasoning against the loaded build and say "
+        "the final character DPS needs PoB2 to confirm. Never claim a DPS value is missing when "
+        "`deltas.dps` or `equipped.metrics.dps` is present.\n"
+        "```json\n"
+        + json.dumps(payload, indent=2, ensure_ascii=False)
+        + "\n```"
+    )
+
+
 async def stream_poe2_chat(
     history: list[dict[str, str]],
     mode: str = "auto",
@@ -2197,6 +2220,15 @@ async def stream_poe2_chat(
                 "domain": "poe2wiki.net",
             }
         )
+
+    # Overlay item compares: a candidate item weighed against the equipped one, not an item of the build
+    overlay_compares = [
+        el for el in other_attached_elements
+        if isinstance(el.get("data"), dict) and el["data"].get("source") == "overlay_compare"
+    ]
+    other_attached_elements = [el for el in other_attached_elements if el not in overlay_compares]
+    if overlay_compares:
+        precomputed_blocks.append(_format_overlay_compare_block(overlay_compares))
 
     # Inject dragged-and-dropped items/skills/passives (always kept intact)
     if other_attached_elements:

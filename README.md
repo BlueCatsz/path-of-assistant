@@ -17,7 +17,7 @@
 ## Features
 
 - **In-Game Overlay for PoE 2 (Windows) — [details below](#in-game-overlay-windows):**
-  - A small HUD on top of the game: `Ctrl+C` any item to see exactly how it changes your **character DPS** (calculated by your own Path of Building 2), then one click on **"Should I equip this?"** for an AI answer based on your PoB2 build. Toggle the drawer with `"` (rebindable), so you never Alt+Tab.
+  - A small HUD on top of the game: `Ctrl+C` any item for an instant DPS verdict against your equipped gear, then one click on **"Should I equip this?"** for an AI answer based on your PoB2 build. Toggle the drawer with `"` (rebindable), so you never Alt+Tab.
 - **Visual Build Workspace (Collapsible, Chat-First):**
   - **Equipment Paperdoll:** Full PoE 2 gear grid with real `poe2wiki.net` / `.avif` item artwork.
   - **3-Column Skills & Support Gems Grid:** Drag-and-drop any skill, support gem, item, or passive node straight into chat to ask about synergies or upgrades.
@@ -56,12 +56,11 @@ A frameless, always-on-top window that sits over Path of Exile 2 and talks to th
 | Step | What you do | What happens |
 | --- | --- | --- |
 | 1 | Click **Overlay** in the app (or run `launch_overlay.vbs`) | A mini HUD appears at the top of the screen, showing your zone and build DPS. |
-| 2 | `Ctrl+C` an item in game | The **Item Compare** popup opens instantly with an upgrade, sidegrade or downgrade verdict and your **character DPS before → after** (plus Life, ES and EHP), calculated by your installed Path of Building 2. |
+| 2 | `Ctrl+C` an item in game | The **Item Compare** popup opens instantly with a DPS verdict (upgrade, sidegrade or downgrade) against the gear in your loaded PoB2 build. |
 | 3 | Click **Ask AI Strategist: Should I Equip This?** | The **Quick AI** tab answers using your real PoB2 stats, resistances and skills. You can also type any question there. |
 | 4 | Press `"` (the key left of `1` on a Turkish Q layout, `` ` `` on US) | The drawer opens or collapses back to the mini HUD. No Alt+Tab. |
 
 - **Rebind the drawer key:** open the drawer → **Build & HUD** tab → **Overlay Controls** → **Drawer key**, click it and press any key (Ctrl/Alt/Shift combos work). Esc cancels; **Reset** brings back `"`. The key is only captured while PoE 2 or the overlay is in front, so it types normally in every other app.
-- **Character DPS from your own PoB2:** the overlay runs your installed Path of Building 2's calc engine in the background (no window, no updates, nothing written to your PoB2 folder) and equips the copied item in the matching slot, exactly like PoB2's own item tooltip. The verdict follows that character DPS change, so a weapon your main skill can't use shows up as a downgrade. Without PoB2 installed, it falls back to comparing the item's own weapon DPS. If an older import has since been re-saved in PoB2, press **Refresh PoB2** once to enable it. A custom install folder can be set with `POB2_INSTALL_DIR` in `backend/.env`.
 - **Settings that stick:** Auto-Compare on `Ctrl+C`, Auto-Hide outside PoE 2, opacity and a click-through lock. The overlay also remembers where you drag it (second monitors included) and reopens there.
 - **Zone & level:** read from PoE 2's `logs/Client.txt` (auto-detected for Steam and standalone installs, or set the path in **Build & HUD**, or `POE2_CLIENT_TXT` in `backend/.env`).
 - **ToS-safe by design:** it never reads game memory, injects anything, modifies game files or sends input to the game. It only reads the item text you copy and the game's own log file.
@@ -92,7 +91,6 @@ path-of-assistant/
 │   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS parser
 │   │   ├── item_compare.py       # Overlay: compare a copied item against equipped PoB2 gear
-│   │   ├── pob_engine/           # Runs your installed PoB2's calc engine headless (exact item-swap DPS)
 │   │   ├── client_log.py         # Overlay: read-only PoE 2 Client.txt tailer (zone, level)
 │   │   ├── overlay_state.py      # Overlay: live events (SSE) & saved HUD preferences
 │   │   ├── pob_parser.py         # Path of Building 2 (code / pobb.in / local XML + PlayerStat & Config)

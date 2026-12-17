@@ -25,12 +25,10 @@ from app.item_parser import parse_poe2_items
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build
 from app.overlay_state import overlay_hub
 from app.passive_tree import get_passive_tree
-from app.pob_engine import pob_engine
 from app.pob_parser import (
     find_local_pob2_builds,
     import_local_pob2_xml,
     import_pob2_build,
-    read_build_xml,
 )
 from app.sessions import session_store
 
@@ -61,7 +59,6 @@ async def lifespan(_app: FastAPI):
             await poll_task
         except asyncio.CancelledError:
             pass
-        pob_engine.shutdown()
         await cache.close()
 
 
@@ -554,17 +551,11 @@ async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
     """Parse a PoE 2 Ctrl+C item, compare against equipped PoB2 gear, and broadcast to the Overlay HUD."""
     active_session = _resolve_active_overlay_session(req.session_id)
     loaded_build = active_session.get("loaded_build") if active_session else None
-    # Exact character stats from the user's own PoB2 install (None when PoB2 is missing)
-    pob_calc = None
-    build_xml = read_build_xml(loaded_build)
-    if build_xml:
-        pob_calc = await asyncio.to_thread(pob_engine.compare_item, build_xml, req.raw_text)
     try:
         comparison = compare_item_against_build(
             req.raw_text,
             loaded_build=loaded_build,
             slot_override=req.slot_override,
-            pob_calc=pob_calc,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -642,8 +633,6 @@ async def overlay_launch_endpoint():
 
     global _overlay_proc
     key = _overlay_drawer_key_label()
-    # Boot PoB2's calc engine now so the first in-game Ctrl+C compare is instant
-    pob_engine.warm_up()
     existing_hwnd = _find_running_overlay_hwnd()
     if not existing_hwnd and _overlay_proc is not None and _overlay_proc.poll() is None:
         return {
