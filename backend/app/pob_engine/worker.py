@@ -64,18 +64,43 @@ class LuaJit:
         return out.decode("utf-8", errors="replace") if out else "{}"
 
 
+def _ascii_path(path: Path) -> str | None:
+    """LuaJIT opens files with the ANSI API, so hand it an ASCII (8.3 short) path or nothing."""
+    text = str(path)
+    if text.isascii():
+        return text
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(text, buf, len(buf)) and buf.value.isascii():
+            return buf.value
+    except (AttributeError, OSError):
+        pass
+    return None
+
+
+def _user_path() -> str:
+    """A fixed scratch folder for PoB2's user files, so the real Settings.xml is never touched."""
+    folder = Path(tempfile.gettempdir()) / "path-of-assistant-pob2"
+    try:
+        folder.mkdir(exist_ok=True)
+    except OSError:
+        return ""
+    ascii_folder = _ascii_path(folder)
+    return (ascii_folder.replace("\\", "/") + "/") if ascii_folder else ""
+
+
 def boot(install_dir: Path) -> LuaJit:
-    # PoB2 loads Data/, Modules/ and its C modules relative to its own folder.
+    # PoB2 loads Data/, Modules/ and its C modules relative to its own folder, so every
+    # path Lua sees is relative to the install (safe even with non-ASCII user names).
     os.chdir(install_dir)
     lua = LuaJit(install_dir)
-    user_path = tempfile.mkdtemp(prefix="poa-pob2-").replace("\\", "/") + "/"
-    headless = str(HEADLESS_LUA).replace("\\", "/")
     lua.run(
         'package.path = "lua/?.lua;lua/?/init.lua;" .. package.path\n'
         'package.cpath = "./?.dll;" .. package.cpath\n'
-        f"POA_USER_PATH = [[{user_path}]]\n"
-        f"dofile([[{headless}]])\n"
+        f"POA_USER_PATH = [[{_user_path()}]]\n"
     )
+    # Load our wrapper from memory instead of dofile(<absolute path>) for the same reason.
+    lua.run(HEADLESS_LUA.read_text(encoding="utf-8"))
     return lua
 
 

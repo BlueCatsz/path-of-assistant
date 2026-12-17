@@ -183,3 +183,23 @@ def test_pob2_install_dir_from_settings(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(engine_mod, "_configured_install_dir", lambda: str(tmp_path))
     assert engine_mod.find_pob2_install() == tmp_path
+
+
+def test_engine_backs_off_after_repeated_failures(monkeypatch, tmp_path: Path):
+    import app.pob_engine as engine_mod
+
+    engine = PobEngine()
+    monkeypatch.setattr(engine_mod, "find_pob2_install", lambda: tmp_path)
+    calls = {"n": 0}
+
+    def broken_start():
+        calls["n"] += 1
+        raise engine_mod.PobEngineError("PoB2 worker exited")
+
+    monkeypatch.setattr(engine, "_ensure_started", broken_start)
+    assert engine.compare_item("<xml/>", "item") is None
+    assert calls["n"] == 2  # one retry, then give up
+    assert engine.available() is False
+    # While backed off, Ctrl+C compares skip PoB2 immediately instead of waiting on a boot
+    assert engine.compare_item("<xml/>", "item") is None
+    assert calls["n"] == 2

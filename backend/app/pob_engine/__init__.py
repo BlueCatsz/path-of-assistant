@@ -16,6 +16,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,9 @@ WORKER = Path(__file__).resolve().parent / "worker.py"
 BOOT_TIMEOUT_S = 60.0
 LOAD_TIMEOUT_S = 30.0
 COMPARE_TIMEOUT_S = 10.0
+# After PoB2 fails to start (e.g. a PoB2 update changed its internals) stop retrying for a while,
+# so every in-game Ctrl+C does not wait on a doomed boot.
+FAILURE_BACKOFF_S = 600.0
 
 
 def _configured_install_dir() -> str:
@@ -70,8 +74,7 @@ class PobEngine:
         self._proc: subprocess.Popen[str] | None = None
         self._lines: queue.Queue[str | None] = queue.Queue()
         self._loaded_key: str | None = None
-        self._base_stats: dict[str, Any] | None = None
-        self._failures = 0
+        self._disabled_until = 0.0
 
     # -- process management -------------------------------------------------
     def _reader(self, proc: subprocess.Popen[str]) -> None:
@@ -112,9 +115,15 @@ class PobEngine:
             creationflags=creationflags,
         )
         threading.Thread(target=self._reader, args=(self._proc,), daemon=True).start()
-        ready = self._read_json(BOOT_TIMEOUT_S)
+        try:
+            ready = self._read_json(BOOT_TIMEOUT_S)
+        except PobEngineError as exc:
+            self._kill()
+            self._back_off(exc)
+            raise
         if not ready.get("ready"):
             self._kill()
+            self._back_off(ready.get("error"))
             raise PobEngineError(str(ready.get("error") or "PoB2 failed to start"))
         logger.info("PoB2 calc engine started from %s", install)
 
@@ -132,7 +141,14 @@ class PobEngine:
 
     # -- public API -----------------------------------------------------------
     def available(self) -> bool:
-        return find_pob2_install() is not None
+        return time.monotonic() >= self._disabled_until and find_pob2_install() is not None
+
+    def _back_off(self, reason: object) -> None:
+        self._disabled_until = time.monotonic() + FAILURE_BACKOFF_S
+        logger.warning(
+            "PoB2 calc engine disabled for %d min (overlay falls back to weapon DPS): %s",
+            FAILURE_BACKOFF_S // 60, reason,
+        )
 
     def warm_up(self) -> None:
         """Boot PoB2 in the background so the first Ctrl+C is instant."""
@@ -161,14 +177,13 @@ class PobEngine:
                             return None
                         self._loaded_key = key
                     result = self._request({"op": "compare", "item": item_text}, COMPARE_TIMEOUT_S)
-                    self._failures = 0
                     return result if result.get("ok") else None
                 except PobEngineError as exc:
-                    self._failures += 1
                     logger.warning("PoB2 calc engine error (attempt %d): %s", attempt + 1, exc)
                     self._kill()
                     if "not installed" in str(exc):
                         return None
+            self._back_off("PoB2 failed twice in a row")
             return None
 
     def shutdown(self) -> None:
