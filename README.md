@@ -8,6 +8,10 @@
 
 > **▶ [Watch the 1-minute live demo on YouTube](https://www.youtube.com/watch?v=Gkoc9WLpJpE)** (or on [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/#workspace)) — 1-click PoB2 import, live Act resistance analysis, support gem optimization, Passive Skill Tree routing, and `Ctrl+C` item DPS comparison.
 
+[![Watch the 36-second In-Game Overlay demo for Path of Exile 2](assets/overlay-demo-thumbnail.jpg)](https://www.youtube.com/watch?v=wi0swacoKSk)
+
+> **▶ [New in v1.2.0: In-Game Overlay](#in-game-overlay-windows) (36s on [YouTube](https://www.youtube.com/watch?v=wi0swacoKSk))**: `Ctrl+C` any item in PoE 2 for an instant DPS verdict against your PoB2 gear, then one click on "Should I equip this?". Toggle it with one key, no Alt+Tab.
+
 ---
 
 ## Features
@@ -43,8 +47,6 @@
 ---
 
 ## In-Game Overlay (Windows)
-
-[![Watch the 36-second In-Game Overlay demo](assets/overlay-thumbnail.jpg)](https://www.youtube.com/watch?v=wi0swacoKSk)
 
 > **▶ [Watch the 36-second overlay demo on YouTube](https://www.youtube.com/watch?v=wi0swacoKSk)**: open the overlay, `Ctrl+C` an item, ask "Should I equip this?", and toggle it with one key.
 
