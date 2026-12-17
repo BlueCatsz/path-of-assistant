@@ -7,3 +7,4 @@ pydantic-settings>=2.7.0
 redis>=5.2.0
 mcp>=1.2.0
 pytest>=8.3.0
+pywebview>=5.3; sys_platform == "win32"

@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FolderKanban,
   ImagePlus,
+  Layers,
   Link2,
   Loader2,
   Maximize2,
@@ -40,6 +41,7 @@ import {
   deleteSession,
   getSession,
   importPoB2Build,
+  launchInGameOverlay,
   listSessions,
   parseMobalyticsBuild,
   parsePoE2Items,
@@ -281,6 +283,8 @@ export default function ChatInterface() {
   const [mobaUrl, setMobaUrl] = useState("");
   const [mobaLoading, setMobaLoading] = useState(false);
   const [mobaError, setMobaError] = useState<string | null>(null);
+  const [overlayLaunching, setOverlayLaunching] = useState(false);
+  const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
@@ -552,6 +556,22 @@ export default function ChatInterface() {
           : s
       )
     );
+  };
+
+  const handleLaunchOverlay = async () => {
+    setOverlayLaunching(true);
+    setMobaError(null);
+    try {
+      const res = await launchInGameOverlay();
+      setOverlayStatus(res.already_running ? 'Overlay active (")' : 'Overlay launched (")');
+      window.setTimeout(() => {
+        setOverlayStatus(null);
+      }, 4000);
+    } catch (err) {
+      setMobaError(err instanceof Error ? err.message : "Could not launch In-Game Overlay.");
+    } finally {
+      setOverlayLaunching(false);
+    }
   };
 
   const handleSyncLocalPoB = async () => {
@@ -1171,6 +1191,20 @@ export default function ChatInterface() {
               </button>
 
               <button
+                onClick={handleLaunchOverlay}
+                disabled={overlayLaunching}
+                className="inline-flex items-center gap-1.5 rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1.5 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] hover:bg-[#291416] disabled:opacity-50"
+                title='Launch ToS-safe In-Game Overlay over PoE 2 (toggle the drawer with " or the key you set in the overlay)'
+              >
+                {overlayLaunching ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#dfba78]" />
+                ) : (
+                  <Layers className="h-3.5 w-3.5 text-[#dfba78]" />
+                )}
+                <span className="hidden lg:inline">{overlayStatus || "Overlay"}</span>
+              </button>
+
+              <button
                 onClick={() => setMemoryModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
               >
@@ -1481,6 +1515,19 @@ export default function ChatInterface() {
                   >
                     <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
                     <span className="hidden sm:inline">Refresh PoB2</span>
+                  </button>
+                  <button
+                    onClick={handleLaunchOverlay}
+                    disabled={overlayLaunching}
+                    className="inline-flex items-center gap-1 rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] disabled:opacity-50"
+                    title='Launch ToS-safe In-Game Overlay over PoE 2 (toggle the drawer with " or the key you set in the overlay)'
+                  >
+                    {overlayLaunching ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#dfba78]" />
+                    ) : (
+                      <Layers className="h-3.5 w-3.5 text-[#dfba78]" />
+                    )}
+                    <span className="hidden sm:inline">{overlayStatus || "Overlay"}</span>
                   </button>
                   <button
                     onClick={() => setBuildStageOpen(true)}

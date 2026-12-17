@@ -97,6 +97,7 @@
           "Interactive 5,422-node Path of Exile 2 Passive Skill Tree with BFS shortest-path routing",
           "Mobalytics Path of Exile 2 build guide inspector",
           "Deterministic Ctrl+C item DPS and resistance parser",
+          "Windows in-game overlay for Path of Exile 2: Ctrl+C item compare against equipped PoB2 gear, one-click AI equip advice, and a rebindable show/hide key with no Alt+Tab",
           "Model Context Protocol (MCP) stdio server exposing all 12 deterministic PoE 2 tools",
           "Zero paid API keys — works with 10 local AI CLIs (agy, gemini, codex, claude, opencode, cursor, copilot, qwen, amp, goose)"
         ]
@@ -200,6 +201,14 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "No. Path of Assistant runs locally as a single FastAPI server and connects to the local AI CLI you choose during setup: Antigravity (agy), Google Gemini CLI (gemini), OpenAI Codex CLI (codex), OpenCode CLI (opencode), Cursor Agent CLI (cursor), GitHub Copilot CLI (copilot), Qwen Code CLI (qwen), Sourcegraph Amp CLI (amp), Block Goose CLI (goose), or Claude Code CLI (claude)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is the Path of Assistant in-game overlay safe to use with Path of Exile 2?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The overlay never reads game memory, injects code, modifies game files, or sends input to the game. It is an ordinary always-on-top Windows window that reads only the item text you copy with Ctrl+C and Path of Exile 2's own Client.txt log for your zone and level. It runs on Windows with the game in Windowed Fullscreen or Windowed mode."
             }
           },
           {
@@ -885,6 +894,52 @@
       font-weight: 600;
     }
 
+
+    /* In-Game Overlay section */
+    .overlay-steps {
+      list-style: none;
+      counter-reset: ostep;
+      margin: 18px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+    }
+    .overlay-steps li {
+      counter-increment: ostep;
+      display: grid;
+      grid-template-columns: 34px 1fr;
+      gap: 12px;
+      align-items: start;
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+    .overlay-steps li::before {
+      content: counter(ostep, upper-roman);
+      font-family: "Cinzel", Georgia, serif;
+      font-weight: 700;
+      font-size: 20px;
+      line-height: 1.1;
+      color: var(--gold);
+      text-align: center;
+    }
+    .ledger kbd {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12.5px;
+      padding: 1px 7px;
+      border: 1px solid var(--border-brass);
+      border-bottom-width: 3px;
+      border-radius: 5px;
+      background: #0b0607;
+      color: var(--ink);
+    }
+    .overlay-video {
+      margin-top: 22px;
+      border: 1px solid var(--border-brass);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
     .stat-preview {
       margin-top: 20px;
       padding: 12px 14px;
@@ -1482,6 +1537,7 @@
   <nav class="side-rail" aria-label="Page sections">
     <span class="side-rail-label">Sections</span>
     <a href="#workspace" class="active">Workspace</a>
+    <a href="#overlay">In-Game Overlay</a>
     <a href="#pob2">PoB2 Engine</a>
     <a href="#runtimes">Local CLIs</a>
     <a href="#mcp">MCP Server</a>
@@ -1641,6 +1697,62 @@
                 <span id="stage-caption-desc"> — 1-click PoB2 import, live Act-penalty gear Q&amp;A, support gem optimization, Passive Tree routing, and Ctrl+C bow DPS comparison.</span>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="overlay">
+      <div class="container">
+        <div class="section-head">
+          <h2>In-game overlay: ask AI without leaving Path of Exile 2</h2>
+          <p>
+            A small always-on-top HUD for Windows. Copy an item, get a DPS verdict against the gear you are wearing, and ask the AI whether to equip it, all without Alt+Tab.
+          </p>
+        </div>
+
+        <div class="ledger">
+          <div class="ledger-main">
+            <h3>Four steps, no Alt+Tab</h3>
+            <ol class="overlay-steps">
+              <li><span><strong>Click Overlay</strong> in the Path of Assistant app. A mini HUD with your zone and build DPS appears on top of PoE 2.</span></li>
+              <li><span><strong><kbd>Ctrl</kbd>+<kbd>C</kbd> any item</strong> in game. The compare popup opens instantly with an upgrade, sidegrade or downgrade verdict against your equipped PoB2 gear.</span></li>
+              <li><span><strong>One click: “Should I equip this?”</strong> The Quick AI tab answers from your real PoB2 stats, resistances and skills.</span></li>
+              <li><span><strong>Press <kbd>"</kbd></strong> to show or hide the drawer. Prefer another key? Rebind it in the overlay settings.</span></li>
+            </ol>
+            <div class="overlay-video">
+              <div class="yt-lite" id="overlay-video" data-yt-id="" data-video-href="https://github.com/ariftahab/path-of-assistant/releases/download/v1.2.0/path-of-assistant-overlay-demo.mp4">
+                <img
+                  src="assets/overlay-thumbnail.jpg"
+                  alt="Path of Assistant in-game overlay answering 'Should I equip this?' over Path of Exile 2"
+                  loading="lazy"
+                />
+                <button
+                  type="button"
+                  class="yt-play-overlay"
+                  id="overlay-play-btn"
+                  aria-label="Play the 36-second Path of Assistant in-game overlay demo"
+                >
+                  <span class="yt-play-circle">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+                  </span>
+                  <span class="yt-play-label">Play Overlay Demo (36s)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ledger-side">
+            <h3>Built to stay out of trouble</h3>
+            <p>
+              The overlay is an ordinary Windows window. It never touches the game itself.
+            </p>
+            <ul>
+              <li><strong>ToS-safe:</strong> no memory reading, no injection, no game file changes, no input sent to the game. It reads only the item text you copy and PoE 2's own <code>Client.txt</code> log.</li>
+              <li><strong>Your key, only in game:</strong> the show/hide key is captured only while PoE 2 or the overlay is in front, so it types normally in Discord or your browser.</li>
+              <li><strong>Remembers you:</strong> position (second monitors included), opacity, Auto-Compare, Auto-Hide outside PoE 2 and a click-through lock.</li>
+              <li><strong>Requirements:</strong> Windows 10/11 with PoE 2 in Windowed Fullscreen or Windowed mode. Free and local, like the rest of Path of Assistant.</li>
+            </ul>
           </div>
         </div>
       </div>
@@ -1969,6 +2081,13 @@
           </details>
 
           <details class="faq-item">
+            <summary>Is the in-game overlay safe to use with Path of Exile 2?</summary>
+            <p>
+              The overlay never reads game memory, injects code, modifies game files, or sends input to the game. It is an ordinary always-on-top Windows window that reads only the item text you copy with <code>Ctrl+C</code> and Path of Exile 2's own <code>Client.txt</code> log for your zone and level. It runs on Windows with the game in Windowed Fullscreen or Windowed mode.
+            </p>
+          </details>
+
+          <details class="faq-item">
             <summary>Can I install Path of Assistant as an MCP server?</summary>
             <p>
               Yes. Follow <a href="https://github.com/ariftahab/path-of-assistant/blob/main/mcp-setup.md" target="_blank" rel="noopener noreferrer" style="color: var(--gold); text-decoration: underline;"><code>mcp-setup.md</code></a> to register <code>backend/mcp_server.py</code> (<code>stdio</code>) in Antigravity, Claude Desktop, Claude Code, Cursor, Codex, or Gemini CLI. All 12 deterministic PoE 2 tools work in MCP mode, while the visual workspace panels (Passive Tree Canvas, Equipment Paperdoll, Skills Grid, Drag-to-Chat, Build Environments) remain exclusive to the Full Hybrid Workspace.
@@ -2101,6 +2220,27 @@
           iframe.allowFullscreen = true;
           ytPlayBtn.style.display = "none";
           stageVideo.appendChild(iframe);
+        });
+      }
+
+      // In-game overlay demo: YouTube when an id is set, otherwise the MP4 attached to the GitHub release
+      var overlayVideo = document.getElementById("overlay-video");
+      var overlayPlayBtn = document.getElementById("overlay-play-btn");
+      if (overlayVideo && overlayPlayBtn) {
+        overlayPlayBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var ytId = overlayVideo.getAttribute("data-yt-id");
+          if (!ytId) {
+            window.open(overlayVideo.getAttribute("data-video-href"), "_blank", "noopener");
+            return;
+          }
+          var iframe = document.createElement("iframe");
+          iframe.src = "https://www.youtube.com/embed/" + ytId + "?autoplay=1&rel=0&modestbranding=1";
+          iframe.title = "Path of Assistant — In-Game Overlay Demo";
+          iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+          iframe.allowFullscreen = true;
+          overlayPlayBtn.style.display = "none";
+          overlayVideo.appendChild(iframe);
         });
       }
 

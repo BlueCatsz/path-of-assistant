@@ -17,12 +17,20 @@ backend/.env
 frontend/.env
 frontend/.env.local
 
-# Local personal session memory DB & temporary screenshot uploads
+# Local personal session memory DB, logs & temporary screenshot uploads
 backend/data/sessions.db
 backend/data/sessions.db-*
 backend/data/tmp_uploads/
+backend/data/*.log
+backend/data/overlay_positions.json
+backend/data/overlay_settings.json
+backend/data/overlay_prefs.json
 
 # OS / IDE
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Promo video workspace: raw screen recordings (hundreds of MB), a throwaway chat DB,
+# licensed SFX and HyperFrames caches. Finished videos ship as release assets, not in git.
+promo/

@@ -12,6 +12,8 @@
 
 ## Features
 
+- **In-Game Overlay for PoE 2 (Windows) — [details below](#in-game-overlay-windows):**
+  - A small HUD on top of the game: `Ctrl+C` any item for an instant DPS verdict against your equipped gear, then one click on **"Should I equip this?"** for an AI answer based on your PoB2 build. Toggle the drawer with `"` (rebindable), so you never Alt+Tab.
 - **Visual Build Workspace (Collapsible, Chat-First):**
   - **Equipment Paperdoll:** Full PoE 2 gear grid with real `poe2wiki.net` / `.avif` item artwork.
   - **3-Column Skills & Support Gems Grid:** Drag-and-drop any skill, support gem, item, or passive node straight into chat to ask about synergies or upgrades.
@@ -40,6 +42,30 @@
 
 ---
 
+## In-Game Overlay (Windows)
+
+[![Watch the 36-second In-Game Overlay demo](assets/overlay-thumbnail.jpg)](https://github.com/ariftahab/path-of-assistant/releases/download/v1.2.0/path-of-assistant-overlay-demo.mp4)
+
+> **▶ [Watch the 36-second overlay demo](https://github.com/ariftahab/path-of-assistant/releases/download/v1.2.0/path-of-assistant-overlay-demo.mp4)**: open the overlay, `Ctrl+C` an item, ask "Should I equip this?", and toggle it with one key.
+
+A frameless, always-on-top window that sits over Path of Exile 2 and talks to the same local server as the workspace.
+
+| Step | What you do | What happens |
+| --- | --- | --- |
+| 1 | Click **Overlay** in the app (or run `launch_overlay.vbs`) | A mini HUD appears at the top of the screen, showing your zone and build DPS. |
+| 2 | `Ctrl+C` an item in game | The **Item Compare** popup opens instantly with a DPS verdict (upgrade, sidegrade or downgrade) against the gear in your loaded PoB2 build. |
+| 3 | Click **Ask AI Strategist: Should I Equip This?** | The **Quick AI** tab answers using your real PoB2 stats, resistances and skills. You can also type any question there. |
+| 4 | Press `"` (the key left of `1` on a Turkish Q layout, `` ` `` on US) | The drawer opens or collapses back to the mini HUD. No Alt+Tab. |
+
+- **Rebind the drawer key:** open the drawer → **Build & HUD** tab → **Overlay Controls** → **Drawer key**, click it and press any key (Ctrl/Alt/Shift combos work). Esc cancels; **Reset** brings back `"`. The key is only captured while PoE 2 or the overlay is in front, so it types normally in every other app.
+- **Settings that stick:** Auto-Compare on `Ctrl+C`, Auto-Hide outside PoE 2, opacity and a click-through lock. The overlay also remembers where you drag it (second monitors included) and reopens there.
+- **Zone & level:** read from PoE 2's `logs/Client.txt` (auto-detected for Steam and standalone installs, or set the path in **Build & HUD**, or `POE2_CLIENT_TXT` in `backend/.env`).
+- **ToS-safe by design:** it never reads game memory, injects anything, modifies game files or sends input to the game. It only reads the item text you copy and the game's own log file.
+- **Requirements:** Windows 10/11, PoE 2 in **Windowed Fullscreen** or **Windowed** mode (an always-on-top window cannot show over exclusive Fullscreen), and the Microsoft Edge WebView2 runtime (preinstalled on Windows 11). `pywebview` is installed with `backend/requirements.txt`.
+- **On macOS/Linux** the overlay page still works in a browser at `http://127.0.0.1:8765/overlay` (manual item paste and Quick AI), without the on-top window, hotkey or clipboard watcher.
+
+---
+
 ## Quick Setup (Let Your AI Coding Agent Do It)
 
 Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, **Gemini CLI**, or **OpenCode** and tell it:
@@ -55,11 +81,15 @@ Or follow [`SETUP.md`](SETUP.md) manually (takes ~2 minutes on Windows, macOS, o
 ```text
 path-of-assistant/
 ├── backend/
+│   ├── overlay_app.py            # Windows in-game overlay (WebView2 window, drawer hotkey, Ctrl+C watcher)
 │   ├── app/
 │   │   ├── agent.py              # Local CLI streaming agent (agy/gemini/codex/claude/opencode) + tool orchestration
 │   │   ├── main.py               # FastAPI server + static frontend host
 │   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS parser
+│   │   ├── item_compare.py       # Overlay: compare a copied item against equipped PoB2 gear
+│   │   ├── client_log.py         # Overlay: read-only PoE 2 Client.txt tailer (zone, level)
+│   │   ├── overlay_state.py      # Overlay: live events (SSE) & saved HUD preferences
 │   │   ├── pob_parser.py         # Path of Building 2 (code / pobb.in / local XML + PlayerStat & Config)
 │   │   ├── mobalytics_parser.py  # Visual Mobalytics build extractor
 │   │   ├── sessions.py           # SQLite Build Environments & chat history
@@ -78,6 +108,7 @@ path-of-assistant/
 ├── SETUP.md                      # Step-by-step agent & human setup guide
 ├── mcp-setup.md                  # MCP Server setup guide & feature comparison
 ├── launch_app.ps1 / .vbs         # Silent Windows desktop app launcher
+├── launch_overlay.ps1 / .vbs     # Start the in-game overlay on its own
 └── stop_app.ps1                  # Stop background server
 ```
 

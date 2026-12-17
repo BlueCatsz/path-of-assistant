@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
     jina_api_key: str = ""
 
+    # Optional Path of Exile 2 Client.txt path for the In-Game Overlay (auto-detected if blank)
+    poe2_client_txt: str = ""
+
     cache_ttl_seconds: int = 43200  # 12 hours
     max_page_chars: int = 12000
 

@@ -228,6 +228,7 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
                     "Int:",
                     "Sockets:",
                     "Yuvalar:",
+                    "Yuva:",
                     "Note:",
                     "Not:",
                 )

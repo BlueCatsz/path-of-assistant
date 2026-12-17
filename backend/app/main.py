@@ -1,23 +1,29 @@
 from __future__ import annotations
 
+import asyncio
+import ctypes
 import json
 import logging
 import shutil
+import subprocess
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from app.agent import stream_poe2_chat
 from app.cache import cache
 from app.config import get_settings
+from app.item_compare import compare_item_against_build
 from app.item_parser import parse_poe2_items
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build
+from app.overlay_state import overlay_hub
 from app.passive_tree import get_passive_tree
 from app.pob_parser import (
     find_local_pob2_builds,
@@ -31,15 +37,34 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+async def _client_log_poll_loop() -> None:
+    """Background 1.5s read-only tailer for PoE 2 Client.txt (100% ToS-safe)."""
+    while True:
+        try:
+            overlay_hub.poll_client_log()
+        except Exception:
+            logger.debug("Client.txt poll iteration failed", exc_info=True)
+        await asyncio.sleep(1.5)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    yield
-    await cache.close()
+    overlay_hub.poll_client_log()
+    poll_task = asyncio.create_task(_client_log_poll_loop())
+    try:
+        yield
+    finally:
+        poll_task.cancel()
+        try:
+            await poll_task
+        except asyncio.CancelledError:
+            pass
+        await cache.close()
 
 
 app = FastAPI(
     title="PoE 2 Live Build & Wiki Assistant API",
-    version="1.0.0",
+    version="1.2.0",
     lifespan=lifespan,
 )
 
@@ -116,6 +141,26 @@ class UpdateSessionRequest(BaseModel):
 
 class ParseItemRequest(BaseModel):
     raw_text: str = Field(..., min_length=1, max_length=20000)
+
+
+class OverlayCompareRequest(BaseModel):
+    raw_text: str = Field(..., min_length=1, max_length=20000)
+    session_id: str | None = None
+    slot_override: str | None = None
+    source: Literal["manual", "clipboard", "hotkey"] = "manual"
+
+
+class OverlayConfigRequest(BaseModel):
+    client_txt_path: str | None = None
+    auto_compare_clipboard: bool | None = None
+    auto_hide_outside_poe2: bool | None = None
+    opacity: float | None = None
+    click_through: bool | None = None
+
+
+class OverlayCommandRequest(BaseModel):
+    command: Literal["toggle_drawer", "open_compare", "open_chat", "open_build", "collapse", "toggle_click_through"]
+    payload: dict | None = None
 
 
 @app.get("/api/health")
@@ -434,7 +479,251 @@ async def chat_endpoint(req: ChatRequest):
     )
 
 
+def _resolve_active_overlay_session(session_id: str | None = None) -> dict | None:
+    """Resolve the requested session or fall back to the most recently updated build session."""
+    if session_id:
+        found = session_store.get_session(session_id, include_messages=False, include_build=True)
+        if found:
+            return found
+
+    sessions = session_store.list_sessions()
+    # Prefer the newest session that has a loaded PoB2/Mobalytics build
+    for s in sessions:
+        if s.get("has_build"):
+            detail = session_store.get_session(s["id"], include_messages=False, include_build=True)
+            if detail:
+                return detail
+    if sessions:
+        return session_store.get_session(sessions[0]["id"], include_messages=False, include_build=True)
+    return None
+
+
+@app.get("/api/overlay/state")
+async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
+    """Return a lightweight HUD snapshot (active build stats, equipped gear, Client.txt status, last compare)."""
+    client_log_state = overlay_hub.poll_client_log()
+    active_session = _resolve_active_overlay_session(session_id)
+
+    build_summary = None
+    if active_session and active_session.get("loaded_build"):
+        lb = active_session["loaded_build"]
+        v0 = (lb.get("variants") or [{}])[0] if lb.get("variants") else {}
+        passives = v0.get("passives") or {}
+        build_summary = {
+            "title": lb.get("title") or active_session.get("env_title") or "Loaded Build",
+            "url": lb.get("url") or "",
+            "class_name": lb.get("class_name") or active_session.get("character_memory", {}).get("class_name") or "",
+            "ascendancy": lb.get("ascendancy") or active_session.get("character_memory", {}).get("ascendancy") or "",
+            "level": lb.get("level"),
+            "pob_stats": lb.get("pob_stats") or {},
+            "pob_config": lb.get("pob_config") or {},
+            "guide_notes": lb.get("guide_notes") or "",
+            "items": v0.get("items") or [],
+            "skills": v0.get("skills") or [],
+            "keystones": passives.get("keystones") or [],
+            "notables": (passives.get("notables") or [])[:16],
+        }
+
+    return {
+        "sessions": session_store.list_sessions(),
+        "active_session": (
+            {
+                "id": active_session["id"],
+                "title": active_session["title"],
+                "env_key": active_session["env_key"],
+                "env_title": active_session["env_title"],
+                "character_memory": active_session["character_memory"],
+            }
+            if active_session
+            else None
+        ),
+        "build": build_summary,
+        "client_log": client_log_state,
+        "preferences": dict(overlay_hub.preferences),
+        "latest_comparison": overlay_hub.latest_comparison,
+        "latest_comparison_raw": overlay_hub.latest_comparison_raw,
+        "latest_comparison_at": overlay_hub.latest_comparison_at,
+    }
+
+
+@app.post("/api/overlay/compare-item")
+async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
+    """Parse a PoE 2 Ctrl+C item, compare against equipped PoB2 gear, and broadcast to the Overlay HUD."""
+    active_session = _resolve_active_overlay_session(req.session_id)
+    loaded_build = active_session.get("loaded_build") if active_session else None
+    try:
+        comparison = compare_item_against_build(
+            req.raw_text,
+            loaded_build=loaded_build,
+            slot_override=req.slot_override,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    overlay_hub.record_comparison(req.raw_text, comparison, source=req.source)
+    return {
+        "session_id": active_session["id"] if active_session else None,
+        "comparison": comparison,
+    }
+
+
+@app.post("/api/overlay/clear-comparison")
+async def overlay_clear_comparison_endpoint():
+    overlay_hub.clear_comparison()
+    return {"cleared": True}
+
+
+@app.post("/api/overlay/config")
+async def overlay_config_endpoint(req: OverlayConfigRequest):
+    return overlay_hub.update_config(
+        client_txt_path=req.client_txt_path,
+        auto_compare_clipboard=req.auto_compare_clipboard,
+        auto_hide_outside_poe2=req.auto_hide_outside_poe2,
+        opacity=req.opacity,
+        click_through=req.click_through,
+    )
+
+
+@app.post("/api/overlay/command")
+async def overlay_command_endpoint(req: OverlayCommandRequest):
+    event = overlay_hub.publish(
+        "overlay_command",
+        {"command": req.command, "payload": req.payload or {}},
+    )
+    return {"ok": True, "event": event}
+
+
+OVERLAY_SETTINGS_PATH = Path(__file__).resolve().parent.parent / "data" / "overlay_settings.json"
+# The overlay process this server started last; guards against a double click launching two overlays
+# in the second or two before the first one's window exists.
+_overlay_proc: subprocess.Popen | None = None
+
+
+def _overlay_drawer_key_label() -> str:
+    """The drawer key as the user bound it in the overlay settings (default `"`)."""
+    try:
+        label = json.loads(OVERLAY_SETTINGS_PATH.read_text(encoding="utf-8"))["hotkey"]["label"]
+        if isinstance(label, str) and label.strip():
+            return label.strip()
+    except Exception:
+        pass
+    return '"'
+
+
+def _find_running_overlay_hwnd() -> int:
+    if sys.platform != "win32":
+        return 0
+    try:
+        user32 = ctypes.WinDLL("user32")
+        user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+        user32.FindWindowW.restype = ctypes.c_void_p
+        return int(user32.FindWindowW(None, "Path of Assistant Overlay") or 0)
+    except Exception:
+        return 0
+
+
+@app.post("/api/overlay/launch")
+async def overlay_launch_endpoint():
+    """Launch the native Windows WebView2 In-Game Overlay from the main workspace (idempotent)."""
+    if sys.platform != "win32":
+        raise HTTPException(
+            status_code=400,
+            detail="Native In-Game Overlay is currently supported on Windows.",
+        )
+
+    global _overlay_proc
+    key = _overlay_drawer_key_label()
+    existing_hwnd = _find_running_overlay_hwnd()
+    if not existing_hwnd and _overlay_proc is not None and _overlay_proc.poll() is None:
+        return {
+            "launched": False,
+            "already_running": True,
+            "message": f"In-Game Overlay is starting. Press {key} to toggle the drawer.",
+        }
+    if existing_hwnd:
+        try:
+            user32 = ctypes.WinDLL("user32")
+            user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            user32.ShowWindow(existing_hwnd, 4)  # SW_SHOWNOACTIVATE
+        except Exception:
+            pass
+        return {
+            "launched": False,
+            "already_running": True,
+            "message": f"In-Game Overlay is already running. Press {key} to toggle the drawer.",
+        }
+
+    backend_dir = Path(__file__).resolve().parent.parent
+    overlay_script = backend_dir / "overlay_app.py"
+    if not overlay_script.is_file():
+        raise HTTPException(status_code=404, detail="overlay_app.py not found.")
+
+    pythonw = backend_dir / ".venv" / "Scripts" / "pythonw.exe"
+    python_exe = backend_dir / ".venv" / "Scripts" / "python.exe"
+    exe = str(pythonw if pythonw.is_file() else (python_exe if python_exe.is_file() else Path(sys.executable)))
+
+    try:
+        proc = _overlay_proc = subprocess.Popen(
+            [exe, str(overlay_script)],
+            cwd=str(backend_dir),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception as exc:
+        logger.exception("Failed to launch In-Game Overlay")
+        raise HTTPException(status_code=500, detail=f"Failed to launch overlay: {exc}")
+
+    return {
+        "launched": True,
+        "already_running": False,
+        "pid": proc.pid,
+        "message": f"In-Game Overlay launched! Press {key} to toggle the drawer over PoE 2.",
+    }
+
+
+@app.get("/api/overlay/events")
+async def overlay_events_endpoint():
+    """Live Server-Sent Events stream for the In-Game Overlay (clipboard compares, Client.txt zone/level, hotkeys)."""
+    queue = overlay_hub.subscribe()
+
+    async def event_stream():
+        try:
+            yield f"data: {json.dumps({'type': 'connected', 'payload': {'client_log': overlay_hub.client_log.state.to_dict(), 'preferences': overlay_hub.preferences}}, ensure_ascii=False)}\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            overlay_hub.unsubscribe(queue)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 # Serve static exported Next.js frontend when running as a single-server desktop app
 FRONTEND_OUT_DIR = Path(__file__).resolve().parent.parent.parent / "frontend" / "out"
+
+
+@app.get("/overlay", include_in_schema=False)
+@app.get("/overlay/", include_in_schema=False)
+async def serve_overlay_page():
+    for candidate in (
+        FRONTEND_OUT_DIR / "overlay.html",
+        FRONTEND_OUT_DIR / "overlay" / "index.html",
+    ):
+        if candidate.is_file():
+            return FileResponse(str(candidate))
+    raise HTTPException(status_code=404, detail="Overlay UI not built yet. Run npm run build in frontend/.")
+
+
 if FRONTEND_OUT_DIR.exists():
     app.mount("/", StaticFiles(directory=str(FRONTEND_OUT_DIR), html=True), name="frontend")

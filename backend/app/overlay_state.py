@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+from app.client_log import ClientLogWatcher
+from app.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+PREFS_PATH = Path(__file__).resolve().parent.parent / "data" / "overlay_prefs.json"
+# Saved between runs. click_through is deliberately not: a freshly opened overlay must always be clickable.
+PERSISTED_PREFS = ("auto_compare_clipboard", "auto_hide_outside_poe2", "opacity")
+DEFAULT_PREFS: dict[str, Any] = {
+    "auto_compare_clipboard": True,
+    "auto_hide_outside_poe2": False,
+    "opacity": 0.94,
+    "click_through": False,
+}
+
+
+def load_preferences(path: Path) -> dict[str, Any]:
+    prefs = dict(DEFAULT_PREFS)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return prefs
+    if not isinstance(raw, dict):
+        return prefs
+    for key in ("auto_compare_clipboard", "auto_hide_outside_poe2"):
+        if isinstance(raw.get(key), bool):
+            prefs[key] = raw[key]
+    if isinstance(raw.get("opacity"), (int, float)) and not isinstance(raw.get("opacity"), bool):
+        prefs["opacity"] = max(0.35, min(1.0, float(raw["opacity"])))
+    return prefs
+
+
+def save_preferences(path: Path, prefs: dict[str, Any]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({k: prefs[k] for k in PERSISTED_PREFS}), encoding="utf-8")
+    except Exception as exc:
+        logger.debug("Could not save overlay preferences: %s", exc)
+
+
+class OverlayHub:
+    """In-memory pub/sub hub connecting the native Windows overlay runner, Client.txt watcher, and WebView UI."""
+
+    def __init__(self, prefs_path: Path = PREFS_PATH) -> None:
+        settings = get_settings()
+        self.prefs_path = prefs_path
+        self.client_log = ClientLogWatcher(configured_path=settings.poe2_client_txt)
+        self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._seq: int = 0
+        self.latest_comparison: dict[str, Any] | None = None
+        self.latest_comparison_raw: str = ""
+        self.latest_comparison_at: float = 0.0
+        self.preferences: dict[str, Any] = load_preferences(prefs_path)
+
+    def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=64)
+        self._subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue[dict[str, Any]]) -> None:
+        self._subscribers.discard(q)
+
+    def publish(self, event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+        self._seq += 1
+        event = {
+            "type": event_type,
+            "seq": self._seq,
+            "ts": time.time(),
+            "payload": payload,
+        }
+        stale: list[asyncio.Queue[dict[str, Any]]] = []
+        for q in list(self._subscribers):
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:
+                try:
+                    q.get_nowait()
+                    q.put_nowait(event)
+                except Exception:
+                    stale.append(q)
+        for q in stale:
+            self._subscribers.discard(q)
+        return event
+
+    def record_comparison(self, raw_text: str, comparison: dict[str, Any], source: str = "manual") -> dict[str, Any]:
+        self.latest_comparison_raw = raw_text
+        self.latest_comparison = comparison
+        self.latest_comparison_at = time.time()
+        return self.publish(
+            "item_compared",
+            {
+                "source": source,
+                "raw_text": raw_text,
+                "comparison": comparison,
+            },
+        )
+
+    def clear_comparison(self) -> dict[str, Any]:
+        self.latest_comparison_raw = ""
+        self.latest_comparison = None
+        self.latest_comparison_at = 0.0
+        return self.publish("comparison_cleared", {})
+
+    def poll_client_log(self) -> dict[str, Any]:
+        changed, state = self.client_log.poll()
+        if changed:
+            self.publish("client_log", state)
+        return state
+
+    def update_config(
+        self,
+        *,
+        client_txt_path: str | None = None,
+        auto_compare_clipboard: bool | None = None,
+        auto_hide_outside_poe2: bool | None = None,
+        opacity: float | None = None,
+        click_through: bool | None = None,
+    ) -> dict[str, Any]:
+        if client_txt_path is not None:
+            log_state = self.client_log.set_path(client_txt_path)
+            self.publish("client_log", log_state)
+        if auto_compare_clipboard is not None:
+            self.preferences["auto_compare_clipboard"] = bool(auto_compare_clipboard)
+        if auto_hide_outside_poe2 is not None:
+            self.preferences["auto_hide_outside_poe2"] = bool(auto_hide_outside_poe2)
+        if opacity is not None:
+            self.preferences["opacity"] = max(0.35, min(1.0, float(opacity)))
+        if click_through is not None:
+            self.preferences["click_through"] = bool(click_through)
+        if any(v is not None for v in (auto_compare_clipboard, auto_hide_outside_poe2, opacity)):
+            save_preferences(self.prefs_path, self.preferences)
+        self.publish("preferences", dict(self.preferences))
+        return {
+            "preferences": dict(self.preferences),
+            "client_log": self.client_log.state.to_dict(),
+        }
+
+
+overlay_hub = OverlayHub()

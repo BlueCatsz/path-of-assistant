@@ -395,3 +395,182 @@ export async function streamChat(
     }
   }
 }
+
+export interface ClientLogState {
+  found: boolean;
+  log_path: string;
+  zone: string;
+  area_id: string;
+  area_level?: number | null;
+  character_name: string;
+  character_class: string;
+  character_level?: number | null;
+  last_event_at: string;
+  updated_at: number;
+  recent_zones: { zone: string; area_level?: number | null; timestamp: string }[];
+}
+
+export interface OverlayPreferences {
+  auto_compare_clipboard: boolean;
+  auto_hide_outside_poe2: boolean;
+  opacity: number;
+  click_through: boolean;
+}
+
+export interface ResistanceImpact {
+  element: "fire" | "cold" | "lightning" | "chaos";
+  label: string;
+  current: number;
+  overcap: number;
+  delta: number;
+  projected: number;
+  projected_uncapped: number;
+  status: "drops_below_cap" | "reaches_cap" | "gain" | "loss" | "neutral";
+}
+
+export interface OverlayComparisonResult {
+  verdict: "upgrade" | "sidegrade" | "downgrade" | "inspect";
+  matched_slot: string | null;
+  matched_slot_label: string;
+  available_slots: { slot: string; label: string }[];
+  candidate: ParsedPoEItem;
+  equipped: {
+    slot: string;
+    name: string;
+    rarity: string;
+    item_class: string;
+    icon_url?: string;
+    stats: string[];
+    modifiers: string[];
+  } | null;
+  deltas: {
+    dps?: {
+      candidate_total: number;
+      equipped_total: number;
+      diff: number;
+      pct: number;
+      pdps_diff: number;
+      edps_diff: number;
+      cdps_diff: number;
+    };
+    defences?: Record<string, number>;
+    resistances?: Record<string, number>;
+    highlights?: Record<string, number>;
+  };
+  resistance_impact: ResistanceImpact[];
+  warnings: string[];
+  summary: string;
+}
+
+export interface OverlayBuildSummary {
+  title: string;
+  url: string;
+  class_name: string;
+  ascendancy: string;
+  level?: number | null;
+  pob_stats?: PoBCalculatedStats;
+  pob_config?: PoBConfigSummary;
+  guide_notes?: string;
+  items: MobalyticsItem[];
+  skills: MobalyticsSkill[];
+  keystones: { id?: string; name: string; stats: string[] }[];
+  notables: { id?: string; name: string; stats: string[] }[];
+}
+
+export interface OverlayStateResponse {
+  sessions: SessionSummary[];
+  active_session: {
+    id: string;
+    title: string;
+    env_key: string;
+    env_title: string;
+    character_memory: CharacterMemory;
+  } | null;
+  build: OverlayBuildSummary | null;
+  client_log: ClientLogState;
+  preferences: OverlayPreferences;
+  latest_comparison: OverlayComparisonResult | null;
+  latest_comparison_raw: string;
+  latest_comparison_at: number;
+}
+
+export async function getOverlayState(
+  sessionId?: string | null
+): Promise<OverlayStateResponse> {
+  const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+  const res = await fetch(`${API_BASE}/api/overlay/state${qs}`);
+  if (!res.ok) throw new Error(`Failed to fetch overlay state (${res.status})`);
+  return res.json();
+}
+
+export async function compareOverlayItem(
+  rawText: string,
+  options?: {
+    sessionId?: string | null;
+    slotOverride?: string | null;
+    source?: "manual" | "clipboard" | "hotkey";
+  }
+): Promise<{ session_id: string | null; comparison: OverlayComparisonResult }> {
+  const res = await fetch(`${API_BASE}/api/overlay/compare-item`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      raw_text: rawText,
+      session_id: options?.sessionId || null,
+      slot_override: options?.slotOverride || null,
+      source: options?.source || "manual",
+    }),
+  });
+  if (!res.ok) {
+    let detail = `Item compare failed (${res.status})`;
+    try {
+      const err = await res.json();
+      if (err?.detail) detail = err.detail;
+    } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+export async function clearOverlayComparison(): Promise<void> {
+  await fetch(`${API_BASE}/api/overlay/clear-comparison`, { method: "POST" });
+}
+
+export async function updateOverlayConfig(patch: {
+  client_txt_path?: string;
+  auto_compare_clipboard?: boolean;
+  auto_hide_outside_poe2?: boolean;
+  opacity?: number;
+  click_through?: boolean;
+}): Promise<{ preferences: OverlayPreferences; client_log: ClientLogState }> {
+  const res = await fetch(`${API_BASE}/api/overlay/config`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`Failed to update overlay config (${res.status})`);
+  return res.json();
+}
+
+export function getOverlayEventsUrl(): string {
+  return `${API_BASE}/api/overlay/events`;
+}
+
+export async function launchInGameOverlay(): Promise<{
+  launched: boolean;
+  already_running: boolean;
+  message: string;
+}> {
+  const res = await fetch(`${API_BASE}/api/overlay/launch`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    let detail = `Failed to launch overlay (${res.status})`;
+    try {
+      const err = await res.json();
+      if (err?.detail) detail = err.detail;
+    } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
