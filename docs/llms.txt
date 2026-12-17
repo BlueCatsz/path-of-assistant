@@ -10,6 +10,7 @@
 - GitHub Repository: https://github.com/ariftahab/path-of-assistant
 - Latest Release (v1.2.0 — In-Game Overlay): https://github.com/ariftahab/path-of-assistant/releases/tag/v1.2.0
 - In-Game Overlay (Windows): https://pathofassistant.ariftahab.dev/#overlay
+- In-Game Overlay Demo (YouTube, 36s): https://www.youtube.com/watch?v=wi0swacoKSk
 - Glama MCP Server Directory Listing: https://glama.ai/mcp/servers/ariftahab/path-of-assistant
 - Setup Guide (Full Hybrid Workspace): https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md
 - MCP Server Setup Guide: https://github.com/ariftahab/path-of-assistant/blob/main/mcp-setup.md

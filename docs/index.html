@@ -169,6 +169,28 @@
         ]
       },
       {
+        "@type": "VideoObject",
+        "@id": "https://pathofassistant.ariftahab.dev/#overlay-video",
+        "name": "Path of Exile 2 In-Game AI Overlay: Ctrl+C Any Item, Ask \"Should I Equip This?\" (Free & Open Source)",
+        "description": "36-second demo of the Path of Assistant in-game overlay for Path of Exile 2 on Windows: one-click launch over the game, Ctrl+C item compare against equipped Path of Building 2 gear, one-click AI equip advice in the Quick AI tab, and a rebindable show/hide key with no Alt+Tab. ToS-safe: no memory reading, injection or game input.",
+        "thumbnailUrl": [
+          "https://pathofassistant.ariftahab.dev/assets/overlay-thumbnail.jpg",
+          "https://i.ytimg.com/vi/wi0swacoKSk/maxresdefault.jpg"
+        ],
+        "uploadDate": "2026-12-17T07:19:02-08:00",
+        "duration": "PT36S",
+        "embedUrl": "https://www.youtube.com/embed/wi0swacoKSk",
+        "url": "https://www.youtube.com/watch?v=wi0swacoKSk",
+        "sameAs": "https://www.youtube.com/watch?v=wi0swacoKSk",
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "publisher": {
+          "@type": "Person",
+          "name": "Arif Taha",
+          "url": "https://github.com/ariftahab"
+        }
+      },
+      {
         "@type": "FAQPage",
         "mainEntity": [
           {
@@ -1721,7 +1743,7 @@
               <li><span><strong>Press <kbd>"</kbd></strong> to show or hide the drawer. Prefer another key? Rebind it in the overlay settings.</span></li>
             </ol>
             <div class="overlay-video">
-              <div class="yt-lite" id="overlay-video" data-yt-id="" data-video-href="https://github.com/ariftahab/path-of-assistant/releases/download/v1.2.0/path-of-assistant-overlay-demo.mp4">
+              <div class="yt-lite" id="overlay-video" data-yt-id="wi0swacoKSk">
                 <img
                   src="assets/overlay-thumbnail.jpg"
                   alt="Path of Assistant in-game overlay answering 'Should I equip this?' over Path of Exile 2"
@@ -1736,7 +1758,7 @@
                   <span class="yt-play-circle">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
                   </span>
-                  <span class="yt-play-label">Play Overlay Demo (36s)</span>
+                  <span class="yt-play-label">Play Overlay Demo (YouTube)</span>
                 </button>
               </div>
             </div>
@@ -2223,17 +2245,14 @@
         });
       }
 
-      // In-game overlay demo: YouTube when an id is set, otherwise the MP4 attached to the GitHub release
+      // In-game overlay demo: click-to-load YouTube embed (no YouTube scripts until the visitor clicks)
       var overlayVideo = document.getElementById("overlay-video");
       var overlayPlayBtn = document.getElementById("overlay-play-btn");
       if (overlayVideo && overlayPlayBtn) {
         overlayPlayBtn.addEventListener("click", function (e) {
           e.stopPropagation();
           var ytId = overlayVideo.getAttribute("data-yt-id");
-          if (!ytId) {
-            window.open(overlayVideo.getAttribute("data-video-href"), "_blank", "noopener");
-            return;
-          }
+          if (!ytId) return;
           var iframe = document.createElement("iframe");
           iframe.src = "https://www.youtube.com/embed/" + ytId + "?autoplay=1&rel=0&modestbranding=1";
           iframe.title = "Path of Assistant — In-Game Overlay Demo";

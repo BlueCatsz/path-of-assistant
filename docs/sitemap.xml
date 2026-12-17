@@ -36,6 +36,20 @@
       <video:tag>MCP Server</video:tag>
       <video:tag>Open Source</video:tag>
     </video:video>
+    <video:video>
+      <video:thumbnail_loc>https://pathofassistant.ariftahab.dev/assets/overlay-thumbnail.jpg</video:thumbnail_loc>
+      <video:title>Path of Exile 2 In-Game AI Overlay: Ctrl+C Any Item, Ask &quot;Should I Equip This?&quot; (Free &amp; Open Source)</video:title>
+      <video:description>36-second demo of the Path of Assistant in-game overlay for Path of Exile 2 on Windows: one-click launch over the game, Ctrl+C item compare against equipped Path of Building 2 gear, one-click AI equip advice in the Quick AI tab, and a rebindable show/hide key with no Alt+Tab. ToS-safe: no memory reading, injection or game input.</video:description>
+      <video:player_loc>https://www.youtube.com/embed/wi0swacoKSk</video:player_loc>
+      <video:duration>36</video:duration>
+      <video:publication_date>2026-12-17T07:19:02-08:00</video:publication_date>
+      <video:family_friendly>yes</video:family_friendly>
+      <video:tag>Path of Exile 2</video:tag>
+      <video:tag>PoE 2</video:tag>
+      <video:tag>In-Game Overlay</video:tag>
+      <video:tag>Path of Building 2</video:tag>
+      <video:tag>Open Source</video:tag>
+    </video:video>
   </url>
   <url>
     <loc>https://pathofassistant.ariftahab.dev/dps-calculator/</loc>

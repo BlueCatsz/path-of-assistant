@@ -44,9 +44,9 @@
 
 ## In-Game Overlay (Windows)
 
-[![Watch the 36-second In-Game Overlay demo](assets/overlay-thumbnail.jpg)](https://github.com/ariftahab/path-of-assistant/releases/download/v1.2.0/path-of-assistant-overlay-demo.mp4)
+[![Watch the 36-second In-Game Overlay demo](assets/overlay-thumbnail.jpg)](https://www.youtube.com/watch?v=wi0swacoKSk)
 
-> **▶ [Watch the 36-second overlay demo](https://github.com/ariftahab/path-of-assistant/releases/download/v1.2.0/path-of-assistant-overlay-demo.mp4)**: open the overlay, `Ctrl+C` an item, ask "Should I equip this?", and toggle it with one key.
+> **▶ [Watch the 36-second overlay demo on YouTube](https://www.youtube.com/watch?v=wi0swacoKSk)**: open the overlay, `Ctrl+C` an item, ask "Should I equip this?", and toggle it with one key.
 
 A frameless, always-on-top window that sits over Path of Exile 2 and talks to the same local server as the workspace.
 
