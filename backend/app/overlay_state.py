@@ -91,7 +91,10 @@ class OverlayHub:
             self._subscribers.discard(q)
         return event
 
-    def record_comparison(self, raw_text: str, comparison: dict[str, Any], source: str = "manual") -> dict[str, Any]:
+    def record_comparison(
+        self, raw_text: str, comparison: dict[str, Any], source: str = "manual", update: bool = False
+    ) -> dict[str, Any]:
+        """Publish a comparison. ``update`` refreshes the card already shown without reopening it."""
         self.latest_comparison_raw = raw_text
         self.latest_comparison = comparison
         self.latest_comparison_at = time.time()
@@ -101,6 +104,7 @@ class OverlayHub:
                 "source": source,
                 "raw_text": raw_text,
                 "comparison": comparison,
+                "update": update,
             },
         )
 

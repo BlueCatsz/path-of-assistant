@@ -1,0 +1,14 @@
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_real_pob2_engine(monkeypatch):
+    """Keep unit tests from booting the user's real Path of Building 2 install.
+
+    The integration test in test_pob_engine.py builds its own PobEngine instance.
+    """
+    from app.pob_engine import pob_engine
+
+    monkeypatch.setattr(pob_engine, "warm_up", lambda: None)
+    monkeypatch.setattr(pob_engine, "available", lambda: True)
+    monkeypatch.setattr(pob_engine, "compare_item", lambda build_xml, item_text: None)

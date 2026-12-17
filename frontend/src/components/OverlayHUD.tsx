@@ -366,6 +366,14 @@ export default function OverlayHUD() {
           setComparisonRaw("");
           setManualPaste("");
           setCompareError("");
+        } else if (msg.type === "item_compared" && msg.payload?.comparison && msg.payload?.update) {
+          // Background result (e.g. PoB2 character DPS of a translated item): refresh the card only
+          // while it still shows the same item, without reopening a popup the player closed.
+          const raw = msg.payload.raw_text || "";
+          setComparisonRaw((prevRaw) => {
+            if (prevRaw === raw) setComparison(msg.payload.comparison as OverlayComparisonResult);
+            return prevRaw;
+          });
         } else if (msg.type === "item_compared" && msg.payload?.comparison) {
           setComparison(msg.payload.comparison as OverlayComparisonResult);
           setComparisonRaw(msg.payload.raw_text || "");
@@ -832,6 +840,7 @@ export default function OverlayHUD() {
 
     const vStyle = verdictStyle(comparison.verdict);
     const dpsDelta = comparison.deltas.dps;
+    const character = comparison.deltas.character;
     const defDeltas = comparison.deltas.defences || {};
     const hiDeltas = comparison.deltas.highlights || {};
 
@@ -910,6 +919,81 @@ export default function OverlayHUD() {
             </div>
           )}
         </div>
+
+        {/* Character DPS from the user's own PoB2 (exact) */}
+        {character && character.dps_after !== null && character.dps_before !== null && (
+          <div className="rounded-lg border border-[#dfba78]/40 bg-gradient-to-b from-[#21140f] to-[#110809] p-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-[#c9a86a]">
+                  Character {character.dps_label} · PoB2
+                </div>
+                <div className="font-mono text-xl font-bold text-[#f3cf88]">
+                  {Math.round(character.dps_after).toLocaleString()}
+                  <span className="ml-1.5 text-xs font-normal text-[#8e7a74]">
+                    (was {Math.round(character.dps_before).toLocaleString()})
+                  </span>
+                </div>
+              </div>
+              {character.dps_pct !== null && (
+                <div
+                  className={`rounded-md border px-2 py-1 font-mono text-sm font-bold ${
+                    character.dps_pct > 0
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                      : character.dps_pct < 0
+                      ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                      : "border-zinc-600/40 bg-zinc-700/20 text-zinc-300"
+                  }`}
+                >
+                  {character.dps_pct > 0 ? "+" : ""}
+                  {character.dps_pct}%
+                </div>
+              )}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
+              {(
+                [
+                  ["Life", character.life_before, character.life_after],
+                  ["ES", character.energy_shield_before, character.energy_shield_after],
+                  ["EHP", character.ehp_before, character.ehp_after],
+                ] as [string, number | undefined, number | undefined][]
+              )
+                .filter(
+                  ([, before, after]) =>
+                    before !== undefined && after !== undefined && Math.round(after) !== Math.round(before)
+                )
+                .map(([label, before, after]) => (
+                  <span
+                    key={label}
+                    className={`rounded border px-1.5 py-0.5 ${
+                      (after as number) > (before as number)
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                        : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                    }`}
+                  >
+                    {label} {Math.round(before as number).toLocaleString()} → {Math.round(after as number).toLocaleString()}
+                  </span>
+                ))}
+              <span className="rounded border border-[#2d1a1c] bg-[#0c0607] px-1.5 py-0.5 text-[#8f7c77]">
+                as {character.pob_slot}, calculated by your PoB2
+                {character.translated ? " (item translated to English)" : ""}
+              </span>
+            </div>
+            {character.unsupported && character.unsupported.length > 0 && (
+              <div className="mt-1.5 text-[10px] text-[#a08a7f]">
+                PoB2 could not read {character.unsupported.length} line
+                {character.unsupported.length > 1 ? "s" : ""}, left out of these numbers:{" "}
+                {character.unsupported.join(" · ")}
+              </div>
+            )}
+          </div>
+        )}
+        {!character && comparison.character_pending && (
+          <div className="rounded-lg border border-[#dfba78]/25 bg-[#120a0b] p-2.5 text-[11px] text-[#c9a86a]">
+            <span className="animate-pulse">Translating the item for PoB2…</span> character DPS will
+            appear here in a few seconds.
+          </div>
+        )}
 
         {/* Weapon DPS Delta */}
         {dpsDelta ? (

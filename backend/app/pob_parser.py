@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import logging
 import os
 import re
@@ -777,6 +778,67 @@ def _get_windows_documents_dirs() -> list[Path]:
     return dirs
 
 
+BUILD_XML_CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "pob_builds"
+
+
+def cache_build_xml(xml_text: str, cache_dir: Path | None = None) -> str | None:
+    """Keep an imported build's raw PoB2 XML so the PoB2 calc engine can re-run it later."""
+    target_dir = cache_dir or BUILD_XML_CACHE_DIR
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        path = target_dir / f"{hashlib.sha1(xml_text.encode('utf-8')).hexdigest()}.xml"
+        if not path.exists():
+            path.write_text(xml_text, encoding="utf-8")
+        return str(path)
+    except OSError:
+        return None
+
+
+def _xml_matches_build(xml_text: str, loaded_build: dict[str, Any]) -> bool:
+    """True when a PoB2 save still holds the build that was imported (same saved DPS and Life)."""
+    try:
+        build_el = ET.fromstring(xml_text).find("Build")
+    except ET.ParseError:
+        return False
+    if build_el is None:
+        return False
+    saved = _parse_pob_player_stats(build_el)
+    known = loaded_build.get("pob_stats") or {}
+
+    def _key(stats: dict[str, Any]) -> tuple[Any, Any]:
+        return (
+            (stats.get("offence") or {}).get("dps"),
+            (stats.get("defence") or {}).get("life"),
+        )
+
+    return bool(known) and _key(saved) == _key(known)
+
+
+def read_build_xml(loaded_build: dict[str, Any] | None) -> str | None:
+    """Return the PoB2 XML behind a loaded build.
+
+    Prefers the snapshot taken at import. Builds imported before snapshots existed fall
+    back to the local PoB2 save, but only while it still matches the imported build, so
+    the overlay never mixes stats from two different versions of a character.
+    """
+    if not loaded_build:
+        return None
+    snapshot = loaded_build.get("pob_xml_path")
+    if snapshot and Path(str(snapshot)).is_file():
+        try:
+            return Path(str(snapshot)).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            pass
+    local = loaded_build.get("local_file")
+    if local and Path(str(local)).is_file():
+        try:
+            xml_text = Path(str(local)).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        return xml_text if _xml_matches_build(xml_text, loaded_build) else None
+    return None
+
+
 def find_local_pob2_builds() -> list[dict[str, Any]]:
     """Find saved Path of Building 2 .xml build files across OS-localized Documents and PoB2 folders."""
     home = Path.home()
@@ -850,6 +912,8 @@ async def import_local_pob2_xml(file_path: str | None = None) -> dict[str, Any]:
     xml_text = Path(chosen["path"]).read_text(encoding="utf-8", errors="replace")
     parsed = parse_pob_xml(xml_text, source_url=f"pob2-local://{chosen['name']}")
     parsed["local_file"] = chosen["path"]
+    # Snapshot the XML so PoB2 calcs match this import even after the file is re-saved
+    parsed["pob_xml_path"] = cache_build_xml(xml_text)
     await _enrich_pob_icons(parsed)
     return parsed
 
@@ -858,5 +922,6 @@ async def import_pob2_build(code_or_url: str) -> dict[str, Any]:
     raw_code, source_url = await _resolve_raw_code(code_or_url)
     xml_text = decode_pob_xml(raw_code)
     parsed = parse_pob_xml(xml_text, source_url=source_url)
+    parsed["pob_xml_path"] = cache_build_xml(xml_text)
     await _enrich_pob_icons(parsed)
     return parsed

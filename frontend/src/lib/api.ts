@@ -428,8 +428,33 @@ export interface ResistanceImpact {
   status: "drops_below_cap" | "reaches_cap" | "gain" | "loss" | "neutral";
 }
 
+/** Exact before/after character stats from equipping the item in the user's own PoB2. */
+export interface OverlayCharacterImpact {
+  source: "PoB2";
+  pob_slot: string;
+  slot: string | null;
+  dps_stat: string;
+  dps_label: string;
+  dps_before: number | null;
+  dps_after: number | null;
+  dps_pct: number | null;
+  life_before?: number;
+  life_after?: number;
+  energy_shield_before?: number;
+  energy_shield_after?: number;
+  ehp_before?: number;
+  ehp_after?: number;
+  resistances: Record<string, { before: number; after: number }>;
+  /** Mod lines PoB2 could not read; they are left out of the numbers. */
+  unsupported?: string[];
+  /** True when the item came from a non-English client and was translated for PoB2. */
+  translated?: boolean;
+}
+
 export interface OverlayComparisonResult {
   verdict: "upgrade" | "sidegrade" | "downgrade" | "inspect";
+  /** PoB2 character DPS is still being worked out (non-English item being translated). */
+  character_pending?: boolean;
   matched_slot: string | null;
   matched_slot_label: string;
   available_slots: { slot: string; label: string }[];
@@ -456,6 +481,7 @@ export interface OverlayComparisonResult {
     defences?: Record<string, number>;
     resistances?: Record<string, number>;
     highlights?: Record<string, number>;
+    character?: OverlayCharacterImpact;
   };
   resistance_impact: ResistanceImpact[];
   warnings: string[];

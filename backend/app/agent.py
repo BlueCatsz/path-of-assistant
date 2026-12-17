@@ -2040,6 +2040,39 @@ async def _run_cli_turn(
         yield ev
 
 
+async def run_cli_oneshot(prompt: str, timeout_seconds: int = 90) -> str | None:
+    """Ask the configured CLI (then the fallback CLI) one stand-alone question and return its full reply.
+
+    Used for small background jobs such as translating a copied item; no session, no streaming.
+    """
+    attempts, _notes = _plan_cli_attempts("", "fast", "wiki_only")
+    for att in attempts:
+        state: dict[str, Any] = {}
+        tokens: list[str] = []
+        try:
+            async for _ev in _stream_cli_attempt(
+                provider=att["provider"],
+                bin_path=att["bin_path"],
+                model=att["model"],
+                prompt=prompt,
+                timeout_seconds=timeout_seconds,
+                conversation_id=None,
+                image_paths=None,
+                collected_tokens=tokens,
+                state=state,
+            ):
+                pass
+        except Exception as exc:  # a broken CLI must not take the caller down
+            logger.warning("One-shot %s CLI call failed: %s", att["provider"], exc)
+            continue
+        if state.get("ok"):
+            return state.get("response") or "".join(tokens)
+        if _is_quota_error(state.get("error")):
+            _mark_quota_cooldown(att["provider"], att["model"], state.get("error"))
+        logger.info("One-shot %s CLI call returned an error: %s", att["provider"], state.get("error"))
+    return None
+
+
 def _save_attached_images(
     images: list[str],
     base_dir: Path | None = None,

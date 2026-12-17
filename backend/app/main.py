@@ -22,13 +22,16 @@ from app.cache import cache
 from app.config import get_settings
 from app.item_compare import compare_item_against_build
 from app.item_parser import parse_poe2_items
+from app.item_translate import is_english_item, translate_item_to_english
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build
 from app.overlay_state import overlay_hub
 from app.passive_tree import get_passive_tree
+from app.pob_engine import pob_engine
 from app.pob_parser import (
     find_local_pob2_builds,
     import_local_pob2_xml,
     import_pob2_build,
+    read_build_xml,
 )
 from app.sessions import session_store
 
@@ -59,12 +62,13 @@ async def lifespan(_app: FastAPI):
             await poll_task
         except asyncio.CancelledError:
             pass
+        pob_engine.shutdown()
         await cache.close()
 
 
 app = FastAPI(
     title="PoE 2 Live Build & Wiki Assistant API",
-    version="1.3.0",
+    version="1.3.1",
     lifespan=lifespan,
 )
 
@@ -546,19 +550,79 @@ async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
     }
 
 
+_background_tasks: set[asyncio.Task] = set()
+
+
+async def _overlay_translated_character_dps(
+    req: OverlayCompareRequest,
+    loaded_build: dict | None,
+    build_xml: str,
+    raw_text: str,
+) -> None:
+    """Translate a non-English item, let PoB2 equip it, and update the overlay card."""
+    note = ""
+    pob_calc = None
+    try:
+        translated = await translate_item_to_english(raw_text)
+        if translated.get("ok"):
+            pob_calc = await asyncio.to_thread(pob_engine.compare_item, build_xml, translated["text"])
+            if not pob_calc:
+                note = "PoB2 could not read the translated item, so only the weapon DPS is shown."
+        else:
+            note = f"Character DPS unavailable: {translated.get('error')}"
+    except Exception as exc:  # never leave the card stuck on "translating"
+        logger.warning("Translated character DPS failed: %s", exc)
+        note = "Character DPS unavailable: the item could not be translated for PoB2."
+
+    if overlay_hub.latest_comparison_raw != raw_text:
+        return  # the player has copied another item since
+    try:
+        comparison = compare_item_against_build(
+            raw_text,
+            loaded_build=loaded_build,
+            slot_override=req.slot_override,
+            pob_calc=pob_calc,
+        )
+    except ValueError:
+        return
+    character = comparison.get("deltas", {}).get("character")
+    if character:
+        character["translated"] = True
+    if note:
+        comparison.setdefault("warnings", []).append(note)
+    overlay_hub.record_comparison(raw_text, comparison, source=req.source, update=True)
+
+
 @app.post("/api/overlay/compare-item")
 async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
     """Parse a PoE 2 Ctrl+C item, compare against equipped PoB2 gear, and broadcast to the Overlay HUD."""
     active_session = _resolve_active_overlay_session(req.session_id)
     loaded_build = active_session.get("loaded_build") if active_session else None
+    # Exact character stats from the user's own PoB2 install (None when PoB2 is missing)
+    pob_calc = None
+    build_xml = read_build_xml(loaded_build) if pob_engine.available() else None
+    english = is_english_item(req.raw_text)
+    if build_xml and english:
+        pob_calc = await asyncio.to_thread(pob_engine.compare_item, build_xml, req.raw_text)
     try:
         comparison = compare_item_against_build(
             req.raw_text,
             loaded_build=loaded_build,
             slot_override=req.slot_override,
+            pob_calc=pob_calc,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+    if build_xml and not english:
+        # PoB2 only reads English items: show the instant result now, then translate in the
+        # background and update the same card with PoB2's character DPS.
+        comparison["character_pending"] = True
+        task = asyncio.create_task(
+            _overlay_translated_character_dps(req, loaded_build, build_xml, req.raw_text)
+        )
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
 
     overlay_hub.record_comparison(req.raw_text, comparison, source=req.source)
     return {
@@ -633,6 +697,8 @@ async def overlay_launch_endpoint():
 
     global _overlay_proc
     key = _overlay_drawer_key_label()
+    # Boot PoB2's calc engine now so the first in-game Ctrl+C compare is instant
+    pob_engine.warm_up()
     existing_hwnd = _find_running_overlay_hwnd()
     if not existing_hwnd and _overlay_proc is not None and _overlay_proc.poll() is None:
         return {

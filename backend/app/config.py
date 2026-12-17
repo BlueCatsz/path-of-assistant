@@ -100,6 +100,9 @@ class Settings(BaseSettings):
     # Optional Path of Exile 2 Client.txt path for the In-Game Overlay (auto-detected if blank)
     poe2_client_txt: str = ""
 
+    # Optional Path of Building 2 install folder for exact overlay character DPS (auto-detected if blank)
+    pob2_install_dir: str = ""
+
     cache_ttl_seconds: int = 43200  # 12 hours
     max_page_chars: int = 12000
 
