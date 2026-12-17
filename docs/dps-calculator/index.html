@@ -398,6 +398,59 @@
         grid-template-columns: 1fr;
       }
     }
+
+    @media (max-width: 640px) {
+      .calc-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+
+      .preset-group {
+        gap: 6px;
+      }
+
+      .preset-btn {
+        font-size: 12px;
+        padding: 7px 10px;
+      }
+
+      .slot-panel {
+        padding: 14px;
+        gap: 12px;
+      }
+
+      .item-textarea {
+        min-height: 155px;
+        padding: 10px 12px;
+      }
+
+      .result-box {
+        padding: 13px;
+        min-height: 120px;
+      }
+
+      .stat-tile {
+        padding: 9px 10px;
+      }
+
+      .stat-v {
+        font-size: 16px;
+      }
+
+      .stat-tile.primary .stat-v {
+        font-size: 20px;
+      }
+
+      .compare-banner {
+        padding: 14px 16px;
+      }
+
+      .delta-pill {
+        font-size: 12px;
+        padding: 6px 10px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -426,6 +479,15 @@
       </a>
     </div>
   </header>
+
+  <nav class="mobile-subnav" aria-label="Site pages">
+    <div class="mobile-subnav-inner">
+      <a href="../">Home</a>
+      <a href="./" class="active" aria-current="page">DPS Calc</a>
+      <a href="../pob2-ai/">PoB2 AI</a>
+      <a href="../mcp/">MCP Server</a>
+    </div>
+  </nav>
 
   <main class="container">
     <nav class="breadcrumb" aria-label="Breadcrumb">

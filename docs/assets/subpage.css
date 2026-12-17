@@ -27,6 +27,7 @@ html {
   scroll-behavior: smooth;
   background-color: var(--bg-void);
   color: var(--ink);
+  overflow-x: clip;
 }
 
 body {
@@ -38,6 +39,7 @@ body {
     radial-gradient(ellipse 60% 35% at 50% 0%, rgba(223, 186, 120, 0.08), transparent 60%),
     var(--bg-void);
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 a {
@@ -117,6 +119,46 @@ textarea:focus-visible {
 .nav-link.active {
   color: var(--gold);
   background: rgba(223, 186, 120, 0.1);
+}
+
+/* Mobile Subpage Navigation Strip */
+.mobile-subnav {
+  display: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(15, 8, 9, 0.78);
+}
+
+.mobile-subnav-inner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.mobile-subnav-inner::-webkit-scrollbar {
+  display: none;
+}
+
+.mobile-subnav a {
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.mobile-subnav a.active {
+  border-color: var(--gold-dim);
+  background: rgba(223, 186, 120, 0.12);
+  color: var(--gold);
 }
 
 /* Buttons */
@@ -311,12 +353,24 @@ section.block {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 9px 14px;
   background: rgba(223, 186, 120, 0.04);
   border-bottom: 1px solid var(--border-subtle);
   font-family: "JetBrains Mono", monospace;
   font-size: 12px;
   color: var(--ink-muted);
+}
+
+.code-block-header > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-block-header > button {
+  flex-shrink: 0;
 }
 
 pre.code-body {
@@ -384,6 +438,7 @@ table.data-table td strong {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   background: var(--green-bg);
   color: var(--green);
 }
@@ -394,6 +449,7 @@ table.data-table td strong {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   background: rgba(255, 255, 255, 0.05);
   color: var(--ink-faint);
 }
@@ -511,5 +567,147 @@ footer {
   }
   .nav-links {
     display: none;
+  }
+  .mobile-subnav {
+    display: block;
+  }
+}
+
+@media (max-width: 640px) {
+  .container {
+    padding: 0 16px;
+  }
+
+  .topbar-inner {
+    height: 56px;
+    gap: 10px;
+  }
+
+  .brand {
+    font-size: 14.5px;
+    gap: 8px;
+  }
+
+  .brand img {
+    width: 24px;
+    height: 24px;
+  }
+
+  .btn-compact {
+    padding: 6px 11px;
+    font-size: 12.5px;
+  }
+
+  .breadcrumb {
+    padding-top: 16px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+  }
+
+  .page-hero {
+    padding: 14px 0 26px;
+  }
+
+  .eyebrow {
+    font-size: 11px;
+    padding: 4px 10px;
+    line-height: 1.4;
+    border-radius: 10px;
+  }
+
+  .page-hero h1 {
+    font-size: clamp(23px, 6.6vw, 32px);
+    line-height: 1.2;
+  }
+
+  .page-hero p.lead {
+    font-size: 14.5px;
+  }
+
+  .hero-cta-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  .hero-cta-row .btn {
+    width: 100%;
+  }
+
+  section.block {
+    padding: 28px 0;
+  }
+
+  .section-sub {
+    font-size: 14px;
+    margin-bottom: 18px;
+  }
+
+  .card,
+  .card-elevated {
+    padding: 18px;
+  }
+
+  .inline-code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  pre.code-body {
+    padding: 12px;
+    font-size: 12px;
+  }
+
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  table.data-table {
+    min-width: 520px;
+    font-size: 13px;
+  }
+
+  table.data-table th,
+  table.data-table td {
+    padding: 10px 12px;
+  }
+
+  .cta-banner {
+    padding: 20px;
+    gap: 16px;
+  }
+
+  .cta-banner h2 {
+    font-size: 19px;
+  }
+
+  .cta-banner p {
+    font-size: 14px;
+  }
+
+  .cta-banner > div:last-child {
+    width: 100%;
+  }
+
+  .cta-banner .btn {
+    width: 100%;
+  }
+
+  .faq-item {
+    padding: 14px 16px;
+  }
+
+  .faq-item summary {
+    font-size: 14.5px;
+  }
+
+  footer {
+    padding: 28px 0 36px;
+    margin-top: 24px;
+  }
+
+  .footer-links {
+    gap: 12px 16px;
   }
 }

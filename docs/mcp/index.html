@@ -168,6 +168,17 @@
       display: grid;
       gap: 6px;
     }
+
+    @media (max-width: 640px) {
+      .tab-row {
+        gap: 6px;
+      }
+
+      .tab-btn {
+        font-size: 12.5px;
+        padding: 7px 11px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -196,6 +207,15 @@
       </a>
     </div>
   </header>
+
+  <nav class="mobile-subnav" aria-label="Site pages">
+    <div class="mobile-subnav-inner">
+      <a href="../">Home</a>
+      <a href="../dps-calculator/">DPS Calc</a>
+      <a href="../pob2-ai/">PoB2 AI</a>
+      <a href="./" class="active" aria-current="page">MCP Server</a>
+    </div>
+  </nav>
 
   <main class="container">
     <nav class="breadcrumb" aria-label="Breadcrumb">

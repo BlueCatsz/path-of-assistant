@@ -246,6 +246,7 @@
       scroll-behavior: smooth;
       background-color: var(--bg-void);
       color: var(--ink);
+      overflow-x: clip;
     }
 
     body {
@@ -257,6 +258,12 @@
         radial-gradient(ellipse 60% 35% at 50% 0%, rgba(223, 186, 120, 0.08), transparent 60%),
         var(--bg-void);
       -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+    }
+
+    code {
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     a {
@@ -459,10 +466,70 @@
       font-weight: 500;
       color: #f6dfad;
       line-height: 1.4;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     .gh-stars.visible {
       display: inline-flex;
+    }
+
+    .btn-label-row {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .gh-badge-group {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .gh-badge-group .gh-stars {
+      margin-left: 0;
+    }
+
+    .mobile-subnav {
+      display: none;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(15, 8, 9, 0.78);
+    }
+
+    .mobile-subnav-inner {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+
+    .mobile-subnav-inner::-webkit-scrollbar {
+      display: none;
+    }
+
+    .mobile-subnav a {
+      flex-shrink: 0;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+    }
+
+    .mobile-subnav a.active {
+      border-color: var(--gold-dim);
+      background: rgba(223, 186, 120, 0.12);
+      color: var(--gold);
     }
 
     .gh-stars svg {
@@ -559,6 +626,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
       padding: 10px 16px;
       border-bottom: 1px solid var(--border-subtle);
       background: #0d0708;
@@ -569,6 +637,16 @@
     .stage-dots {
       display: flex;
       gap: 6px;
+      flex-shrink: 0;
+    }
+
+    #stage-chrome-label {
+      min-width: 0;
+      flex: 1;
+      text-align: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .stage-dots span {
@@ -586,6 +664,7 @@
       border-radius: 4px;
       font-size: 12px;
       cursor: pointer;
+      flex-shrink: 0;
     }
 
     .stage-zoom-btn:hover {
@@ -742,8 +821,14 @@
     /* Feature Ledger (Asymmetric Split) */
     .ledger {
       display: grid;
-      grid-template-columns: repeat(12, 1fr);
+      grid-template-columns: repeat(12, minmax(0, 1fr));
       gap: 20px;
+    }
+
+    .ledger-main,
+    .ledger-side,
+    .ledger-half {
+      min-width: 0;
     }
 
     .ledger-main {
@@ -929,12 +1014,13 @@
     /* Repositories & Setup */
     .repo-pair {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 18px;
       margin-bottom: 28px;
     }
 
     .repo-box {
+      min-width: 0;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -943,6 +1029,14 @@
       border: 1px solid var(--border-brass);
       border-radius: 8px;
       background: var(--bg-surface);
+    }
+
+    .repo-box .btn {
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      text-align: center;
     }
 
     .repo-box h3 {
@@ -1238,21 +1332,103 @@
 
     @media (max-width: 1023px) {
       .side-rail { display: none; }
+      .mobile-subnav { display: block; }
     }
 
     @media (max-width: 960px) {
       .ledger-main, .ledger-side, .ledger-half { grid-column: span 12; }
       .gallery-grid { grid-template-columns: 1fr; }
-      .cli-grid { grid-template-columns: repeat(2, 1fr); }
-      .repo-pair { grid-template-columns: 1fr; }
+      .cli-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .repo-pair { grid-template-columns: minmax(0, 1fr); }
     }
 
-    @media (max-width: 560px) {
-      .topbar-inner { height: auto; padding: 12px 0; flex-wrap: wrap; }
-      .cli-grid { grid-template-columns: 1fr; }
-      .prompt-box { flex-direction: column; align-items: stretch; }
+    @media (max-width: 640px) {
+      .container { padding: 0 16px; }
+      .topbar-inner { height: 58px; gap: 10px; }
+      .brand { font-size: 15px; gap: 9px; }
+      .brand img { width: 26px; height: 26px; }
+      .topbar-pob-btn { display: none; }
+      .nav-actions { gap: 8px; }
+      .btn-compact { padding: 6px 11px; font-size: 12.5px; }
+
+      .hero { padding: 28px 0 24px; }
+      .hero h1 { font-size: clamp(24px, 7vw, 34px); line-height: 1.16; }
+      .hero-sub { margin-top: 14px; font-size: 15px; line-height: 1.6; }
+      .hero-actions {
+        margin-top: 22px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+      }
+      .hero-actions .btn {
+        width: 100%;
+        padding: 11px 14px;
+        font-size: 14px;
+      }
+      .hero-actions .btn-primary {
+        flex-wrap: wrap;
+        row-gap: 8px;
+      }
+
+      .stage-wrap { margin-top: 28px; }
+      .stage-tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .stage-tab {
+        padding: 9px 10px;
+        font-size: 12.5px;
+        text-align: center;
+      }
+      .stage-chrome { padding: 8px 12px; font-size: 11.5px; }
+      .stage-zoom-btn { padding: 3px 8px; font-size: 11px; }
+      .yt-play-overlay { gap: 10px; }
+      .yt-play-circle { width: 58px; height: 58px; }
+      .yt-play-circle svg { width: 24px; height: 24px; margin-left: 3px; }
+      .yt-play-label { padding: 6px 14px; font-size: 11.5px; letter-spacing: 0.04em; }
+      .stage-caption { padding: 11px 14px; font-size: 13px; }
+
+      section.block { padding: 48px 0; }
+      .section-head { margin-bottom: 26px; }
+      .section-head h2 { font-size: clamp(21px, 6vw, 28px); }
+      .section-head p { font-size: 14.5px; margin-top: 10px; }
+
+      .ledger { gap: 14px; }
+      .ledger-main, .ledger-side, .ledger-half { padding: 20px; }
+      .ledger h3 { font-size: 17px; }
+      .stat-preview { gap: 8px 14px; padding: 10px 12px; font-size: 12px; }
+
+      .cli-grid { gap: 10px; }
+      .cli-item { padding: 11px 12px; }
+      .cli-name { flex-wrap: wrap; font-size: 13px; }
+
+      .repo-box { padding: 20px; }
+      .repo-box .btn { width: 100%; font-size: 12.5px; padding: 10px 12px; }
+      .prompt-box { flex-direction: column; align-items: stretch; padding: 14px 16px; gap: 12px; }
+      .prompt-box code { font-size: 13px; }
+      .prompt-box .btn { width: 100%; }
+
+      .faq-item { padding: 14px 16px; }
+      .faq-item summary { font-size: 14.5px; }
+      .faq-item p { font-size: 14px; }
+
       .feedback-row { grid-template-columns: 1fr; }
       .feedback-card { padding: 20px; }
+      .feedback-footer { flex-direction: column; align-items: stretch; gap: 10px; }
+      .feedback-footer .btn { width: 100%; }
+
+      footer { padding: 28px 0 36px; }
+      .footer-links { gap: 12px 16px; }
+
+      .lightbox { padding: 12px; }
+      .lightbox-close { position: fixed; top: 14px; right: 14px; z-index: 105; }
+    }
+
+    @media (max-width: 359px) {
+      .cli-grid { grid-template-columns: 1fr; }
+      .stage-tabs { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -1266,7 +1442,7 @@
 
       <div class="nav-actions">
         <a
-          class="btn btn-secondary btn-compact"
+          class="btn btn-secondary btn-compact topbar-pob-btn"
           href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2"
           target="_blank"
           rel="noopener noreferrer"
@@ -1293,6 +1469,15 @@
       </div>
     </div>
   </header>
+
+  <nav class="mobile-subnav" aria-label="Site pages">
+    <div class="mobile-subnav-inner">
+      <a href="./" class="active" aria-current="page">Home</a>
+      <a href="dps-calculator/">DPS Calc</a>
+      <a href="pob2-ai/">PoB2 AI</a>
+      <a href="mcp/">MCP Server</a>
+    </div>
+  </nav>
 
   <nav class="side-rail" aria-label="Page sections">
     <span class="side-rail-label">Sections</span>
@@ -1324,23 +1509,27 @@
             target="_blank"
             rel="noopener noreferrer"
           >
-            <svg class="icon-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.95c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
-            </svg>
-            Open Path of Assistant on GitHub
-            <span class="gh-stars" data-gh-stars aria-label="GitHub stars">
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2.25l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 17.14l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.25Z"/>
+            <span class="btn-label-row">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.95c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
               </svg>
-              <span data-gh-stars-count></span>
+              <span>Open Path of Assistant on GitHub</span>
             </span>
-            <span class="gh-stars" data-gh-clones aria-label="GitHub clones">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3v12"/>
-                <path d="m7 10 5 5 5-5"/>
-                <path d="M5 20h14"/>
-              </svg>
-              <span data-gh-clones-count></span>
+            <span class="gh-badge-group">
+              <span class="gh-stars" data-gh-stars aria-label="GitHub stars">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2.25l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 17.14l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.25Z"/>
+                </svg>
+                <span data-gh-stars-count></span>
+              </span>
+              <span class="gh-stars" data-gh-clones aria-label="GitHub clones">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12"/>
+                  <path d="m7 10 5 5 5-5"/>
+                  <path d="M5 20h14"/>
+                </svg>
+                <span data-gh-clones-count></span>
+              </span>
             </span>
           </a>
           <a
