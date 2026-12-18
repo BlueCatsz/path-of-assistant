@@ -231,6 +231,18 @@ def test_compare_without_loaded_build_returns_inspect():
     assert res["candidate"]["dps"]["total_dps"] > 0
 
 
+def test_game_client_class_names_find_the_same_slot_as_english():
+    from app.item_text_table import load_table
+
+    # 'Ayakkabı' (boots) and 'Sadak' (quivers) were missing, so those items showed as "Unmatched"
+    assert infer_candidate_slots({"item_class": "Ayakkabı", "base_type": "Dolgulu Bacaklık"}) == ["boots"]
+    assert infer_candidate_slots({"item_class": "Sadak"}) == ["offHand"]
+    assert infer_candidate_slots({"item_class": "Dövüş Sopası"}) == ["mainHand"]
+    assert infer_candidate_slots({"item_class": "Talisman"}) == ["mainHand"]
+    for local, english in load_table().item_classes.items():
+        assert infer_candidate_slots({"item_class": local}) == infer_candidate_slots({"item_class": english}), local
+
+
 def test_infer_candidate_slots():
     assert infer_candidate_slots({"item_class": "Bows"}) == ["mainHand"]
     assert infer_candidate_slots({"item_class": "Yay"}) == ["mainHand"]

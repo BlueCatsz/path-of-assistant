@@ -12,6 +12,7 @@ from app.item_parser import (
     parse_poe2_items,
     parse_single_item,
 )
+from app.item_text_table import load_table
 from app.item_translate import english_text_for_metrics
 from app.weapon_dps import weapon_dps_from_base
 
@@ -34,6 +35,7 @@ WEAPON_CLASSES = {
     "daggers",
     "claws",
     "flails",
+    "talismans",
     "traps",
     # Turkish
     "yay",
@@ -186,6 +188,11 @@ _RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)")
 def infer_candidate_slots(item: dict[str, Any]) -> list[str]:
     """Determine which equipped PoB2 slot(s) a parsed Ctrl+C item corresponds to."""
     raw_class = (item.get("item_class") or "").strip().lower()
+    # The game's own name of the class first ('Ayakkabı' -> 'Boots'); the Turkish names listed
+    # above are other spellings of it
+    table = load_table()
+    if table is not None:
+        raw_class = table.item_classes.get(raw_class, raw_class).lower()
     if raw_class in WEAPON_CLASSES:
         return ["mainHand"]
     if raw_class in OFFHAND_CLASSES:
