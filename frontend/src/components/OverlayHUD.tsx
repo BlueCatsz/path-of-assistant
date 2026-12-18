@@ -43,6 +43,7 @@ import {
 } from "@/lib/api";
 import { DrawerHotkey, hotkeyFromEvent } from "@/lib/hotkey";
 import ComparisonCard from "./ComparisonCard";
+import { useKeptScroll } from "@/lib/useKeptScroll";
 import MarkdownRenderer from "./MarkdownRenderer";
 
 type OverlayMode = "mini" | "compare" | "drawer";
@@ -144,7 +145,7 @@ export default function OverlayHUD() {
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
   const [attachCompared, setAttachCompared] = useState<boolean>(true);
   const abortRef = useRef<AbortController | null>(null);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const { attach: chatScrollRef, follow: followChat } = useKeptScroll(messages);
   const isDraggingOpacityRef = useRef<boolean>(false);
   const opacitySaveTimerRef = useRef<number | null>(null);
 
@@ -440,10 +441,6 @@ export default function OverlayHUD() {
     return () => window.removeEventListener("keydown", onKey);
   }, [isNative, mode, setMode, isCapturingKey]);
 
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
-
   const handleManualCompare = useCallback(
     async (raw: string, slotOverride?: string | null) => {
       const cleaned = raw.trim();
@@ -698,6 +695,7 @@ export default function OverlayHUD() {
         attachedElements.push(comparisonElement(comparison));
       }
 
+      followChat();
       setMessages((prev) => [
         ...prev,
         { id: userId, role: "user", content: trimmed },
@@ -764,6 +762,7 @@ export default function OverlayHUD() {
     [
       attachCompared,
       comparison,
+      followChat,
       isStreaming,
       loadedBuildForChat,
       messages,
@@ -1220,7 +1219,7 @@ export default function OverlayHUD() {
       {/* TAB 2: QUICK AI CHAT */}
       {drawerTab === "chat" && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+          <div ref={chatScrollRef} className="flex-1 space-y-2.5 overflow-y-auto p-3">
             {messages.length === 0 ? (
               <div className="space-y-2.5 pt-2">
                 <p className="text-xs text-[#a69590]">
@@ -1272,7 +1271,6 @@ export default function OverlayHUD() {
                 </div>
               ))
             )}
-            <div ref={chatEndRef} />
           </div>
 
           <div className="border-t border-[#2a1719] bg-[#100809] p-2.5">
