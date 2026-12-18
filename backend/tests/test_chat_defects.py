@@ -666,3 +666,26 @@ def test_compared_item_with_a_pob2_result_is_not_called_unconfirmed():
     assert "needs PoB2 to confirm" not in agent._format_overlay_compare_block([{"data": data}])
     data = {"source": "overlay_compare", "deltas": {"dps": {"pct": 9.3}}}
     assert "needs PoB2 to confirm" in agent._format_overlay_compare_block([{"data": data}])
+
+
+# --- the equip command and working notes in the answer ------------------------
+
+
+def test_tool_commands_have_no_backslashes_for_bash(monkeypatch):
+    monkeypatch.setattr(agent, "PYTHON_EXE", r"C:\dev\app\backend\.venv\Scripts\python.exe")
+    expected = "C:/dev/app/backend/.venv/Scripts/python.exe scripts/poe2_tool.py"
+    assert expected in agent._build_system_prompt("wiki_only", "claude")
+    block = agent._format_equip_tool_block("abc", None)
+    assert f"{expected} equip-compared --session abc" in block
+    assert "\\" not in block
+
+
+def test_equip_block_uses_a_slot_the_user_already_named():
+    block = agent._format_equip_tool_block("abc", None)
+    assert "already names the slot" in block and "--slot left" in block
+
+
+def test_prompt_keeps_working_notes_out_of_the_answer():
+    assert "failed attempts" in agent._build_system_prompt("wiki_only", "claude")
+    # A resumed conversation does not get the system prompt again
+    assert "failed attempts" in agent._format_equip_tool_block("abc", None)

@@ -23,10 +23,10 @@ from app.item_compare import apply_english_metrics, character_unavailable
 from app.item_parser import (
     ITEM_CLASS_PREFIXES,
     RARITY_PREFIXES,
-    SECTION_SEP,
     is_poe_item_text,
     parse_poe2_items,
     parse_poe2_items_with_text,
+    split_typed_text,
 )
 from app.item_translate import english_text_for_metrics, translate_item_offline
 from app.passive_tree import get_passive_tree
@@ -64,6 +64,17 @@ def _resolve_python_exe() -> str:
 
 PYTHON_EXE = _resolve_python_exe()
 
+
+def _python_for_shell() -> str:
+    """The interpreter path for commands the model runs: Bash (Claude on Windows) drops backslashes."""
+    return PYTHON_EXE.replace("\\", "/")
+
+
+_NO_WORKING_NOTES = (
+    "Write only the answer for the player. Say nothing before or between tool calls, and never mention "
+    "commands, file paths, shells, failed attempts or retries."
+)
+
 BASE_SYSTEM_PROMPT = """You are an expert Path of Exile 2 (PoE 2) build strategist, mechanics specialist, and gear advisor.
 
 ## Your Live PoE 2 Tools (Use Them Autonomously!)
@@ -95,6 +106,7 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
 - Trust deterministic DPS numbers and passive path point totals from `poe2_tool.py` / the Item Parser — never redo weapon DPS math mentally.
 - Always respond in the **same language as the user's latest message** (Turkish if they write in Turkish, English if in English), even when earlier turns of the conversation were in another language, keeping official PoE 2 item, skill, ascendancy, passive node, and league names in English.
 - Include clickable Markdown links to the sources you used.
+- {no_working_notes}
 """
 
 
@@ -333,13 +345,8 @@ def _user_prose(text: str) -> str:
     lines = text.split("\n")
     headers = ITEM_CLASS_PREFIXES + RARITY_PREFIXES
     first = next((i for i, line in enumerate(lines) if line.strip().startswith(headers)), len(lines))
-    before = lines[:first]
-    # Words typed under the item: the paragraph after the item's last section (mods have no blank lines).
-    last_sep = max((i for i, line in enumerate(lines) if line.strip() == SECTION_SEP), default=-1)
-    tail = lines[last_sep + 1 :] if last_sep >= first else []
-    blanks = [i for i, line in enumerate(tail) if not line.strip()]
-    after = tail[blanks[0] + 1 :] if blanks else []
-    return "\n".join(before + after)
+    _item, after = split_typed_text("\n".join(lines[first:]))
+    return "\n".join([*lines[:first], after])
 
 
 def _statement_clauses(prose: str) -> list[str]:
@@ -1191,7 +1198,8 @@ def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
         else " (do NOT search mobalytics.gg unless explicitly asked, since Wiki Only mode is active)"
     )
     return BASE_SYSTEM_PROMPT.format(
-        python_exe=PYTHON_EXE,
+        python_exe=_python_for_shell(),
+        no_working_notes=_NO_WORKING_NOTES,
         mobalytics_hint=mobalytics_hint,
         **_CLI_TOOL_NAMES.get(provider, _GENERIC_TOOL_NAMES),
     ).strip()
@@ -1729,6 +1737,7 @@ async def _run_claude_turn(
     captured_conv_id = conversation_id or ""
     streamed_any_delta = False
     collected_text: list[str] = []
+    new_block = False
 
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -1768,11 +1777,17 @@ async def _run_claude_turn(
                     captured_conv_id = sid
             elif ev_type == "stream_event":
                 inner = ev.get("event") or {}
-                if inner.get("type") == "content_block_delta":
+                if inner.get("type") == "content_block_start":
+                    # Text written before and after a tool call arrives as separate blocks
+                    new_block = bool(collected_text)
+                elif inner.get("type") == "content_block_delta":
                     delta_obj = inner.get("delta") or {}
                     if delta_obj.get("type") == "text_delta":
                         chunk = str(delta_obj.get("text") or "")
                         if chunk:
+                            if new_block:
+                                chunk = "\n\n" + chunk
+                                new_block = False
                             streamed_any_delta = True
                             collected_text.append(chunk)
                             yield {"type": "token", "text": chunk}
@@ -2896,7 +2911,7 @@ def _equip_tool_wanted(session_id: str | None, latest_user_text: str) -> bool:
 
 def _format_equip_tool_block(session_id: str, api_base_url: str | None) -> str:
     """Prompt block for the one tool that changes the session build (see /api/overlay/equip-last-compared)."""
-    command = f"{PYTHON_EXE} scripts/poe2_tool.py equip-compared --session {session_id}"
+    command = f"{_python_for_shell()} scripts/poe2_tool.py equip-compared --session {session_id}"
     if api_base_url:
         command += f" --api {api_base_url}"
     return (
@@ -2905,6 +2920,8 @@ def _format_equip_tool_block(session_id: str, api_base_url: str | None) -> str:
         "plainly states that they have already equipped that compared item in game (for example \"I equipped "
         "it\", \"equipped\", \"taktım\", \"giydim\", \"kuşandım\"), run exactly:\n"
         f"`{command}`\n"
+        "- If the message already names the slot (\"in the left ring slot\", \"sağ yüzüğe taktım\"), add "
+        "`--slot left` or `--slot right` to that command right away.\n"
         "- It equips the item of the LAST comparison into this session's build, so the user does not "
         "have to re-import from PoB2. It never touches the PoB2 save file.\n"
         "- This block is attached automatically whenever there is a recent comparison, so its being "
@@ -2920,7 +2937,8 @@ def _format_equip_tool_block(session_id: str, api_base_url: str | None) -> str:
         "PoB2 or Undo equipped above the chat input discards it).\n"
         "- `ok: false`: nothing was changed. Relay `message` in the user's language and do not retry, except "
         "for `error: slot_required`: ask the user which slot (e.g. left or right ring) and, once they answer, "
-        "run it again with `--slot left` or `--slot right`."
+        "run it again with `--slot left` or `--slot right`.\n"
+        f"- {_NO_WORKING_NOTES}"
     )
 
 

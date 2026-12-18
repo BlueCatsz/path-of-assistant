@@ -1,4 +1,12 @@
-from app.item_parser import is_poe_item_text, looks_like_item_copy, normalise_property_number, parse_poe2_items
+import pytest
+
+from app.item_parser import (
+    is_poe_item_text,
+    looks_like_item_copy,
+    normalise_property_number,
+    parse_poe2_items,
+    parse_poe2_items_with_text,
+)
 
 SAMPLE_BOW = """Item Class: Bows
 Rarity: Rare
@@ -319,3 +327,26 @@ def test_bonded_rune_lines_are_listed_but_not_counted():
     assert "Bonded: +40 to maximum Life (rune)" in armour["mods"]
     assert armour["highlights"]["max_life"] == 64
     assert "fire" not in armour["resistances"]
+
+
+RING = "Item Class: Rings\nRarity: Rare\nCorpse Turn\nTopaz Ring\n--------\nItem Level: 30\n--------\n+46 to maximum Life"
+
+
+@pytest.mark.parametrize(
+    "typed", ["\n\nShould I wear this?", "\nShould I wear this?", "\nShould I wear this? Keep it short.", "\nbunu takayım mı", "\n\nbunu takayım mı\nyoksa kalsın mı", "\r\n\r\nworth it at level 28"]
+)
+def test_words_typed_under_an_item_are_not_part_of_it(typed):
+    [(text, item)] = parse_poe2_items_with_text(RING + typed)
+    assert text == RING
+    assert item["mods"] == ["+46 to maximum Life"]
+
+
+def test_words_between_two_items_belong_to_neither():
+    items = parse_poe2_items_with_text(f"{RING}\n\nor this one?\n\n{RING}\n\nwhich is better")
+    assert [text for text, _ in items] == [RING, RING]
+
+
+def test_an_item_pasted_with_blank_lines_between_its_lines_keeps_every_mod():
+    spaced = (RING + "\n+18% to Fire Resistance").replace("\n", "\n\n")
+    [(_, item)] = parse_poe2_items_with_text(spaced)
+    assert item["mods"] == ["+46 to maximum Life", "+18% to Fire Resistance"]

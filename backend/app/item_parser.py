@@ -430,6 +430,28 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
     return result
 
 
+# A question mark, or the Turkish question particle as a word of its own ("takayım mı", "iyi mi")
+_QUESTION_RE = re.compile(r"\?|\bm[ıiuü](?:y[ıiuü][mz]|s[ıiuü]n(?:[ıiuü]z)?)?\b", re.IGNORECASE)
+
+
+def split_typed_text(item_text: str) -> tuple[str, str]:
+    """``(item, words the user typed under it)``.
+
+    The game copies an item without blank lines, so a blank line after its last section ends it; so
+    does a question on the next line, which no mod looks like. An item that has blank lines all
+    through it (pasted from a web page) is kept whole.
+    """
+    lines = item_text.replace("\r\n", "\n").strip().split("\n")
+    last_sep = max((i for i, line in enumerate(lines) if line.strip() == SECTION_SEP), default=-1)
+    if last_sep < 0:
+        return "\n".join(lines), ""
+    end = len(lines)
+    if all(line.strip() for line in lines[: last_sep + 2]):
+        end = next((i for i in range(last_sep + 1, len(lines)) if not lines[i].strip()), end)
+    end = next((i for i in range(last_sep + 1, end) if _QUESTION_RE.search(lines[i])), end)
+    return "\n".join(lines[:end]).strip(), "\n".join(lines[end:]).strip()
+
+
 def parse_poe2_items_with_text(raw_text: str) -> list[tuple[str, dict[str, Any]]]:
     """``(item text, parsed item)`` for each PoE 2 Ctrl+C item block pasted together."""
     normalized = raw_text.replace("\r\n", "\n").strip()
@@ -440,7 +462,7 @@ def parse_poe2_items_with_text(raw_text: str) -> list[tuple[str, dict[str, Any]]
     chunks = re.split(r"(?=(?:^|\n)(?:Item Class|Eşya Sınıfı):)", normalized)
     items: list[tuple[str, dict[str, Any]]] = []
     for chunk in chunks:
-        chunk = chunk.strip()
+        chunk, _typed = split_typed_text(chunk)
         if not chunk or not is_poe_item_text(chunk):
             continue
         parsed = parse_single_item(chunk)
@@ -448,9 +470,10 @@ def parse_poe2_items_with_text(raw_text: str) -> list[tuple[str, dict[str, Any]]
             items.append((chunk, parsed))
 
     if not items and is_poe_item_text(normalized):
-        parsed = parse_single_item(normalized)
+        text, _typed = split_typed_text(normalized)
+        parsed = parse_single_item(text)
         if "error" not in parsed:
-            items.append((normalized, parsed))
+            items.append((text, parsed))
 
     return items
 
