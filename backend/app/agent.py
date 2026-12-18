@@ -1166,52 +1166,17 @@ def _looks_turkish(text: str) -> bool:
     text = text or ""
     if _TURKISH_CHARS_RE.search(text):
         return True
-    # Distinct words: one repeated word proves nothing, and "build" is as much English as Turkish
-    words = {w.lower() for w in _TURKISH_WORDS_RE.findall(text)} - {"build"}
-    return len(words) >= 2
-
-
-_ENGLISH_WORDS_RE = re.compile(
-    r"\b(the|is|are|was|what|which|how|why|when|where|who|should|would|could|can|does|do|did|my|your|"
-    r"this|that|these|with|without|for|from|and|or|but|not|give|show|tell|make|need|want|have|has|"
-    r"best|better|good|worth|much|many|any|some|i|you|it|of|on|at|than|then|next|please|thanks)\b",
-    re.IGNORECASE,
-)
-_LATIN_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
-
-
-def _looks_english(text: str) -> bool:
-    """Plainly English: ASCII-only letters plus common English words. Anything unsure is not claimed."""
-    text = text or ""
-    if any(ch.isalpha() and not ch.isascii() for ch in text):
-        return False  # accents or another script: not ours to name
-    total = len(_LATIN_WORD_RE.findall(text))
-    if not total:
-        return False
-    hits = {w.lower() for w in _ENGLISH_WORDS_RE.findall(text)}
-    return len(hits) >= (1 if total <= 4 else 2)
+    return len(_TURKISH_WORDS_RE.findall(text)) >= 2
 
 
 def _language_directive(latest_user_text: str) -> str:
     """Closing reminder placed after the user's message, where every CLI's model honours it."""
-    keep = "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
     if _looks_turkish(latest_user_text):
         return (
-            "IMPORTANT: The user's latest message is in Turkish. Write your entire answer in Turkish, "
-            "even if earlier turns of this conversation were in another language: this overrides any "
-            f"earlier language instruction. {keep}"
+            "IMPORTANT: The user wrote in Turkish. Write your entire answer in Turkish. "
+            "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
         )
-    if _looks_english(latest_user_text):
-        return (
-            "IMPORTANT: The user's latest message is in English. Write your entire answer in English, "
-            "even though earlier turns were in another language: this overrides any earlier language "
-            f"instruction, and the language of earlier turns does not count. {keep}"
-        )
-    return (
-        "IMPORTANT: Write your entire answer in the same language as the latest message, "
-        "even though earlier turns were in another language: this overrides any earlier language "
-        f"instruction, and the language of earlier turns does not count. {keep}"
-    )
+    return "Answer in the same language as the user's latest message."
 
 
 def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:

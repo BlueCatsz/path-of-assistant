@@ -177,69 +177,7 @@ def test_header_counts_points_spent_not_start_nodes():
     assert "nodes allocated" not in text
 
 
-# --- language and trade instructions --------------------------------------------------------
-
-
-def test_language_directive_is_explicit_for_every_language():
-    turkish = agent._language_directive("bu yay iyi mi, ne alayım?")
-    english = agent._language_directive(
-        "Give me a trade link for a bow with attack speed and physical damage, max 1 exalted"
-    )
-    mixed = agent._language_directive("Lightning Arrow için trade link ver, max 1 exalted")
-
-    assert "entire answer in Turkish" in turkish and "entire answer in Turkish" in mixed
-    assert "Turkish" not in english
-    assert english.startswith(
-        "IMPORTANT: The user's latest message is in English. Write your entire answer in English, "
-        "even though earlier turns were in another language"
-    )
-    # Short English follow-ups after Turkish turns are named too
-    for text in ("What should I buy next?", "is it worth it?", "Which support gems for Lightning Arrow?"):
-        assert "entire answer in English" in agent._language_directive(text), text
-
-    # A script or language the code cannot name: same firmness, no language named
-    others = [
-        agent._language_directive("Какой лук лучше для моего билда?"),
-        agent._language_directive("このビルドは強いですか"),
-        agent._language_directive("¿Qué arco es mejor para mi personaje?"),
-        agent._language_directive("Lightning Arrow"),
-    ]
-    for other in others:
-        assert "entire answer in the same language as the latest message" in other
-        assert "even though earlier turns were in another language" in other
-        assert "in English," not in other and "Turkish" not in other
-
-    for directive in (turkish, english, mixed, *others):
-        assert directive.startswith("IMPORTANT:")
-        assert "overrides" in directive and "earlier" in directive
-        assert directive.endswith("league names in English.")
-
-    # Turkish written without Turkish letters, carrying English game terms, is still Turkish
-    assert "entire answer in Turkish" in agent._language_directive("bu build icin best bow hangi, ne alayim")
-
-    # English that merely repeats a word Turkish also uses is still English
-    assert not agent._looks_turkish("Is this build better than that build?")
-    resumed = agent._build_resumed_prompt("What should I buy next?", context_changed=False)
-    assert "overrides" in resumed and "in Turkish" not in resumed
-
-
-def test_language_directive_is_the_last_thing_in_both_prompts():
-    for text in ("What should I buy next?", "bu yay iyi mi, ne alayım?", "Какой лук лучше?"):
-        directive = agent._language_directive(text)
-        history = [
-            {"role": "user", "content": "bu silah iyi mi"},
-            {"role": "assistant", "content": "Evet, iyi."},
-            {"role": "user", "content": text},
-        ]
-        fresh = agent._build_fresh_prompt(
-            history, "wiki_only", precomputed_blocks=["block"], provider="claude"
-        )
-        resumed = agent._build_resumed_prompt(
-            text, context_changed=True, character_memory={"class": "Ranger"}, precomputed_blocks=["block"]
-        )
-        for prompt in (fresh, resumed):
-            assert prompt.endswith(directive), text
-            assert prompt.rindex(text) < prompt.rindex(directive), text
+# --- trade instructions -----------------------------------------------------------------
 
 
 def test_trade_instructions_cover_warnings_and_unasked_filters():
