@@ -55,6 +55,7 @@ import {
   listSessions,
   parseMobalyticsBuild,
   parsePoE2Items,
+  stopChatTurn,
   streamChat,
   syncLocalPoB2Build,
   undoOverlayLocalChanges,
@@ -91,6 +92,7 @@ function toUIMessage(m: StoredMessage): UIMessage {
     content: m.content,
     sources: m.sources || [],
     comparisons: m.comparisons || [],
+    statuses: m.statuses || [],
   };
 }
 
@@ -345,6 +347,7 @@ export default function ChatInterface() {
   const [isDragOver, setIsDragOver] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const turnIdRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -537,7 +540,7 @@ export default function ChatInterface() {
   }, []);
 
   const loadSession = async (sid: string) => {
-    if (isStreaming) handleStop();
+    if (isStreaming) detachStream();
     try {
       const detail = await getSession(sid);
       setActiveSessionId(detail.id);
@@ -569,7 +572,7 @@ export default function ChatInterface() {
     envKey = "general",
     envTitle = "General"
   ) => {
-    if (isStreaming) handleStop();
+    if (isStreaming) detachStream();
     try {
       const created = await createSession(
         envKey === "general" ? "New Build Session" : `${envTitle} — New Chat`,
@@ -845,13 +848,19 @@ export default function ChatInterface() {
     }
   };
 
-  const handleStop = () => {
+  // Leaving a chat only drops its stream: the server finishes the answer and saves it
+  const detachStream = () => {
     abortRef.current?.abort();
     abortRef.current = null;
     setIsStreaming(false);
     setMessages((prev) =>
       prev.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
     );
+  };
+
+  const handleStop = () => {
+    if (turnIdRef.current) void stopChatTurn(turnIdRef.current);
+    detachStream();
   };
 
   // ``onlyElement``: a one-click question about one thing; the draft and its attachments are kept
@@ -963,6 +972,7 @@ export default function ChatInterface() {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    turnIdRef.current = assistantId;
 
     try {
       await streamChat(
@@ -1022,7 +1032,8 @@ export default function ChatInterface() {
         sid,
         currentAttached,
         loadedBuildContext,
-        currentImages
+        currentImages,
+        assistantId
       );
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {

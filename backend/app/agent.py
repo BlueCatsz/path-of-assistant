@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import collections
+import contextlib
 import functools
 import hashlib
 import json
@@ -10,6 +11,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import uuid
@@ -1274,6 +1276,28 @@ def _build_resumed_prompt(
     return "\n\n---\n\n".join(parts)
 
 
+def _kill_cli(proc: asyncio.subprocess.Process) -> None:
+    """End a CLI and everything it started.
+
+    On Windows npm CLIs start through a ``.cmd`` shim: killing the shim alone leaves the real CLI
+    running and using quota, so the whole process tree is ended.
+    """
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True,
+                timeout=5,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except (OSError, subprocess.SubprocessError):
+            logger.warning("taskkill failed; ending only the CLI's own process", exc_info=True)
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        pass
+
+
 async def _run_agy_turn(
     agy_path: str,
     model: str,
@@ -1400,7 +1424,7 @@ async def _run_agy_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or shorten the query.",
@@ -1408,13 +1432,17 @@ async def _run_agy_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from agy CLI")
         yield {
             "type": "_turn_error",
             "message": f"Assistant CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _run_gemini_turn(
@@ -1542,7 +1570,7 @@ async def _run_gemini_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or shorten the query.",
@@ -1550,13 +1578,17 @@ async def _run_gemini_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from gemini CLI")
         yield {
             "type": "_turn_error",
             "message": f"Gemini CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _run_codex_turn(
@@ -1694,7 +1726,7 @@ async def _run_codex_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or shorten the query.",
@@ -1702,13 +1734,17 @@ async def _run_codex_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from codex CLI")
         yield {
             "type": "_turn_error",
             "message": f"Codex CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _run_claude_turn(
@@ -1854,7 +1890,7 @@ async def _run_claude_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or shorten the query.",
@@ -1862,13 +1898,17 @@ async def _run_claude_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from claude CLI")
         yield {
             "type": "_turn_error",
             "message": f"Claude CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _run_opencode_turn(
@@ -2025,7 +2065,7 @@ async def _run_opencode_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or shorten the query.",
@@ -2033,13 +2073,17 @@ async def _run_opencode_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from opencode CLI")
         yield {
             "type": "_turn_error",
             "message": f"OpenCode CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _run_cursor_turn(
@@ -2167,7 +2211,7 @@ async def _run_cursor_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or start a new chat.",
@@ -2175,13 +2219,17 @@ async def _run_cursor_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from cursor CLI")
         yield {
             "type": "_turn_error",
             "message": f"Cursor CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _run_copilot_turn(
@@ -2254,7 +2302,7 @@ async def _run_copilot_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or start a new chat.",
@@ -2262,13 +2310,17 @@ async def _run_copilot_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from copilot CLI")
         yield {
             "type": "_turn_error",
             "message": f"Copilot CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _run_amp_turn(
@@ -2399,7 +2451,7 @@ async def _run_amp_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or start a new chat.",
@@ -2407,13 +2459,17 @@ async def _run_amp_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from amp CLI")
         yield {
             "type": "_turn_error",
             "message": f"Amp CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _run_goose_turn(
@@ -2524,7 +2580,7 @@ async def _run_goose_turn(
 
     except asyncio.TimeoutError:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         yield {
             "type": "_turn_error",
             "message": "Request timed out. Try again or start a new chat.",
@@ -2532,13 +2588,17 @@ async def _run_goose_turn(
         }
     except Exception as exc:
         if proc and proc.returncode is None:
-            proc.kill()
+            _kill_cli(proc)
         logger.exception("Error streaming from goose CLI")
         yield {
             "type": "_turn_error",
             "message": f"Goose CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (Stop, server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            _kill_cli(proc)
 
 
 async def _stream_cli_attempt(
@@ -2962,6 +3022,37 @@ async def stream_poe2_chat(
     compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
     game_state: dict[str, Any] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
+    """Answer one chat turn, saving the reply with the thinking steps shown above it."""
+    # Filled as the events pass, so the reply saved at the end carries every step shown so far
+    statuses: list[str] = []
+    # aclosing: an aborted turn closes the inner one at once, so its cleanup (temp images) runs
+    async with contextlib.aclosing(
+        _answer_chat_turn(
+            history, mode, sources_mode, session_id, attached_elements, loaded_build,
+            images, api_base_url, compare_items, game_state, statuses=statuses,
+        )
+    ) as events:
+        async for event in events:
+            # The UI shows a label repeated back to back once: save it the same way
+            if event.get("type") == "status" and (not statuses or statuses[-1] != event["label"]):
+                statuses.append(event["label"])
+            yield event
+
+
+async def _answer_chat_turn(
+    history: list[dict[str, str]],
+    mode: str = "auto",
+    sources_mode: str = "wiki_only",
+    session_id: str | None = None,
+    attached_elements: list[dict[str, Any]] | None = None,
+    loaded_build: dict[str, Any] | None = None,
+    images: list[str] | None = None,
+    api_base_url: str | None = None,
+    compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
+    game_state: dict[str, Any] | None = None,
+    *,
+    statuses: list[str],
+) -> AsyncGenerator[dict[str, Any], None]:
     """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
     provider = settings.cli_provider
@@ -3313,7 +3404,12 @@ async def stream_poe2_chat(
     final_answer = "".join(collected_tokens).strip()
     if session_id and active_session and final_answer:
         session_store.append_message(
-            session_id, "assistant", final_answer, sources=sources, comparisons=_cards_to_store(comparison_cards)
+            session_id,
+            "assistant",
+            final_answer,
+            sources=sources,
+            comparisons=_cards_to_store(comparison_cards),
+            statuses=statuses,
         )
 
     # The agent equipped the compared item during this turn: hand the updated build to the UI
