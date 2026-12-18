@@ -21,6 +21,7 @@
 - **Visual Build Workspace (Collapsible, Chat-First):**
   - **Equipment Paperdoll:** Full PoE 2 gear grid with real `poe2wiki.net` / `.avif` item artwork.
   - **3-Column Skills & Support Gems Grid:** Drag-and-drop any skill, support gem, item, or passive node straight into chat to ask about synergies or upgrades.
+  - **Item Ratings, Upgrades & Build Guides:** Rate your gear, click an item for the mods that help your build most (calculated in PoB2) with a trade link, and add a `.build` file or Mobalytics `.zip` to see what your guide wants.
   - **Interactive Passive Tree Canvas:** Full PoE 2 v1.0 Passive Skill Tree (5,422 nodes) with pan/zoom and highlighted allocated nodes.
 - **Path of Building 2 (PoB2) Full Character Import:**
   - Import from a PoB2 share code, `pobb.in` link, or **1-click local PoB2 XML refresh** directly from your PC.
