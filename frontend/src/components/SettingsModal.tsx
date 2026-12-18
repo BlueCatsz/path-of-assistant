@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2, Settings, X } from "lucide-react";
+import OverlaySettingsPanel from "./OverlaySettingsPanel";
 import { AppSettings, getAppSettings, setPriceCheckEnabled } from "@/lib/settings";
 
 interface SettingsModalProps {
@@ -49,7 +50,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-lg border border-[#4f2428] bg-[#0d0809] shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-[#4f2428] bg-[#0d0809] shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
         <div className="flex items-center justify-between border-b border-[#2a1618] px-5 py-4">
           <div className="flex items-center gap-2.5">
             <Settings className="h-5 w-5 text-[#dfba78]" />
@@ -119,6 +120,8 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               </p>
             </div>
           )}
+
+          <OverlaySettingsPanel />
 
           {error && (
             <div className="rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-2 text-xs text-[#f2a7a7]">

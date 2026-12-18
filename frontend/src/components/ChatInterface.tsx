@@ -14,6 +14,7 @@ import {
   Link2,
   Loader2,
   Maximize2,
+  MapPin,
   MessageSquare,
   Minimize2,
   Network,
@@ -32,15 +33,18 @@ import {
 import {
   AttachedBuildElement,
   CharacterMemory,
+  ClientLogState,
   MobalyticsBuild,
   ModelMode,
   ParsedPoEItem,
   SessionSummary,
   SourceCitation,
   SourcesMode,
+  askAboutComparison,
   createSession,
   deleteSession,
   getOverlayEventsUrl,
+  getOverlayState,
   getSession,
   importPoB2Build,
   launchInGameOverlay,
@@ -49,6 +53,7 @@ import {
   parsePoE2Items,
   streamChat,
   syncLocalPoB2Build,
+  undoOverlayLocalChanges,
   updateSession,
 } from "@/lib/api";
 import BuildMemoryModal from "./BuildMemoryModal";
@@ -289,6 +294,8 @@ export default function ChatInterface() {
   const [overlayLaunching, setOverlayLaunching] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [clientLog, setClientLog] = useState<ClientLogState | null>(null);
+  const [showLocalChanges, setShowLocalChanges] = useState(false);
   const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
@@ -452,6 +459,10 @@ export default function ChatInterface() {
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
+        if (msg.type === "client_log" && msg.payload) {
+          setClientLog(msg.payload as ClientLogState);
+          return;
+        }
         if (msg.type !== "build_updated") return;
         const sid = activeSessionIdRef.current;
         const changed = msg.payload?.session_id ?? msg.session_id;
@@ -468,6 +479,13 @@ export default function ChatInterface() {
       }
     };
     return () => es.close();
+  }, []);
+
+  // Current zone at start; later changes arrive as "client_log" events
+  useEffect(() => {
+    getOverlayState()
+      .then((s) => setClientLog(s.client_log))
+      .catch(() => {});
   }, []);
 
   const loadSession = async (sid: string) => {
@@ -605,6 +623,23 @@ export default function ChatInterface() {
       setMobaError(err instanceof Error ? err.message : "Could not launch In-Game Overlay.");
     } finally {
       setOverlayLaunching(false);
+    }
+  };
+
+  // Discard items equipped from the overlay, the chat or the paste dialog
+  const [undoingLocal, setUndoingLocal] = useState(false);
+  const handleUndoLocalChanges = async () => {
+    const sid = activeSessionId;
+    if (!sid || undoingLocal) return;
+    setUndoingLocal(true);
+    setMobaError(null);
+    try {
+      const res = await undoOverlayLocalChanges(sid);
+      if (activeSessionIdRef.current === sid) setLoadedBuild(res.loaded_build);
+    } catch (err) {
+      setMobaError(err instanceof Error ? err.message : "Could not undo the local changes.");
+    } finally {
+      setUndoingLocal(false);
     }
   };
 
@@ -780,7 +815,8 @@ export default function ChatInterface() {
     );
   };
 
-  const sendMessage = async (textOverride?: string) => {
+  // ``onlyElement``: a one-click question about one thing; the draft and its attachments are kept
+  const sendMessage = async (textOverride?: string, onlyElement?: AttachedBuildElement) => {
     const rawContent = (textOverride ?? input).trim();
     if (
       (!rawContent && attachedElements.length === 0 && attachedImages.length === 0) ||
@@ -789,10 +825,12 @@ export default function ChatInterface() {
       return;
     }
 
-    const currentImages = [...attachedImages];
-    const currentAttached = [...attachedElements];
+    const currentImages = onlyElement ? [] : [...attachedImages];
+    const currentAttached = onlyElement ? [onlyElement] : [...attachedElements];
     const pastedAttached = currentAttached.filter((e) => e.data?.source === "pasted_item");
-    const buildAttached = currentAttached.filter((e) => e.data?.source !== "pasted_item");
+    const buildAttached = currentAttached.filter(
+      (e) => e.data?.source !== "pasted_item" && e.data?.source !== "overlay_compare"
+    );
     const attachedNames = buildAttached.map((e) => `${e.name} (${e.subtitle})`).join(", ");
 
     let content = rawContent;
@@ -852,10 +890,12 @@ export default function ChatInterface() {
 
     const nextHistory = [...messages, userMsg];
     setMessages([...nextHistory, assistantPlaceholder]);
-    setInput("");
-    setAttachedElements([]);
-    setAttachedImages([]);
-    setImageNotice(null);
+    if (!onlyElement) {
+      setInput("");
+      setAttachedElements([]);
+      setAttachedImages([]);
+      setImageNotice(null);
+    }
     setIsStreaming(true);
 
     const activeVariant =
@@ -1063,6 +1103,23 @@ export default function ChatInterface() {
     setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${rawItemText}` : rawItemText));
   };
 
+  const zoneChip = clientLog?.zone ? (
+    <span
+      className="inline-flex min-w-0 items-center gap-1 rounded border border-[#321e20] bg-[#190e10] px-2 py-1 text-[11px] text-[#d6c9bf]"
+      title={
+        "Current zone, read from Client.txt" +
+        (clientLog.character_name ? `\nCharacter: ${clientLog.character_name}` : "")
+      }
+    >
+      <MapPin className="h-3 w-3 shrink-0 text-[#dfba78]" />
+      <span className="max-w-[160px] truncate">{clientLog.zone}</span>
+      {clientLog.area_level ? <span className="text-[#dfba78]">L{clientLog.area_level}</span> : null}
+      {clientLog.character_level ? (
+        <span className="shrink-0 text-[#9c8985]">· Lv {clientLog.character_level}</span>
+      ) : null}
+    </span>
+  ) : null;
+
   const memSummary = summarizeMemory(activeMemory);
   const activeVariant =
     loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0] || null;
@@ -1129,7 +1186,10 @@ export default function ChatInterface() {
                         ) : (
                           <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#e2b66d]" />
                         )}
-                        <span className="truncate text-[11px] font-semibold text-[#f0e5d8]">
+                        <span
+                          className="line-clamp-2 min-w-0 break-words text-[11px] font-semibold text-[#f0e5d8]"
+                          title={group.envTitle}
+                        >
                           {group.envTitle}
                         </span>
                       </button>
@@ -1159,9 +1219,12 @@ export default function ChatInterface() {
                               }`}
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <MessageSquare className="h-3 w-3 shrink-0 text-[#c89b54]" />
-                                  <span className="truncate text-[11px] font-medium">
+                                <div className="flex items-start gap-1.5">
+                                  <MessageSquare className="mt-0.5 h-3 w-3 shrink-0 text-[#c89b54]" />
+                                  <span
+                                    className="line-clamp-2 min-w-0 break-words text-[11px] font-medium"
+                                    title={s.title}
+                                  >
                                     {s.title}
                                   </span>
                                 </div>
@@ -1270,7 +1333,7 @@ export default function ChatInterface() {
               <button
                 onClick={() => setSettingsOpen(true)}
                 className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
-                title="Settings (live price check)"
+                title="Settings (price check, game log, overlay)"
                 aria-label="Settings"
               >
                 <Settings className="h-3.5 w-3.5" />
@@ -1295,7 +1358,7 @@ export default function ChatInterface() {
 
           {/* Workspace View Tabs (Equipment / Skills / Passive Tree) */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a1618] bg-[#0c0709]/85 px-4 py-2">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
               <button
                 onClick={() => setWorkspaceTab("equipment")}
                 className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
@@ -1329,6 +1392,7 @@ export default function ChatInterface() {
                 <Network className="h-3.5 w-3.5" />
                 Passive Tree
               </button>
+              {zoneChip}
             </div>
 
             {loadedBuild && (
@@ -1439,17 +1503,38 @@ export default function ChatInterface() {
                     (loadedBuild.local_changes ?? [])
                       .map((c) => `${c.slot_label}: ${c.item}${c.replaced ? ` (replaced ${c.replaced})` : ""}`)
                       .join("\n") +
-                    "\nUndo from the overlay, or press Refresh PoB2 to replace them with your PoB2 save."
+                    "\nUndo all restores the imported build; Refresh PoB2 replaces them with your PoB2 save."
                   }
                 >
-                  Local changes ({loadedBuild.local_changes?.length})
+                  <button
+                    type="button"
+                    onClick={() => setShowLocalChanges((v) => !v)}
+                    aria-expanded={showLocalChanges}
+                    className="hover:text-[#f6ead9]"
+                  >
+                    Local changes ({loadedBuild.local_changes?.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={undoingLocal}
+                    onClick={handleUndoLocalChanges}
+                    className="ml-1.5 border-l border-[#7a5a1e] pl-1.5 text-[#dfba78] hover:text-[#f6ead9] disabled:opacity-50"
+                  >
+                    {undoingLocal ? "Undoing..." : "Undo all"}
+                  </button>
                 </span>
               )}
               {loadedBuild.pob_config && (loadedBuild.pob_config.resistance_penalty != null || loadedBuild.pob_config.enemy_is_boss) && (
                 <div className="ml-auto flex items-center gap-1.5 text-[10px] text-[#9c8985]">
                   {loadedBuild.pob_config.resistance_penalty != null && (
-                    <span className="rounded border border-[#321b1d] bg-[#160b0c] px-1.5 py-0.5">
-                      Pen: {loadedBuild.pob_config.resistance_penalty}%
+                    <span
+                      className="rounded border border-[#321b1d] bg-[#160b0c] px-1.5 py-0.5"
+                      title={
+                        "Elemental resistance penalty set in PoB2's Config tab.\n" +
+                        "If resistances differ from the game, set it to your current act there, save, and press Refresh PoB2."
+                      }
+                    >
+                      Res penalty: {loadedBuild.pob_config.resistance_penalty}%
                     </span>
                   )}
                   {loadedBuild.pob_config.enemy_is_boss && (
@@ -1459,6 +1544,32 @@ export default function ChatInterface() {
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {showLocalChanges && (loadedBuild?.local_changes?.length ?? 0) > 0 && (
+            <ul className="space-y-0.5 border-b border-[#4a3720] bg-[#17100a] px-4 py-2 text-[11px] text-[#d6c9bf]">
+              {loadedBuild?.local_changes?.map((c, i) => (
+                <li key={`${c.slot}-${c.at}-${i}`}>
+                  <span className="text-[#c9a86a]">{c.slot_label}:</span> {c.item}
+                  {c.replaced ? <span className="text-[#8f7c77]"> (was {c.replaced})</span> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {(activeVariant?.passives?.keystones?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap items-center gap-1 border-b border-[#2a1618] bg-[#0e0809]/95 px-4 py-1.5 text-[10.5px]">
+              <span className="mr-1 text-[#9c8985]">Keystones</span>
+              {activeVariant?.passives?.keystones?.map((k) => (
+                <span
+                  key={k.name}
+                  title={(k.stats || []).join("\n")}
+                  className="rounded border border-[#5c3d24] bg-[#1c130d] px-1.5 py-0.5 text-[#ecc681]"
+                >
+                  {k.name}
+                </span>
+              ))}
             </div>
           )}
 
@@ -1553,6 +1664,7 @@ export default function ChatInterface() {
               <span className="truncate rounded border border-[#2c1719] bg-[#140b0c] px-2 py-0.5 text-[11px] text-[#9c8985]">
                 {activeEnvTitle}
               </span>
+              {!buildStageOpen && zoneChip}
             </div>
 
             {/* Inline Build Import Bar when visual stage is hidden */}
@@ -1628,7 +1740,7 @@ export default function ChatInterface() {
                   <button
                     onClick={() => setSettingsOpen(true)}
                     className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2 py-1 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
-                    title="Settings (live price check)"
+                    title="Settings (price check, game log, overlay)"
                     aria-label="Settings"
                   >
                     <Settings className="h-3.5 w-3.5" />
@@ -1718,6 +1830,22 @@ export default function ChatInterface() {
                     <Sparkles className="h-3.5 w-3.5 text-[#dfba78]" />
                     Calculate Ranger → Arcane Archery path
                   </button>
+                  {loadedBuild &&
+                    [
+                      "What is my highest-impact gear upgrade right now?",
+                      "How should I cap my missing resistances without losing DPS?",
+                      "Which support gem swap gives the biggest damage boost?",
+                    ].map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => sendMessage(q)}
+                        className="inline-flex items-center gap-2 rounded-md border border-[#3f2023] bg-[#120a0b] px-3.5 py-2 text-left text-xs font-medium text-[#e6dfd7] transition hover:border-[#dfba78] hover:text-[#f6ead9]"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
+                        {q}
+                      </button>
+                    ))}
                 </div>
               </div>
             ) : (
@@ -2121,6 +2249,17 @@ export default function ChatInterface() {
         isOpen={itemModalOpen}
         onClose={() => setItemModalOpen(false)}
         onInsert={handleInsertItem}
+        buildSessionId={loadedBuild ? activeSessionId : null}
+        onEquipped={(res) => {
+          if (activeSessionIdRef.current === res.session_id) setLoadedBuild(res.loaded_build);
+        }}
+        onAskAI={(comparison) => {
+          const { prompt, element } = askAboutComparison(comparison);
+          sendMessage(prompt, element);
+          // Asked from a dialog: show the answer even when the chat was scrolled up
+          window.setTimeout(() => bottomRef.current?.scrollIntoView(), 50);
+        }}
+        askAIDisabled={isStreaming}
       />
 
       <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />

@@ -200,7 +200,11 @@ class OverlayConfigRequest(BaseModel):
 
 
 class OverlayCommandRequest(BaseModel):
-    command: Literal["toggle_drawer", "open_compare", "open_chat", "open_build", "collapse", "toggle_click_through"]
+    command: Literal[
+        "toggle_drawer", "open_compare", "open_chat", "open_build", "collapse", "toggle_click_through",
+        # Sent by the main app's settings to the overlay window
+        "set_drawer_key", "reset_drawer_key", "quit",
+    ]
     payload: dict | None = None
 
 
@@ -610,6 +614,8 @@ async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
         "latest_comparison": overlay_hub.latest_comparison,
         "latest_comparison_raw": overlay_hub.latest_comparison_raw,
         "latest_comparison_at": overlay_hub.latest_comparison_at,
+        "overlay_running": bool(_find_running_overlay_hwnd()),
+        "drawer_key": _overlay_drawer_key_label(),
     }
 
 

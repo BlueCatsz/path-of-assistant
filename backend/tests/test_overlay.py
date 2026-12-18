@@ -371,3 +371,21 @@ def test_client_log_watcher_waits_for_complete_line(tmp_path: Path):
     changed, state = watcher.poll()
     assert changed is True
     assert state["zone"] == "Ogham Manor"
+
+
+def test_main_app_can_reach_the_overlay_window(monkeypatch):
+    """The main app's settings show whether the overlay runs and send it key / quit commands."""
+    from fastapi.testclient import TestClient
+
+    import app.main as main_mod
+
+    monkeypatch.setattr(main_mod, "_find_running_overlay_hwnd", lambda: 42)
+    monkeypatch.setattr(main_mod, "_overlay_drawer_key_label", lambda: "F8")
+    client = TestClient(main_mod.app)
+    state = client.get("/api/overlay/state").json()
+    assert state["overlay_running"] is True and state["drawer_key"] == "F8"
+    key = {"vk": 119, "mods": 0, "label": "F8"}
+    sent = client.post("/api/overlay/command", json={"command": "set_drawer_key", "payload": key})
+    assert sent.json()["event"]["payload"] == {"command": "set_drawer_key", "payload": key}
+    assert client.post("/api/overlay/command", json={"command": "quit"}).status_code == 200
+    assert client.post("/api/overlay/command", json={"command": "format_disk"}).status_code == 422

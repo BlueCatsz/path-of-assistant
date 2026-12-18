@@ -590,6 +590,9 @@ export interface OverlayStateResponse {
   latest_comparison: OverlayComparisonResult | null;
   latest_comparison_raw: string;
   latest_comparison_at: number;
+  /** The native overlay window is open (it applies its own settings). */
+  overlay_running: boolean;
+  drawer_key: string;
 }
 
 export async function getOverlayState(
@@ -710,6 +713,50 @@ export async function updateOverlayConfig(patch: {
     throw new Error(detail);
   }
   return res.json();
+}
+
+/** Ask the running overlay window to do something (see OverlayHUD.applyOverlayCommand). */
+export async function sendOverlayCommand(
+  command: "set_drawer_key" | "reset_drawer_key" | "quit",
+  payload?: Record<string, unknown>
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/overlay/command`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ command, payload: payload ?? null }),
+  });
+  if (!res.ok) throw new Error(`Could not reach the overlay (${res.status})`);
+}
+
+/** A compared item as a chat attachment. */
+export function comparisonElement(comparison: OverlayComparisonResult): AttachedBuildElement {
+  return {
+    kind: "item",
+    name: comparison.candidate.name || comparison.candidate.base_type || "Candidate Item",
+    subtitle: `${comparison.matched_slot_label} (${comparison.verdict.toUpperCase()})`,
+    data: {
+      source: "overlay_compare",
+      verdict: comparison.verdict,
+      candidate: comparison.candidate,
+      equipped: comparison.equipped,
+      deltas: comparison.deltas,
+      resistance_impact: comparison.resistance_impact,
+      warnings: comparison.warnings,
+      summary: comparison.summary,
+    },
+  };
+}
+
+/** The question and attachment behind "Ask AI: should I equip this?" (overlay and main app). */
+export function askAboutComparison(comparison: OverlayComparisonResult): {
+  prompt: string;
+  element: AttachedBuildElement;
+} {
+  const name = comparison.candidate.name || comparison.candidate.base_type || "this item";
+  return {
+    prompt: `Should I swap in "${name}" for my ${comparison.matched_slot_label}? Summary: ${comparison.summary}. Give a concise 3-bullet verdict considering my PoB2 build and resistance caps.`,
+    element: comparisonElement(comparison),
+  };
 }
 
 export function getOverlayEventsUrl(): string {
