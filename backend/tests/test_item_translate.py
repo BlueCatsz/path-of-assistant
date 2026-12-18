@@ -340,3 +340,100 @@ def test_cli_is_not_asked_when_the_exact_base_does_not_fit(monkeypatch):
     # Unknown lines are something the CLI can help with
     unknown = translate_item_offline(TURKISH_HELM + "Tamamen uydurma bir satır\n")
     assert unknown["cli_can_help"] is True
+
+
+TURKISH_BRAMBLEJACK = """Eşya Sınıfı: Gövde Zırhı
+Nadirlik: Eşsiz
+Dikenyaka
+Paslı Göğüslük
+--------
+Zırh: 45
+--------
+Eşya Seviyesi: 26
+--------
+{ Eşsiz Değiştirici — Can }
+Maksimum cana +84(60-100)
+{ Eşsiz Değiştirici }
+Sersemletme Eşiğine +82(60-100)
+{ Eşsiz Değiştirici — Kaçınma }
+Düşman saldırılarından kaçınılamaz — Ölçeklenemeyen Değer
+{ Eşsiz Değiştirici — Hasar, Fiziksel }
+Alınan Yakın Dövüş Fiziksel Hasarının %250 kadarı saldırgana yansıtılır
+{ Eşsiz Değiştirici — Can }
+Regenerate 5% of maximum Life per second while Surrounded
+--------
+It is safer to be feared than to be loved.
+"""
+
+
+def test_unique_with_flavour_text_and_unscalable_mod_needs_no_cli():
+    from app.item_translate import translate_item_offline
+
+    out = translate_item_offline(TURKISH_BRAMBLEJACK)
+    assert out["ok"] is True and out["source"] == "game data"
+    assert "Rarity: Unique\nBramblejack\nRusted Cuirass\n" in out["text"]
+    assert "Cannot Evade Enemy Attacks — Unscalable Value" in out["text"]
+
+
+def test_unknown_mod_of_a_unique_is_not_taken_for_flavour_text():
+    from app.item_translate import translate_item_offline
+
+    line = "Tamamen uydurma bir satır"
+    in_mods = translate_item_offline(TURKISH_BRAMBLEJACK.replace("--------\nIt is", f"{line}\n--------\nIt is"))
+    assert in_mods["unknown"] == [line]
+    # its own section before the flavour text (an implicit section above it): still reported
+    own_section = translate_item_offline(TURKISH_BRAMBLEJACK.replace("--------\nIt is", f"--------\n{line}\n--------\nIt is"))
+    assert own_section["unknown"] == [line]
+    # only uniques have flavour text
+    rare = translate_item_offline(TURKISH_HELM + f"--------\n{line}\n")
+    assert rare["unknown"] == [line]
+
+
+def test_rune_sockets_need_no_cli():
+    from app.item_translate import translate_item_offline
+
+    for sockets in ("S", "S S"):
+        item = TURKISH_HELM.replace("Eşya Seviyesi: 19", f"Yuva: {sockets}\n--------\nEşya Seviyesi: 19")
+        out = translate_item_offline(item)
+        assert out["ok"] is True
+        assert f"\nSockets: {sockets}\n" in out["text"]
+
+
+def test_cli_answer_keeps_the_names_and_mods_the_game_table_knows():
+    # The CLI once answered 'Thornhide / Rusted Breastplate', a base PoB2 does not have
+    source = TURKISH_BRAMBLEJACK.replace("--------\nIt is", "Tamamen uydurma bir satır\n--------\nIt is")
+    reply = """Item Class: Body Armours
+Rarity: Unique
+Thornhide
+Rusted Breastplate
+--------
+Armour: 45
+--------
+Item Level: 26
+--------
++84(60-100) to maximum Life
++82(60-100) to Stun Threshold
+Cannot Evade Enemy Attacks — Unscalable Value
+Reflects 250% of Melee Physical Damage taken to Attacker
+Regenerate 5% of maximum Life per second while Surrounded
+A completely made up line
+--------
+It is safer to be feared than to be loved."""
+    first = asyncio.run(translate_item_to_english(source, runner=_runner(reply)))
+    assert first["ok"] is True and first["source"] == "ai cli"
+    assert "Rarity: Unique\nBramblejack\nRusted Cuirass\n" in first["text"]
+    assert "250% of Melee Physical Damage taken reflected to Attacker" in first["text"]
+    assert "A completely made up line" in first["text"]
+
+    # An answer cached before this check is corrected when it is read
+    key = item_translate._cache_key(strip_advanced_headers(source))
+    item_translate._cache_put(key, reply)
+    cached = asyncio.run(translate_item_to_english(source, runner=_runner(None)))
+    assert cached["cached"] is True and cached["text"] == first["text"]
+
+
+def test_cli_answer_with_a_dropped_line_still_gets_the_known_base():
+    source = TURKISH_HELM + "Tamamen uydurma bir satır\n"
+    reply = ENGLISH_HELM.replace("Soldier Greathelm", "Soldier's Great Helmet") + "\nMade up\nOne more line"
+    out = asyncio.run(translate_item_to_english(source, runner=_runner(reply)))
+    assert out["ok"] is True and "\nSoldier Greathelm\n" in out["text"]

@@ -3,8 +3,9 @@
 PoB2 parses items with English patterns only, so a copy from a Turkish (or any
 non-English) client gives it nothing to work with. The game's own text table
 (``app.item_text_table``) translates it first, instantly. Only an item with lines
-the table does not know goes to the configured CLI, once; every translation is
-used only when it passes deterministic checks:
+the table does not know goes to the configured CLI, once, and the lines the table does
+know replace the CLI's wording. Every translation is used only when it passes
+deterministic checks:
 
 * the English text has the Ctrl+C structure (``Item Class:``, ``Rarity:``, the
   same number of ``--------`` sections),
@@ -184,6 +185,17 @@ def verify_weapon_base(text: str) -> tuple[str, str | None, str | None]:
     return text, None, f"the base type '{base}' does not match the damage the item shows"
 
 
+def _with_known_lines(source: str, translated: str, language: str = "turkish") -> str:
+    """The AI CLI's answer with every line the game text table knows taken from the table.
+
+    The CLI is only needed for the unknown lines; a base type it made up is one PoB2 cannot read.
+    """
+    from app.item_text_table import load_table
+
+    table = load_table(language)
+    return table.correct(source, translated) if table is not None else translated
+
+
 def _cache_key(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
@@ -283,7 +295,8 @@ def english_text_for_metrics(item_text: str, language: str = "turkish") -> str |
         partial, unknown = table.translate(source)
         if not unknown:
             return partial
-    return _cache_get(_cache_key(source)) or partial
+    hit = _cache_get(_cache_key(source))
+    return _with_known_lines(source, hit, language) if hit else partial
 
 
 async def translate_item_to_english(item_text: str, runner: Runner | None = None) -> dict[str, Any]:
@@ -308,6 +321,7 @@ async def translate_item_to_english(item_text: str, runner: Runner | None = None
     key = _cache_key(source)
     hit = _cache_get(key)
     if hit:
+        hit = _with_known_lines(source, hit)  # also repairs answers cached before this check
         note = _cache_get(_note_key(key))
         return {"ok": True, "text": hit, "cached": True, "source": "ai cli", **({"note": note} if note else {})}
 
@@ -322,6 +336,7 @@ async def translate_item_to_english(item_text: str, runner: Runner | None = None
     problems = validate_translation(source, translated)
     note = None
     if not problems:
+        translated = _with_known_lines(source, translated)
         translated, note, base_problem = verify_weapon_base(translated)
         if base_problem:
             problems.append(base_problem)
