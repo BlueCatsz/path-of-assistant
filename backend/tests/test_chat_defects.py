@@ -550,3 +550,119 @@ def test_each_of_several_turkish_items_gets_its_own_english_text():
 
 def test_english_item_gets_no_translation_fields():
     assert "english_text" not in agent._parse_items_for_chat(BOW)[0]
+
+# --- Pasted items are equipped in PoB2 before the model answers ----------------
+RING = """Item Class: Rings
+Rarity: Rare
+Test Loop
+Ruby Ring
+--------
+Item Level: 20
+--------
++30 to maximum Life
+"""
+RINGS = [
+    {"slot": "leftRing", "name": "Demon Knot", "base_type": "Sapphire Ring"},
+    {"slot": "rightRing", "name": "Blackheart", "base_type": "Iron Ring"},
+]
+TWO_RING_RESULT = {
+    "ok": True, "dps_stat": "CombinedDPS", "base": {"CombinedDPS": 200.0},
+    "slots": [{"slot": "Ring 1", "stats": {"CombinedDPS": 190.0}}, {"slot": "Ring 2", "stats": {"CombinedDPS": 220.0}}],
+}
+
+
+def _post_with_item(store, monkeypatch, engine_result, content="worth it?\n\n" + RING, attached=None, build=True):
+    """POST /api/chat the way the web UI does: the request carries the flat build, the session the full one."""
+    stored = {"title": "Deadeye", "url": "pob2-local://x", "variants": [{"items": RINGS}]}
+    sid = store.create_session(loaded_build=stored if build else None)["id"]
+    monkeypatch.setattr(main_mod, "read_build_xml", lambda b: "<PathOfBuilding2/>")
+    monkeypatch.setattr(main_mod.pob_engine, "compare_item", lambda xml, text: engine_result)
+    monkeypatch.setattr(main_mod.overlay_hub, "poll_client_log", lambda: {"zone": "Clearfell", "area_level": 2})
+    calls: list[dict] = []
+
+    async def fake_cli_turn(**kw):
+        calls.append(kw)
+        for ev in OK_TURN:
+            yield ev
+
+    with (
+        patch("app.agent.get_settings", return_value=Settings(_env_file=None, cli_provider="claude")),
+        patch("app.agent.shutil.which", side_effect=lambda b: f"/bin/{b}"),
+        patch("app.agent._run_cli_turn", side_effect=fake_cli_turn),
+    ):
+        res = TestClient(main_mod.app).post("/api/chat", json={
+            "session_id": sid, "messages": [{"role": "user", "content": content}], "attached_elements": attached,
+            "loaded_build": {"title": "Deadeye", "url": "pob2-local://x", "items": RINGS} if build else None,
+        })
+    events = [json.loads(line[6:]) for line in res.text.splitlines() if line.startswith("data: ")]
+    cards = [c for e in events if e["type"] == "comparisons" for c in e["comparisons"]]
+    return sid, calls[0]["prompt"], cards
+
+
+@pytest.mark.parametrize("how", ["typed", "attached"])
+def test_pasted_item_gets_a_card_and_pob2_numbers_for_each_slot(store, monkeypatch, how):
+    kwargs = {} if how == "typed" else {
+        "content": "compare",
+        "attached": [{"name": "Test Loop", "data": {"source": "pasted_item", "raw_text": RING}}],
+    }
+    sid, prompt, cards = _post_with_item(store, monkeypatch, TWO_RING_RESULT, **kwargs)
+    for text in ("PASTED ITEM SWAPPED INTO THE BUILD", "Demon Knot", "Blackheart", '"dps_after": 190.0', '"dps_after": 220.0', "Clearfell"):
+        assert text in prompt, text
+    assert [c["comparison"]["deltas"]["character"]["dps_after"] for c in cards] == [190.0]
+    assert cards[0]["comparison"]["session_id"] == sid
+    # The card is still there after a reload, and "I equipped it" means this item
+    assert store.get_session(sid)["messages"][-1]["comparisons"] == cards
+    assert main_mod.overlay_hub.latest_comparison_raw.strip() == RING.strip()
+
+
+def test_several_pasted_items_each_get_a_card_but_none_is_the_last_compared(store, monkeypatch):
+    other = RING.replace("Test Loop", "Second Loop")
+    _, _, cards = _post_with_item(store, monkeypatch, TWO_RING_RESULT, content=RING + "\n" + other)
+    assert [c["comparison"]["candidate"]["name"] for c in cards] == ["Test Loop", "Second Loop"]
+    assert main_mod.overlay_hub.latest_comparison is None
+
+
+def test_missing_pob2_result_comes_with_its_reason(store, monkeypatch):
+    _, prompt, cards = _post_with_item(store, monkeypatch, None)
+    assert '"character_unavailable":' in prompt and len(cards) == 1
+
+
+def test_chat_waits_for_the_translation_before_comparing(store, monkeypatch):
+    """A line outside the game's text table is translated first: the answer must not say "still pending"."""
+    english = agent.translate_item_offline(TURKISH_GLOVES)["text"] + "Made up line 5\n"
+    sent: list[str] = []
+
+    async def translate(text, *a, **k):
+        return {"ok": True, "text": english, "source": "ai cli"}
+
+    monkeypatch.setattr(main_mod, "_translate_item_shared", translate)
+    monkeypatch.setattr(main_mod, "read_build_xml", lambda b: "<PathOfBuilding2/>")
+    monkeypatch.setattr(main_mod.pob_engine, "compare_item", lambda xml, text: sent.append(text) or {
+        "ok": True, "dps_stat": "CombinedDPS", "base": {"CombinedDPS": 200.0},
+        "slots": [{"slot": "Gloves", "stats": {"CombinedDPS": 180.0}}],
+    })
+    build = {"title": "D", "url": "pob2-local://x", "variants": [{"items": [{"slot": "gloves", "name": "Ghoul Hand"}]}]}
+    sid = store.create_session(loaded_build=build)["id"]
+    cards = asyncio.run(main_mod._compare_items_for_chat(sid, [TURKISH_GLOVES + "Uydurma bir satır 5\n"]))
+    comparison = cards[0]["comparison"]
+    assert sent == [english]
+    assert comparison["deltas"]["character"]["dps_after"] == 180.0
+    assert "character_pending" not in comparison and "character_unavailable" not in comparison
+
+
+def test_pasted_item_without_a_build_gets_no_card(store, monkeypatch):
+    _, prompt, cards = _post_with_item(store, monkeypatch, TWO_RING_RESULT, build=False)
+    assert cards == [] and "PASTED ITEM SWAPPED" not in prompt
+
+
+def test_a_card_still_in_translation_is_not_saved_as_waiting(store):
+    card = {"raw_text": RING, "comparison": {"deltas": {}, "character_pending": True}}
+    saved = agent._cards_to_store([card])[0]["comparison"]
+    assert "character_pending" not in saved and saved["character_unavailable"]["message"]
+
+
+def test_compared_item_with_a_pob2_result_is_not_called_unconfirmed():
+    data = {"source": "overlay_compare", "deltas": {"character": {"dps_before": 194, "dps_after": 183}}}
+    assert "needs PoB2 to confirm" not in agent._format_overlay_compare_block([{"data": data}])
+    data = {"source": "overlay_compare", "deltas": {"dps": {"pct": 9.3}}}
+    assert "needs PoB2 to confirm" in agent._format_overlay_compare_block([{"data": data}])

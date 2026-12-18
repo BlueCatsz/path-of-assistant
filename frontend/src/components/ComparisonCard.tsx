@@ -10,7 +10,7 @@ interface ComparisonCardProps {
   isEquipping: boolean;
   equipError: string;
   onSelectSlot: (slot: string) => void;
-  onClear: () => void;
+  onClear?: () => void;
   onEquip: () => void;
   onAskAI: () => void;
   askAIDisabled?: boolean;
@@ -120,7 +120,8 @@ export default function ComparisonCard({
                 {s.label}
               </button>
             ))}
-          <button
+          {onClear && (
+<button
             type="button"
             onClick={onClear}
             title="Clear compared item"
@@ -129,6 +130,7 @@ export default function ComparisonCard({
             <Trash2 className="h-3 w-3" />
             Clear
           </button>
+)}
         </div>
       </div>
 

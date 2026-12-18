@@ -13,13 +13,13 @@ import shutil
 import sys
 import time
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from app.config import get_settings
-from app.item_compare import apply_english_metrics
+from app.item_compare import apply_english_metrics, character_unavailable
 from app.item_parser import (
     ITEM_CLASS_PREFIXES,
     RARITY_PREFIXES,
@@ -2732,6 +2732,75 @@ def _extract_attached_pasted_items(
     return pasted_parsed, remaining
 
 
+def _pasted_item_texts(user_text: str, attached_elements: list[dict[str, Any]] | None) -> list[str]:
+    """Raw text of every item pasted into the message or attached from the paste card."""
+    raw_texts = [user_text] if is_poe_item_text(user_text) else []
+    for el in attached_elements or []:
+        data = el.get("data") if isinstance(el, dict) else None
+        if isinstance(data, dict) and data.get("source") == "pasted_item":
+            raw = str(data.get("raw_text") or "").strip()
+            if raw and is_poe_item_text(raw):
+                raw_texts.append(raw)
+    return [text for raw in raw_texts for text, _ in parse_poe2_items_with_text(raw)]
+
+
+def _swap_for_prompt(comparison: dict[str, Any]) -> dict[str, Any]:
+    """What the model needs of a comparison: the pasted item itself is already in the parser block."""
+    candidate = comparison.get("candidate") or {}
+    equipped = comparison.get("equipped") or {}
+    keep = ("verdict", "summary", "deltas", "resistance_impact", "warnings", "character_unavailable", "character_pending")
+    return {
+        "item": candidate.get("name") or candidate.get("base_type"),
+        "slot": comparison.get("matched_slot_label"),
+        "replaces": equipped.get("name") or equipped.get("base_type"),
+        **{k: comparison[k] for k in keep if comparison.get(k)},
+    }
+
+
+def _cards_to_store(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Comparison cards as saved with the answer: none may wait for a translation after a reload."""
+    from app.overlay_state import overlay_hub
+
+    stored = []
+    for card in cards:
+        comparison = card["comparison"]
+        if comparison.get("character_pending"):
+            latest = overlay_hub.latest_comparison
+            if latest and overlay_hub.latest_comparison_raw == card["raw_text"] and not latest.get("character_pending"):
+                comparison = latest
+            else:
+                comparison = {k: v for k, v in comparison.items() if k != "character_pending"}
+                comparison["character_unavailable"] = character_unavailable(
+                    "translation_failed", message="PoB2's result was not ready when this answer was saved."
+                )
+        stored.append({"raw_text": card["raw_text"], "comparison": comparison})
+    return stored
+
+
+_CHARACTER_RESULT_NOTE = (
+    "`deltas.character` is the final result: the user's own PoB2 equipped the item and recalculated the "
+    "whole character (skills, supports, passives, global mods). Quote its before/after numbers as the "
+    "answer. Never say a PoB2 result is missing or still has to be confirmed when it is present. "
+    "Mods in its `unsupported` list are not in those numbers.\n"
+)
+
+
+def _format_swap_block(results: list[dict[str, Any]]) -> str:
+    return (
+        "### PASTED ITEM SWAPPED INTO THE BUILD (deterministic, calculated just now)\n"
+        "Each entry puts the pasted item in `slot` in place of `replaces`. "
+        + _CHARACTER_RESULT_NOTE
+        + "`deltas.dps` is only the two weapons' tooltip DPS. Where `character_unavailable` is present, "
+        "PoB2's result is missing for the reason it gives: say that reason in one sentence. With "
+        "`character_pending` the item is still being translated: say the card updates itself when PoB2 is done. "
+        "The user sees these numbers on a card above your answer, with an Equipped button, so give the verdict "
+        "and the reasons instead of repeating every number.\n"
+        "```json\n"
+        + json.dumps(results, indent=2, ensure_ascii=False)
+        + "\n```"
+    )
+
+
 def _format_overlay_compare_block(compares: list[dict[str, Any]]) -> str:
     """Prompt block for items the user Ctrl+C'd in game and compared against their equipped gear."""
     payload = []
@@ -2739,6 +2808,16 @@ def _format_overlay_compare_block(compares: list[dict[str, Any]]) -> str:
         data = dict(el.get("data") or {})
         data.pop("source", None)
         payload.append(data)
+    if all((data.get("deltas") or {}).get("character") for data in payload):
+        return (
+            "### IN-GAME ITEM SWAP COMPARISON (deterministic)\n"
+            "The user copied `candidate` in game and wants to know whether to swap it in for `equipped`. "
+            + _CHARACTER_RESULT_NOTE
+            + "`deltas.dps` (if present) is only the two weapons' tooltip DPS.\n"
+            "```json\n"
+            + json.dumps(payload, indent=2, ensure_ascii=False)
+            + "\n```"
+        )
     return (
         "### IN-GAME ITEM SWAP COMPARISON (deterministic, from the Item Parser)\n"
         "The user copied `candidate` in game and wants to know whether to swap it in for `equipped`. "
@@ -2822,13 +2901,13 @@ def _format_equip_tool_block(session_id: str, api_base_url: str | None) -> str:
         command += f" --api {api_base_url}"
     return (
         "### \"I EQUIPPED IT\" TOOL (updates the session build)\n"
-        "The user compares items on the in-game overlay. When, and ONLY when, the user's latest message "
+        "The user compares items on the in-game overlay or by pasting them into this chat. When, and ONLY when, the user's latest message "
         "plainly states that they have already equipped that compared item in game (for example \"I equipped "
         "it\", \"equipped\", \"taktım\", \"giydim\", \"kuşandım\"), run exactly:\n"
         f"`{command}`\n"
-        "- It equips the item of the LAST overlay comparison into this session's build, so the user does not "
+        "- It equips the item of the LAST comparison into this session's build, so the user does not "
         "have to re-import from PoB2. It never touches the PoB2 save file.\n"
-        "- This block is attached automatically whenever a comparison is open on the overlay, so its being "
+        "- This block is attached automatically whenever there is a recent comparison, so its being "
         "here says nothing about the user's message. The tool is ONLY for that explicit statement. If the "
         "latest message is anything else (a question such as \"what do I have equipped?\", a request for "
         "advice, a negation such as \"takmadım\"), answer the message normally and do not mention this tool, "
@@ -2838,7 +2917,7 @@ def _format_equip_tool_block(session_id: str, api_base_url: str | None) -> str:
         "are not sure the item is already equipped, ask instead of running it. Run it at most once per message.\n"
         "- `ok: true`: tell the user what was equipped in which slot and what it replaced (`item`, "
         "`slot_label`, `replaced`), and that the build in this session is updated as a local change (Refresh "
-        "PoB2 or Undo on the overlay discards it).\n"
+        "PoB2 or Undo equipped above the chat input discards it).\n"
         "- `ok: false`: nothing was changed. Relay `message` in the user's language and do not retry, except "
         "for `error: slot_required`: ask the user which slot (e.g. left or right ring) and, once they answer, "
         "run it again with `--slot left` or `--slot right`."
@@ -2862,6 +2941,8 @@ async def stream_poe2_chat(
     loaded_build: dict[str, Any] | None = None,
     images: list[str] | None = None,
     api_base_url: str | None = None,
+    compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
+    game_state: dict[str, Any] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
@@ -2922,6 +3003,28 @@ async def stream_poe2_chat(
     precomputed_blocks: list[str] = []
     sources: list[dict[str, str]] = []
 
+    # First, because it can translate the item for the parser block below.
+    # ``compare_items`` is the server's own comparison: the chat and the overlay card show the same numbers
+    comparison_cards: list[dict[str, Any]] = []
+    item_texts = _pasted_item_texts(latest_user_text, attached_elements) if loaded_build and compare_items else []
+    if item_texts:
+        yield {"type": "status", "tool": "pob2", "label": "Equipping the item in your PoB2 build..."}
+        comparison_cards = await compare_items(item_texts)
+        if comparison_cards:
+            yield {
+                "type": "comparisons",
+                "comparisons": [{k: c[k] for k in ("raw_text", "comparison")} for c in comparison_cards],
+            }
+            precomputed_blocks.append(
+                _format_swap_block(
+                    [
+                        _swap_for_prompt(comparison)
+                        for card in comparison_cards
+                        for comparison in [card["comparison"], *card.get("other_slots", [])]
+                    ]
+                )
+            )
+
     parsed_items: list[dict[str, Any]] = []
     if is_poe_item_text(latest_user_text):
         parsed_items.extend(_parse_items_for_chat(latest_user_text))
@@ -2944,6 +3047,15 @@ async def stream_poe2_chat(
             + "```json\n"
             + json.dumps(parsed_items, indent=2, ensure_ascii=False)
             + "\n```"
+        )
+
+    if game_state and game_state.get("zone"):
+        where = {k: game_state[k] for k in ("zone", "area_level", "character_level") if game_state.get(k)}
+        precomputed_blocks.append(
+            "### WHERE THE PLAYER IS NOW (read from the game's Client.txt)\n"
+            + json.dumps(where, ensure_ascii=False)
+            + "\nUse it only when it matters to the question (levelling, zone, resistances for the area). The zone name "
+            "is in the game client's language. The character in game can be another one than the loaded build."
         )
 
     plan_block = _passive_plan_block(latest_user_text, char_mem, loaded_build)
@@ -3182,7 +3294,9 @@ async def stream_poe2_chat(
     sources = _dedupe_sources(sources)
     final_answer = "".join(collected_tokens).strip()
     if session_id and active_session and final_answer:
-        session_store.append_message(session_id, "assistant", final_answer, sources=sources)
+        session_store.append_message(
+            session_id, "assistant", final_answer, sources=sources, comparisons=_cards_to_store(comparison_cards)
+        )
 
     # The agent equipped the compared item during this turn: hand the updated build to the UI
     if equip_tool_offered and session_id and _session_build_marker(session_id) != build_marker_before:

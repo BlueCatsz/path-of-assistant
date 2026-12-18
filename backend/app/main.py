@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import hashlib
+import functools
 import json
 import logging
 import shutil
@@ -18,7 +19,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator, ValidationError
 
 from app.agent import stream_poe2_chat
 from app.app_settings import router as app_settings_router
@@ -524,6 +525,13 @@ async def chat_endpoint(req: ChatRequest, request: Request):
     server_port = (request.scope.get("server") or (None, None))[1]
     api_base_url = f"http://127.0.0.1:{server_port}" if server_port else None
 
+    # Only the build this session holds can be calculated and changed
+    compare_items = (
+        functools.partial(_compare_items_for_chat, req.session_id)
+        if session and session.get("loaded_build")
+        else None
+    )
+
     async def event_generator():
         async for event in stream_poe2_chat(
             history=history,
@@ -534,6 +542,8 @@ async def chat_endpoint(req: ChatRequest, request: Request):
             loaded_build=chat_build,
             images=req.images,
             api_base_url=api_base_url,
+            compare_items=compare_items,
+            game_state=overlay_hub.poll_client_log(),
         ):
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
@@ -778,6 +788,79 @@ async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
     Without a PoB2 character result the comparison carries ``character_unavailable``
     (``{"code", "message", ...}``, see ``item_compare.CHARACTER_UNAVAILABLE_MESSAGES``).
     """
+    return await _compare_item(req)
+
+
+# How long a chat answer waits for the AI translation of an item the game text table does not cover
+CHAT_TRANSLATION_WAIT_S = 90.0
+
+
+async def _translate_for_chat(item_text: str) -> dict[str, Any] | None:
+    """The AI translation of an item the game text table does not cover, so the answer has PoB2's result.
+
+    After CHAT_TRANSLATION_WAIT_S the translation goes on in the background and the card shows it later.
+    """
+    if is_english_item(item_text) or _recent_translation_failure(item_text):
+        return None
+    offline = translate_item_offline(item_text)
+    if offline.get("ok") or offline.get("cli_can_help") is False:
+        return None
+    try:
+        return await asyncio.wait_for(asyncio.shield(_translate_item_shared(item_text)), CHAT_TRANSLATION_WAIT_S)
+    except Exception as exc:  # noqa: BLE001 - the comparison itself reports what is missing
+        logger.info("Pasted item is not translated yet: %s", exc or type(exc).__name__)
+        return None
+
+
+# PoB2 runs once per pasted item, so a chat message with many of them does not hold up the answer
+MAX_CHAT_COMPARISONS = 4
+
+
+async def _compare_items_for_chat(session_id: str, item_texts: list[str]) -> list[dict]:
+    """Comparison cards for items pasted into the chat; ``other_slots`` (second ring...) is for the model.
+
+    A single item becomes the "last compared" one, so "I equipped it" works for it. With several
+    items that would be a guess, so none is published.
+    """
+    cards = []
+    texts = item_texts[:MAX_CHAT_COMPARISONS]
+    translations = await asyncio.gather(*(_translate_for_chat(text) for text in texts))
+    for text, translated in zip(texts, translations):
+        try:
+            first = await _compare_item(
+                OverlayCompareRequest(raw_text=text, session_id=session_id),
+                publish=len(item_texts) == 1,
+                translated=translated,
+            )
+            comparison = first["comparison"]
+            if not comparison.get("matched_slot"):
+                continue  # a gem, currency...: nothing to swap
+            others = [
+                (
+                    await _compare_item(
+                        OverlayCompareRequest(raw_text=text, session_id=session_id, slot_override=s["slot"]),
+                        publish=False,
+                        translated=translated,
+                    )
+                )["comparison"]
+                for s in comparison.get("available_slots") or []
+                if s["slot"] != comparison["matched_slot"]
+            ]
+        except (HTTPException, ValidationError) as exc:
+            logger.info("Pasted item was not compared: %s", exc)
+            continue
+        cards.append({"raw_text": text, "comparison": comparison, "other_slots": others})
+    return cards
+
+
+async def _compare_item(
+    req: OverlayCompareRequest, publish: bool = True, translated: dict[str, Any] | None = None
+) -> dict:
+    """Compare an item with the session's build.
+
+    ``publish`` shows it on the overlay as the last compared item. ``translated`` is the item's
+    translation when the caller already has it.
+    """
     # Free text, a URL or JSON is refused here, before any translation or PoB2 call
     if not looks_like_item_copy(req.raw_text):
         raise HTTPException(status_code=400, detail=NOT_AN_ITEM_MESSAGE)
@@ -809,7 +892,7 @@ async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
             pob_text = req.raw_text
         else:
             # Non-English copy: the game's own text table translates it instantly when it can
-            offline = translate_item_offline(req.raw_text)
+            offline = translated if (translated or {}).get("ok") else translate_item_offline(req.raw_text)
             if offline.get("ok"):
                 pob_text = offline["text"]
                 translation = _translation_info(offline)
@@ -844,23 +927,28 @@ async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
     _annotate_comparison(comparison, reason, translation)
     # Which session's build this was compared against: "Equipped" goes into that same build
     comparison["session_id"] = active_session["id"] if active_session else None
+    if pending and not publish:
+        # The AI translation only reports to the published comparison
+        comparison["character_unavailable"] = character_unavailable("translation_failed")
+        pending = False
     if pending:
         # Lines the game text table does not know: show the instant result now, let the AI CLI
         # translate in the background and update the same card with PoB2's character DPS.
         comparison["character_pending"] = True
         comparison["character_pending_timeout_s"] = int(TRANSLATION_PENDING_TIMEOUT_S)
 
-    overlay_hub.record_comparison(
-        req.raw_text,
-        comparison,
-        source=req.source,
-        meta={
-            "session_id": active_session["id"] if active_session else None,
-            # The English text PoB2 read: an equip reuses it instead of translating again
-            "pob_text": pob_text if pob_calc else None,
-            "slot_fixed": bool(req.slot_override) and comparison.get("matched_slot") == req.slot_override,
-        },
-    )
+    if publish:
+        overlay_hub.record_comparison(
+            req.raw_text,
+            comparison,
+            source=req.source,
+            meta={
+                "session_id": active_session["id"] if active_session else None,
+                # The English text PoB2 read: an equip reuses it instead of translating again
+                "pob_text": pob_text if pob_calc else None,
+                "slot_fixed": bool(req.slot_override) and comparison.get("matched_slot") == req.slot_override,
+            },
+        )
     if pending:
         task = asyncio.create_task(
             _overlay_translated_character_dps(

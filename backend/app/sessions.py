@@ -99,6 +99,10 @@ class SessionStore:
                 )
                 """
             )
+            # Item comparison cards shown with an answer
+            message_cols = {row["name"] for row in conn.execute("PRAGMA table_info(messages)").fetchall()}
+            if "comparisons_json" not in message_cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN comparisons_json TEXT NOT NULL DEFAULT '[]'")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at)"
             )
@@ -290,7 +294,7 @@ class SessionStore:
     def get_messages(self, session_id: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, role, content, sources_json, created_at FROM messages WHERE session_id = ? ORDER BY created_at ASC",
+                "SELECT id, role, content, sources_json, comparisons_json, created_at FROM messages WHERE session_id = ? ORDER BY created_at ASC",
                 (session_id,),
             ).fetchall()
         msgs = []
@@ -299,12 +303,17 @@ class SessionStore:
                 sources = json.loads(r["sources_json"])
             except Exception:
                 sources = []
+            try:
+                comparisons = json.loads(r["comparisons_json"])
+            except Exception:
+                comparisons = []
             msgs.append(
                 {
                     "id": r["id"],
                     "role": r["role"],
                     "content": r["content"],
                     "sources": sources,
+                    "comparisons": comparisons,
                     "created_at": r["created_at"],
                 }
             )
@@ -316,13 +325,19 @@ class SessionStore:
         role: str,
         content: str,
         sources: list[dict[str, str]] | None = None,
+        comparisons: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         mid = str(uuid.uuid4())
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO messages (id, session_id, role, content, sources_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (mid, session_id, role, content, json.dumps(sources or [], ensure_ascii=False), now),
+                "INSERT INTO messages (id, session_id, role, content, sources_json, comparisons_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    mid, session_id, role, content,
+                    json.dumps(sources or [], ensure_ascii=False),
+                    json.dumps(comparisons or [], ensure_ascii=False),
+                    now,
+                ),
             )
             conn.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (now, session_id))
         return {

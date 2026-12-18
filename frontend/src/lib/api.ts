@@ -64,11 +64,18 @@ export interface SessionSummary {
   updated_at: number;
 }
 
+/** An item pasted into the chat, compared with the session's build. */
+export interface ChatComparison {
+  raw_text: string;
+  comparison: OverlayComparisonResult;
+}
+
 export interface StoredMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   sources: SourceCitation[];
+  comparisons?: ChatComparison[];
   created_at: number;
 }
 
@@ -229,6 +236,7 @@ export type StreamEvent =
   | { type: "status"; tool: string; label: string }
   | { type: "token"; text: string }
   | { type: "citations"; sources: SourceCitation[] }
+  | { type: "comparisons"; comparisons: ChatComparison[] }
   | { type: "session_updated"; session: SessionSummary }
   /** The assistant equipped the compared item during this turn: the session build changed. */
   | {

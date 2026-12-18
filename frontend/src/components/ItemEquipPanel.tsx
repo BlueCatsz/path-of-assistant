@@ -17,7 +17,7 @@ interface ItemEquipPanelProps {
   busy: boolean;
   onComparisonChange: (comparison: OverlayComparisonResult) => void;
   onSelectSlot: (slot: string) => void;
-  onClear: () => void;
+  onClear?: () => void;
   onEquipped: (result: OverlayLocalChangeResponse) => void;
   onAskAI: (comparison: OverlayComparisonResult) => void;
   askAIDisabled: boolean;

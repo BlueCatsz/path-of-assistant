@@ -33,13 +33,17 @@ import {
 import {
   AttachedBuildElement,
   CharacterMemory,
+  ChatComparison,
   ClientLogState,
   MobalyticsBuild,
   ModelMode,
   ParsedPoEItem,
   SessionSummary,
   SourceCitation,
+  OverlayComparisonResult,
+  OverlayLocalChangeResponse,
   SourcesMode,
+  StoredMessage,
   askAboutComparison,
   createSession,
   deleteSession,
@@ -58,6 +62,8 @@ import {
 } from "@/lib/api";
 import BuildMemoryModal from "./BuildMemoryModal";
 import EquipmentPaperdoll from "./EquipmentPaperdoll";
+import ChatItemComparison from "./ChatItemComparison";
+import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
 import SettingsModal from "./SettingsModal";
 import MarkdownRenderer from "./MarkdownRenderer";
@@ -73,8 +79,27 @@ interface UIMessage {
   images?: string[];
   statuses?: string[];
   sources?: SourceCitation[];
+  comparisons?: ChatComparison[];
   isStreaming?: boolean;
   error?: string;
+}
+
+function toUIMessage(m: StoredMessage): UIMessage {
+  return {
+    id: m.id,
+    role: m.role,
+    content: m.content,
+    sources: m.sources || [],
+    comparisons: m.comparisons || [],
+  };
+}
+
+/** A message that is nothing but a build link or a PoB2 share code: it is imported, not asked about. */
+function isBuildSource(text: string): boolean {
+  return (
+    /^(https?:\/\/)?(www\.)?(mobalytics\.gg|pobb\.in|pastebin\.com)\/\S+$/i.test(text) ||
+    /^eN[\w+/=-]{300,}$/.test(text)
+  );
 }
 
 type WorkspaceTab = "equipment" | "skills" | "tree";
@@ -440,12 +465,35 @@ export default function ChatInterface() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [lightboxImage]);
 
+  const composerPlaceholder =
+    attachedImages.length > 0
+      ? "Ask about the attached screenshot(s), or press Enter to analyze..."
+      : attachedElements.length > 0
+      ? "Ask about the attached item(s), or press Enter to analyze..."
+      : buildStageOpen
+      ? "Ask a question, drag an item/screenshot, or Ctrl+V..."
+      : "Ask about PoE 2 builds, mechanics, passives, or Ctrl+V an item/screenshot...";
+
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.max(40, el.scrollHeight)}px`;
-  }, [input]);
+    const fit = () => {
+      el.style.height = "auto";
+      const needed = el.scrollHeight;
+      el.style.height = `${Math.min(200, Math.max(40, needed))}px`;
+      el.style.overflowY = needed > 200 ? "auto" : "hidden";
+    };
+    fit();
+    // The text (or the placeholder) wraps differently when the chat panel is resized
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [input, composerPlaceholder]);
 
   // The overlay can change the active session's build (Equipped button, undo local changes).
   // Follow it, otherwise the chat would keep sending the build as it was before.
@@ -509,12 +557,7 @@ export default function ChatInterface() {
       setAttachedImages([]);
       setImageNotice(null);
       setMessages(
-        (detail.messages || []).map((m) => ({
-          id: m.id,
-          role: m.role,
-          content: m.content,
-          sources: m.sources || [],
-        }))
+        (detail.messages || []).map(toUIMessage)
       );
       setVisibleCount(MESSAGE_WINDOW_SIZE);
     } catch {
@@ -672,12 +715,7 @@ export default function ChatInterface() {
         setActiveTitle(s.title);
         setActiveMemory(s.character_memory || EMPTY_MEMORY);
         setMessages(
-          (s.messages || []).map((m) => ({
-            id: m.id,
-            role: m.role,
-            content: m.content,
-            sources: m.sources || [],
-          }))
+          (s.messages || []).map(toUIMessage)
         );
         setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
       }
@@ -690,8 +728,12 @@ export default function ChatInterface() {
 
   const handleLoadMobalytics = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const clean = mobaUrl.trim();
-    if (!clean || mobaLoading) return;
+    await importBuild(mobaUrl);
+  };
+
+  const importBuild = async (source: string): Promise<boolean> => {
+    const clean = source.trim();
+    if (!clean || mobaLoading) return false;
     setMobaLoading(true);
     setMobaError(null);
     try {
@@ -714,17 +756,14 @@ export default function ChatInterface() {
         setActiveTitle(s.title);
         setActiveMemory(s.character_memory || EMPTY_MEMORY);
         setMessages(
-          (s.messages || []).map((m) => ({
-            id: m.id,
-            role: m.role,
-            content: m.content,
-            sources: m.sources || [],
-          }))
+          (s.messages || []).map(toUIMessage)
         );
         setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
       }
+      return true;
     } catch (err) {
       setMobaError(err instanceof Error ? err.message : "Could not import build.");
+      return false;
     } finally {
       setMobaLoading(false);
     }
@@ -825,6 +864,11 @@ export default function ChatInterface() {
       return;
     }
 
+    if (!onlyElement && !attachedElements.length && !attachedImages.length && isBuildSource(rawContent)) {
+      if (await importBuild(rawContent)) setInput("");
+      return;
+    }
+
     const currentImages = onlyElement ? [] : [...attachedImages];
     const currentAttached = onlyElement ? [onlyElement] : [...attachedElements];
     const pastedAttached = currentAttached.filter((e) => e.data?.source === "pasted_item");
@@ -839,7 +883,7 @@ export default function ChatInterface() {
         content =
           pastedAttached.length >= 2
             ? "Compare these Path of Exile 2 items and tell me which one is better for my build."
-            : "Analyze this Path of Exile 2 item, save it to build memory, and compare it against my build.";
+            : "Analyze this Path of Exile 2 item and compare it against my build.";
       } else if (buildAttached.length > 0) {
         content = `Why is ${attachedNames} used in this build, how does it synergize with the rest of the setup, and what are good budget or endgame alternatives?`;
       } else if (currentImages.length > 0) {
@@ -958,6 +1002,9 @@ export default function ChatInterface() {
               if (event.type === "token") {
                 return { ...msg, content: msg.content + event.text };
               }
+              if (event.type === "comparisons") {
+                return { ...msg, comparisons: event.comparisons };
+              }
               if (event.type === "citations") {
                 return { ...msg, sources: event.sources };
               }
@@ -998,6 +1045,23 @@ export default function ChatInterface() {
       setIsStreaming(false);
       abortRef.current = null;
     }
+  };
+
+  const handleItemEquipped = (res: OverlayLocalChangeResponse) => {
+    if (activeSessionIdRef.current === res.session_id) setLoadedBuild(res.loaded_build);
+  };
+
+  const handleAskAboutItem = (comparison: OverlayComparisonResult) => {
+    const { prompt, element } = askAboutComparison(comparison);
+    sendMessage(prompt, element);
+    // Show the answer even when the chat was scrolled up
+    window.setTimeout(() => bottomRef.current?.scrollIntoView(), 50);
+  };
+
+  // Put the start of a question before whatever is already typed
+  const prefillInput = (text: string) => {
+    setInput((prev) => (prev.startsWith(text) ? prev : text + prev));
+    textareaRef.current?.focus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1937,6 +2001,16 @@ export default function ChatInterface() {
                         </div>
                       )}
 
+                      {msg.comparisons?.map((card, idx) => (
+                        <ChatItemComparison
+                          key={idx}
+                          card={card}
+                          onEquipped={handleItemEquipped}
+                          onAskAI={handleAskAboutItem}
+                          askAIDisabled={isStreaming}
+                        />
+                      ))}
+
                       {msg.content ? (
                         <MarkdownRenderer content={msg.content} />
                       ) : msg.isStreaming ? (
@@ -2006,6 +2080,14 @@ export default function ChatInterface() {
         {/* Composer */}
         <div className="p-3.5 pt-1">
           <div className={buildStageOpen ? "" : "mx-auto max-w-3xl"}>
+            <ChatToolbar
+              hasBuild={Boolean(loadedBuild)}
+              localChanges={loadedBuild?.local_changes?.length ?? 0}
+              undoing={undoingLocal}
+              onCompareItem={() => setItemModalOpen(true)}
+              onUndo={handleUndoLocalChanges}
+              onPrefill={prefillInput}
+            />
             <div
               className={`rounded-lg border p-2 transition ${
                 isDragOver
@@ -2203,16 +2285,8 @@ export default function ChatInterface() {
                   onKeyDown={handleKeyDown}
                   onPaste={handleTextareaPaste}
                   rows={1}
-                  placeholder={
-                    attachedImages.length > 0
-                      ? "Ask about the attached screenshot(s), or press Enter to analyze..."
-                      : attachedElements.length > 0
-                      ? "Ask about the attached item(s), or press Enter to analyze..."
-                      : buildStageOpen
-                      ? "Ask a question, drag an item/screenshot, or Ctrl+V..."
-                      : "Ask about PoE 2 builds, mechanics, passives, or Ctrl+V an item/screenshot..."
-                  }
-                  className="min-h-[40px] flex-1 resize-none overflow-hidden bg-transparent px-1.5 py-2.5 text-sm leading-5 text-[#f3e9dc] placeholder:text-[#7f6966] focus:outline-none"
+                  placeholder={composerPlaceholder}
+                  className="min-h-[40px] min-w-0 flex-1 resize-none break-words bg-transparent [scrollbar-color:#4a2225_transparent] [scrollbar-width:thin] px-1.5 py-2.5 text-sm leading-5 text-[#f3e9dc] placeholder:text-[#7f6966] focus:outline-none"
                 />
 
                 {isStreaming ? (
@@ -2250,15 +2324,8 @@ export default function ChatInterface() {
         onClose={() => setItemModalOpen(false)}
         onInsert={handleInsertItem}
         buildSessionId={loadedBuild ? activeSessionId : null}
-        onEquipped={(res) => {
-          if (activeSessionIdRef.current === res.session_id) setLoadedBuild(res.loaded_build);
-        }}
-        onAskAI={(comparison) => {
-          const { prompt, element } = askAboutComparison(comparison);
-          sendMessage(prompt, element);
-          // Asked from a dialog: show the answer even when the chat was scrolled up
-          window.setTimeout(() => bottomRef.current?.scrollIntoView(), 50);
-        }}
+        onEquipped={handleItemEquipped}
+        onAskAI={handleAskAboutItem}
         askAIDisabled={isStreaming}
       />
 
