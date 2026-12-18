@@ -117,6 +117,7 @@ local STAT_KEYS = {
 	"FullDPS", "CombinedDPS", "TotalDPS", "AverageDamage",
 	"Life", "EnergyShield", "Mana", "Spirit", "Armour", "Evasion",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
+	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
 	"TotalEHP",
 }
 
@@ -146,6 +147,85 @@ function poa_load_build(xmlText)
 	return json.encode({ ok = true, stats = pickStats(build.calcsTab.mainOutput) })
 end
 
+-- True when the item may go in this slot of the active item set / weapon set (shared by compare and equip)
+local function slotAccepts(build, item, slotName, slot)
+	local itemsTab = build.itemsTab
+	local weaponSet = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or itemsTab.activeItemSet.weaponSet
+	return itemsTab:IsItemValidForSlot(item, slotName) and not slot.inactive
+		and (not slot.weaponSet or slot.weaponSet == weaponSet)
+		and (slot.weaponSet or slot.shown()) and true or false
+end
+
+-- Stats the way poa_compare reports them (FullDPS when the build uses it)
+local function buildStats(build)
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
+	local stats = useFullDPS and calcFunc({ }, true) or calcBase
+	return pickStats(stats), useFullDPS and "FullDPS" or "CombinedDPS"
+end
+
+-- Equip an item in one slot of the loaded build and return the new build XML.
+-- argText is JSON: { item = "<item text>", slot = "<PoB2 slot name>" }.
+-- Nothing is written to disk: SaveDB only composes the XML text. The build is then loaded again
+-- from that XML, so the stats returned (and every later compare) come from exactly what was saved.
+function poa_equip(argText)
+	local args = json.decode(argText)
+	if type(args) ~= "table" or type(args.item) ~= "string" or type(args.slot) ~= "string" then
+		return json.encode({ ok = false, error = "Bad equip request." })
+	end
+	local build = currentBuild()
+	if not build or not build.itemsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	local itemsTab = build.itemsTab
+	local slotName = args.slot
+	local slot = itemsTab.slots[slotName]
+	if not slot or slot.nodeId then
+		return json.encode({ ok = false, error = "PoB2 has no equipment slot named '" .. slotName .. "' in this build." })
+	end
+	local item = new("Item"):Item((args.item:gsub("\r\n", "\n")))
+	if not item.base then
+		return json.encode({ ok = false, error = "PoB2 could not read this item." })
+	end
+	if not slotAccepts(build, item, slotName, slot) then
+		return json.encode({ ok = false, error = "PoB2 says this item cannot go in " .. slotName .. " in this build." })
+	end
+
+	local replaced = itemsTab.items[slot.selItemId]
+	local replacedName = replaced and replaced.name or nil
+	-- From here on the loaded build is changed: any failure must make the caller reload it
+	itemsTab:AddItem(item, true)
+	slot:SetSelItemId(item.id)
+	itemsTab:PopulateSlots()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	if not build.calcsTab or not build.calcsTab.mainOutput then
+		return json.encode({ ok = false, dirty = true, error = "PoB2 could not calculate the build with this item." })
+	end
+	if slot.selItemId ~= item.id then
+		return json.encode({ ok = false, dirty = true, error = "PoB2 did not keep the item in " .. slotName .. "." })
+	end
+	local xmlText = build:SaveDB("Path of Assistant")
+	if type(xmlText) ~= "string" or xmlText == "" then
+		return json.encode({ ok = false, dirty = true, error = "PoB2 could not save the build." })
+	end
+
+	local reloaded = json.decode(poa_load_build(xmlText))
+	if not reloaded or not reloaded.ok then
+		return json.encode({ ok = false, dirty = true, error = "PoB2 could not load the build it just saved." })
+	end
+	local stats, dpsStat = buildStats(currentBuild())
+	return json.encode({
+		ok = true,
+		item = item.name,
+		slot = slotName,
+		replaced = replacedName,
+		dps_stat = dpsStat,
+		stats = stats,
+		xml = xmlText,
+	})
+end
+
 function poa_compare(itemText)
 	local build = currentBuild()
 	if not build or not build.itemsTab then
@@ -160,13 +240,10 @@ function poa_compare(itemText)
 	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
 	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
 	local base = useFullDPS and calcFunc({ }, true) or calcBase
-	local weaponSet = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or itemsTab.activeItemSet.weaponSet
 
 	local slots = { }
 	for slotName, slot in pairs(itemsTab.slots) do
-		if itemsTab:IsItemValidForSlot(item, slotName) and not slot.inactive
-			and (not slot.weaponSet or slot.weaponSet == weaponSet)
-			and (slot.weaponSet or slot.shown()) then
+		if slotAccepts(build, item, slotName, slot) then
 			local selItem = itemsTab.items[slot.selItemId]
 			local output = calcFunc({ repSlotName = slotName, repItem = item }, useFullDPS)
 			slots[#slots + 1] = {

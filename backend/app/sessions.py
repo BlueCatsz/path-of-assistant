@@ -22,6 +22,22 @@ def default_character_memory() -> dict[str, Any]:
     }
 
 
+TITLE_MAX_CHARS = 46
+
+
+def _title_from_text(text: str, limit: int = TITLE_MAX_CHARS) -> str:
+    """Session title from the user's first message: its first line, cut at a word boundary."""
+    lines = (text or "").split("Item Class:")[0].strip().splitlines()
+    clean = " ".join(lines[0].split()) if lines else ""
+    if len(clean) <= limit:
+        return clean
+    head = clean[:limit]
+    # Cut at the last space unless that would throw away most of the title (one very long word).
+    if not clean[limit].isspace() and " " in head[limit // 2 :]:
+        head = head[: head.rindex(" ")]
+    return head.rstrip(" ,;:.-") + "…"
+
+
 class SessionStore:
     """SQLite store for persistent personal PoE 2 build environments, sessions, and character memory."""
 
@@ -381,8 +397,7 @@ class SessionStore:
 
         new_title = None
         if session["title"] in {"New Build Session", "Yeni Build Oturumu"} and user_text_for_title:
-            first_line = user_text_for_title.split("Item Class:")[0].strip().splitlines()[0]
-            clean_title = " ".join(first_line.split())[:46]
+            clean_title = _title_from_text(user_text_for_title)
             if clean_title:
                 new_title = clean_title
                 changed = True

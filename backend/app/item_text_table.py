@@ -23,6 +23,36 @@ _VALUE = r"[+-]?\d+(?:\.\d+)?(?:\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\))?"
 _PLACEHOLDER_RE = re.compile(r"\{(\d*)(?::([^}]*))?\}")
 _LABEL_LINE_RE = re.compile(r"^([^:]+):\s*(.*)$")
 _WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+# Tags the client appends to a mod line. They are printed in English on the Turkish client too
+# (like '(augmented)' on the property lines), so only these English spellings are recognised.
+MOD_TAGS = ("implicit", "rune", "enchant", "fractured", "desecrated", "crafted", "augmented")
+_TRAILING_TAGS_RE = re.compile(r"((?:\s*\((?:%s)\))+)\s*$" % "|".join(MOD_TAGS), re.IGNORECASE)
+# 'Attacks per Second: 1,29': a decimal comma has one or two digits after it, a thousands separator three
+_DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d{1,2}(?!\d))")
+
+
+def split_trailing_tags(line: str) -> tuple[str, str]:
+    """'12% increased Attack Speed (rune)' -> ('12% increased Attack Speed', ' (rune)')."""
+    m = _TRAILING_TAGS_RE.search(line)
+    if not m or not line[:m.start()].strip():
+        return line, ""
+    return line[:m.start()], m.group(1).rstrip()
+
+
+def normalise_decimal_commas(text: str) -> str:
+    """Turn the decimal comma of a property value into a point ('1,29' -> '1.29').
+
+    Only ``Label: value`` lines are touched, so numbers inside mod lines stay exactly as copied,
+    and a comma followed by three digits ('1,234') is left alone as a thousands separator.
+    """
+    out: list[str] = []
+    for line in text.split("\n"):
+        m = _LABEL_LINE_RE.match(line.strip())
+        if m and "," in m.group(2):
+            head, sep, value = line.partition(":")
+            line = head + sep + _DECIMAL_COMMA_RE.sub(".", value)
+        out.append(line)
+    return "\n".join(out)
 
 
 class _Template:
@@ -102,13 +132,16 @@ class ItemTextTable:
 
     # -- pieces ---------------------------------------------------------------------------
     def mod_line(self, line: str) -> str | None:
+        # Templates match a whole line, so a trailing '(implicit)' / '(rune)' tag is set aside
+        # for the lookup and put back on the translated line.
+        body, tags = split_trailing_tags(line)
         for tpl in self.english:
-            if tpl.apply(line) is not None:
+            if tpl.apply(body) is not None:
                 return line  # the client already shows this stat in English
         for tpl in self.templates:
-            out = tpl.apply(line)
+            out = tpl.apply(body)
             if out is not None:
-                return out
+                return out + tags
         return None
 
     def words_in(self, value: str) -> str | None:
@@ -174,7 +207,7 @@ class ItemTextTable:
                     if value is None:
                         unknown.append(line)
                         value = m.group(2)
-                    out_lines.append(f"{label}: {value}".rstrip())
+                    out_lines.append(f"{label}: {_DECIMAL_COMMA_RE.sub('.', value)}".rstrip())
                     continue
                 translated = self.mod_line(line)
                 if translated is None:

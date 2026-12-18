@@ -89,13 +89,19 @@ export interface MobalyticsItem {
   stats: string[];
   modifiers: string[];
   runes: string[];
+  /** What the socketed runes grant (PoB2 imports); these lines are also in `modifiers`. */
+  rune_mods?: string[];
+  /** Number of rune sockets (PoB2 imports). */
+  sockets?: number;
 }
 
 export interface MobalyticsSkill {
   name: string;
   icon_url: string;
   gem_icon_url: string;
-  supports: { name: string; icon_url: string }[];
+  level?: number | null;
+  quality?: number | null;
+  supports: { name: string; icon_url: string; level?: number | null; quality?: number | null }[];
 }
 
 export interface MobalyticsPassives {
@@ -103,12 +109,18 @@ export interface MobalyticsPassives {
   selected_ids: string[];
   keystones: { id?: string; name: string; stats: string[] }[];
   notables: { id?: string; name: string; stats: string[] }[];
+  /** PoB2 imports: ids of "+5 to any Attribute" nodes by the attribute picked for them. */
+  attribute_overrides?: Record<string, string[]>;
+  /** PoB2 imports: jewels socketed in the tree. */
+  jewels?: (MobalyticsItem & { node_id?: string })[];
 }
 
 export interface MobalyticsVariant {
   id: string;
   title: string;
   items: MobalyticsItem[];
+  /** PoB2 imports: the weapons of weapon set 2. */
+  swap_items?: MobalyticsItem[];
   skills: MobalyticsSkill[];
   gem_requirements?: { str?: number; dex?: number; int?: number };
   passives: MobalyticsPassives;
@@ -198,6 +210,10 @@ export interface MobalyticsBuild {
   variants: MobalyticsVariant[];
   cached?: boolean;
   session?: SessionDetail;
+  /** Items equipped from the overlay or the chat since the last PoB2 import (PoB2 builds only). */
+  local_changes?: OverlayLocalChange[];
+  /** Refresh PoB2 only: how many local changes the refreshed build replaced. */
+  replaced_local_changes?: number;
 }
 
 export interface AttachedBuildElement {
@@ -214,6 +230,13 @@ export type StreamEvent =
   | { type: "token"; text: string }
   | { type: "citations"; sources: SourceCitation[] }
   | { type: "session_updated"; session: SessionSummary }
+  /** The assistant equipped the compared item during this turn: the session build changed. */
+  | {
+      type: "build_updated";
+      session_id: string;
+      loaded_build: MobalyticsBuild;
+      character_memory: CharacterMemory;
+    }
   | { type: "done"; usage: UsageStats }
   | { type: "error"; message: string };
 
@@ -451,10 +474,57 @@ export interface OverlayCharacterImpact {
   translated?: boolean;
 }
 
+/** Why a comparison has no PoB2 character result. `code` is stable; `message` is shown on the card. */
+export interface OverlayCharacterUnavailable {
+  code:
+    | "pob2_not_installed"
+    | "no_build"
+    | "not_pob2_build"
+    | "no_pob2_snapshot"
+    | "pob2_build_unreadable"
+    | "pob2_item_unreadable"
+    | "pob2_slot_mismatch"
+    | "engine_paused"
+    | "translation_failed";
+  message: string;
+  /** The underlying error text (PoB2's or the translator's), when there is one. */
+  detail?: string;
+  /** engine_paused only: seconds until PoB2 is tried again. */
+  retry_in_s?: number;
+}
+
+/** How a non-English item was turned into the English text PoB2 read. */
+export interface OverlayTranslationInfo {
+  source: "game_data" | "ai_cli";
+  cached: boolean;
+  /** Set when the weapon base type was changed to match the damage the item shows. */
+  note?: string;
+}
+
+/** An item equipped into the session build from the overlay or the chat (not saved in PoB2). */
+export interface OverlayLocalChange {
+  slot: string;
+  slot_label: string;
+  pob_slot: string;
+  item: string;
+  replaced: string | null;
+  /** Unix time in seconds. */
+  at: number;
+}
+
 export interface OverlayComparisonResult {
   verdict: "upgrade" | "sidegrade" | "downgrade" | "inspect";
-  /** PoB2 character DPS is still being worked out (non-English item being translated). */
+  /** Set once this item was equipped into the session build. */
+  applied?: OverlayLocalChange;
+  /** The session whose build this was compared against. */
+  session_id?: string | null;
+  /** PoB2 character DPS is still being worked out (non-English item being translated by the AI CLI). */
   character_pending?: boolean;
+  /** Longest the background translation can take before the server gives up, in seconds. */
+  character_pending_timeout_s?: number;
+  /** Present whenever there is no PoB2 character result and nothing is pending. */
+  character_unavailable?: OverlayCharacterUnavailable;
+  translation?: OverlayTranslationInfo;
   matched_slot: string | null;
   matched_slot_label: string;
   available_slots: { slot: string; label: string }[];
@@ -501,6 +571,8 @@ export interface OverlayBuildSummary {
   skills: MobalyticsSkill[];
   keystones: { id?: string; name: string; stats: string[] }[];
   notables: { id?: string; name: string; stats: string[] }[];
+  /** Items equipped from the overlay since the last PoB2 import; Refresh PoB2 replaces them. */
+  local_changes?: OverlayLocalChange[];
 }
 
 export interface OverlayStateResponse {
@@ -558,6 +630,61 @@ export async function compareOverlayItem(
   return res.json();
 }
 
+export interface OverlayLocalChangeResponse {
+  ok: boolean;
+  session_id: string;
+  message: string;
+  local_changes: OverlayLocalChange[];
+  /** The comparison on screen recomputed against the changed build (null when there is none). */
+  comparison: OverlayComparisonResult | null;
+  loaded_build: MobalyticsBuild;
+}
+
+async function postLocalChange(
+  path: string,
+  body: Record<string, unknown>,
+  fallback: string
+): Promise<OverlayLocalChangeResponse> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let detail = `${fallback} (${res.status})`;
+    try {
+      const err = await res.json();
+      if (typeof err?.detail === "string") detail = err.detail;
+    } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+/** The player equipped this item in game: put it into the session build as a local change. */
+export async function equipOverlayItem(
+  sessionId: string,
+  rawText: string,
+  slot: string
+): Promise<OverlayLocalChangeResponse> {
+  return postLocalChange(
+    "/api/overlay/equip-item",
+    { session_id: sessionId, raw_text: rawText, slot },
+    "Could not equip the item"
+  );
+}
+
+/** Discard every local change of the session and restore the build as imported from PoB2. */
+export async function undoOverlayLocalChanges(
+  sessionId: string
+): Promise<OverlayLocalChangeResponse> {
+  return postLocalChange(
+    "/api/overlay/undo-local-changes",
+    { session_id: sessionId },
+    "Could not undo the local changes"
+  );
+}
+
 export async function clearOverlayComparison(): Promise<void> {
   await fetch(`${API_BASE}/api/overlay/clear-comparison`, { method: "POST" });
 }
@@ -574,7 +701,14 @@ export async function updateOverlayConfig(patch: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) throw new Error(`Failed to update overlay config (${res.status})`);
+  if (!res.ok) {
+    let detail = `Failed to update overlay config (${res.status})`;
+    try {
+      const err = await res.json();
+      if (typeof err?.detail === "string") detail = err.detail;
+    } catch {}
+    throw new Error(detail);
+  }
   return res.json();
 }
 

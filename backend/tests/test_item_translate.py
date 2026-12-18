@@ -104,10 +104,10 @@ def test_clean_reply_drops_fences_and_chatter():
 def test_translate_uses_cli_once_then_cache(no_game_table):
     calls: list[str] = []
     first = asyncio.run(translate_item_to_english(TURKISH_HELM, runner=_runner(ENGLISH_HELM, calls)))
-    assert first == {"ok": True, "text": ENGLISH_HELM, "cached": False}
+    assert first == {"ok": True, "text": ENGLISH_HELM, "cached": False, "source": "ai cli"}
     assert "Kademe" not in calls[0]  # tier lines never reach the CLI
     second = asyncio.run(translate_item_to_english(TURKISH_HELM, runner=_runner(None, calls)))
-    assert second["ok"] is True and second["cached"] is True
+    assert second["ok"] is True and second["cached"] is True and second["source"] == "ai cli"
     assert len(calls) == 1
 
 
@@ -233,3 +233,110 @@ def test_game_table_unit_templates():
     text, unknown = table.translate("Eşya Sınıfı: Yüzük\nNadirlik: Büyülü\nParlak Altın Yüzük\n--------\nMaksimum cana +20")
     assert unknown == []
     assert text == "Item Class: Rings\nRarity: Magic\nParlak Gold Ring\n--------\n+20 to maximum Life"
+
+
+def _quality_bow(base: str = "Dualstring Bow") -> str:
+    # Dualstring Bow is 19-35 at 1.15 aps: 150% increased and 20% quality give 57-105 in game and PoB2
+    return f"""Item Class: Bows
+Rarity: Rare
+Sulphur Glint
+{base}
+--------
+Quality: +20% (augmented)
+Physical Damage: 57-105 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.15
+--------
+Item Level: 28
+--------
+150% increased Physical Damage"""
+
+
+def test_quality_weapon_passes_the_base_check():
+    from app.item_translate import verify_weapon_base
+    from app.weapon_dps import load_weapon_bases
+
+    base = load_weapon_bases()["Dualstring Bow"]
+    assert (base["physical_min"], base["physical_max"], base["attacks_per_second"]) == (19, 35, 1.15)
+    text = _quality_bow()
+    assert verify_weapon_base(text) == (text, None, None)
+
+
+def test_base_correction_note_reaches_the_caller_and_the_cache(no_game_table):
+    wrong = _quality_bow("Gemini Bow")
+    source = TURKISH_BOW  # any non-English text: the runner's reply is what gets checked
+    reply = wrong
+    # the numbers of the reply must match the source, so translate the same item from "Turkish"
+    source = wrong.replace("Item Class: Bows", "Eşya Sınıfı: Yay").replace("Rarity: Rare", "Nadirlik: Nadir")
+    first = asyncio.run(translate_item_to_english(source, runner=_runner(reply)))
+    assert first["ok"] is True and "Dualstring Bow" in first["text"]
+    assert "Gemini Bow" in first["note"] and "Dualstring Bow" in first["note"]
+    cached = asyncio.run(translate_item_to_english(source, runner=_runner(None)))
+    assert cached["cached"] is True and cached["note"] == first["note"]
+
+
+def test_trailing_tags_are_set_aside_for_the_lookup_and_put_back():
+    from app.item_text_table import ItemTextTable, split_trailing_tags
+
+    assert split_trailing_tags("12% increased Attack Speed (rune)") == ("12% increased Attack Speed", " (rune)")
+    assert split_trailing_tags("Zırha +52(28-56)") == ("Zırha +52(28-56)", "")
+    assert split_trailing_tags("(implicit)") == ("(implicit)", "")
+    table = ItemTextTable({
+        "stats": [["Maksimum cana {0:+d}", "{0:+d} to maximum Life"],
+                  ["Saldırı hızında %{0} artış", "{0}% increased Attack Speed"]],
+        "english_only_stats": ["Adds {0} to {1} Physical Damage"],
+    })
+    for tag in ("implicit", "rune", "enchant", "fractured", "desecrated", "crafted", "augmented"):
+        assert table.mod_line(f"Maksimum cana +85(80-89) ({tag})") == f"+85(80-89) to maximum Life ({tag})"
+    assert table.mod_line("Saldırı hızında %12 artış (rune) (implicit)") == "12% increased Attack Speed (rune) (implicit)"
+    assert table.mod_line("Adds 1 to 4 Physical Damage (rune)") == "Adds 1 to 4 Physical Damage (rune)"
+    assert table.mod_line("Maksimum cana +85 (uydurma)") is None  # not a tag the client prints
+
+
+def test_tagged_turkish_item_translates_without_the_cli():
+    from app.item_translate import translate_item_offline
+
+    tagged = TURKISH_BOW.replace("Saldırı hızında %12(11-13) artış", "Saldırı hızında %12(11-13) artış (rune)")
+    tagged = tagged.replace("İsabet oranına +75(61-84)", "İsabet oranına +75(61-84) (implicit)")
+    out = translate_item_offline(tagged)
+    assert out["ok"] is True and out["source"] == "game data"
+    assert "+75(61-84) to Accuracy Rating (implicit)" in out["text"]
+    assert "12(11-13)% increased Attack Speed (rune)" in out["text"]
+
+
+def test_decimal_comma_in_property_values_only():
+    from app.item_text_table import normalise_decimal_commas
+    from app.item_translate import translate_item_offline
+
+    assert normalise_decimal_commas("Attacks per Second: 1,29 (augmented)") == "Attacks per Second: 1.29 (augmented)"
+    assert normalise_decimal_commas("Critical Hit Chance: 5,5%") == "Critical Hit Chance: 5.5%"
+    # thousands separators and list commas stay
+    assert normalise_decimal_commas("Armour: 1,234") == "Armour: 1,234"
+    assert normalise_decimal_commas("Requires: Level 28, 52 Dex") == "Requires: Level 28, 52 Dex"
+    # mod lines are never touched
+    assert normalise_decimal_commas("+1,234 to Armour") == "+1,234 to Armour"
+    assert normalise_decimal_commas("Adds 1,5 to 2,5 Fire Damage") == "Adds 1,5 to 2,5 Fire Damage"
+
+    comma = TURKISH_BOW.replace("Saniye Başına Saldırı: 1.29", "Saniye Başına Saldırı: 1,29")
+    comma = comma.replace("Kritik Vuruş Şansı: 5.00%", "Kritik Vuruş Şansı: 5,00%")
+    out = translate_item_offline(comma)
+    assert out["ok"] is True
+    assert "Attacks per Second: 1.29 (augmented)" in out["text"]
+    assert "Critical Hit Chance: 5.00%" in out["text"]
+
+
+def test_cli_is_not_asked_when_the_exact_base_does_not_fit(monkeypatch):
+    from app.item_translate import translate_item_offline
+
+    # The table names 'Çift Kirişli Yay' exactly, so a damage line no base explains is not a
+    # translation problem the AI CLI could fix.
+    odd = TURKISH_BOW.replace("Fiziksel Hasar: 24-43", "Fiziksel Hasar: 124-143")
+    offline = translate_item_offline(odd)
+    assert offline["ok"] is False and offline["cli_can_help"] is False
+    calls: list[str] = []
+    out = asyncio.run(translate_item_to_english(odd, runner=_runner("x", calls)))
+    assert out["ok"] is False and "does not match the damage" in out["error"]
+    assert calls == []
+    # Unknown lines are something the CLI can help with
+    unknown = translate_item_offline(TURKISH_HELM + "Tamamen uydurma bir satır\n")
+    assert unknown["cli_can_help"] is True

@@ -101,6 +101,21 @@ export default function EquipmentPaperdoll({
 }: EquipmentPaperdollProps) {
   const [hovered, setHovered] = useState<MobalyticsItem | null>(null);
 
+  // Rune mods are also among `modifiers`; older imports hold a "Rune: <name>" line per rune there instead
+  const hoveredRuneMods = hovered?.rune_mods ?? [];
+  const legacyRunes = (hovered?.modifiers ?? [])
+    .filter((m) => m.startsWith("Rune:"))
+    .map((m) => m.slice(5).trim());
+  const hoveredRunes = hovered?.runes?.length ? hovered.runes : legacyRunes;
+  const runeModsLeft = [...hoveredRuneMods];
+  const hoveredMods = (hovered?.modifiers ?? []).filter((m) => {
+    if (m.startsWith("Rune:")) return false;
+    const at = runeModsLeft.indexOf(m);
+    if (at === -1) return true;
+    runeModsLeft.splice(at, 1);
+    return false;
+  });
+
   const bySlot: Record<string, MobalyticsItem> = {};
   for (const it of items) {
     bySlot[it.slot] = it;
@@ -277,9 +292,15 @@ export default function EquipmentPaperdoll({
                 {hovered.stats.join("  •  ")}
               </div>
             )}
-            {hovered.modifiers.length > 0 && (
+            {hoveredMods.length > 0 && (
               <div className="mt-1 line-clamp-2 text-[11px] text-[#9ec4e6]">
-                {hovered.modifiers.slice(0, 4).join("  •  ")}
+                {hoveredMods.slice(0, 4).join("  •  ")}
+              </div>
+            )}
+            {hoveredRunes.length > 0 && (
+              <div className="mt-1 line-clamp-2 text-[11px] text-[#c9a3e6]">
+                Runes: {hoveredRunes.join(", ")}
+                {hoveredRuneMods.length > 0 && ` → ${hoveredRuneMods.join("  •  ")}`}
               </div>
             )}
           </div>

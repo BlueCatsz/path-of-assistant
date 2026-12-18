@@ -10,6 +10,14 @@ interface SkillsGridProps {
   onSelectElement: (el: AttachedBuildElement) => void;
 }
 
+/** "Lv 7 · 12%" for a gem imported with its level; empty for level 1 without quality or no data. */
+function gemLevelLabel(gem: { level?: number | null; quality?: number | null }): string {
+  const parts: string[] = [];
+  if (typeof gem.level === "number" && gem.level > 1) parts.push(`Lv ${gem.level}`);
+  if (typeof gem.quality === "number" && gem.quality > 0) parts.push(`${gem.quality}%`);
+  return parts.join(" · ");
+}
+
 export default function SkillsGrid({
   skills,
   gemRequirements,
@@ -84,6 +92,9 @@ export default function SkillsGrid({
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold text-[#f3e8dc]">
                     {skill.name}
+                    {gemLevelLabel(skill) && (
+                      <span className="ml-1.5 text-[11px] font-normal text-[#e2b66d]">{gemLevelLabel(skill)}</span>
+                    )}
                   </div>
                   <div className="text-[11px] text-[#9c8985]">
                     {skill.supports.length} {skill.supports.length === 1 ? "support gem" : "support gems"}
@@ -112,6 +123,9 @@ export default function SkillsGrid({
                         <span className="h-5 w-5 shrink-0 rounded-full border border-[#3a1c1e] bg-[#190d10]" />
                       )}
                       <span className="truncate">{sub.name}</span>
+                      {gemLevelLabel(sub) && (
+                        <span className="ml-auto shrink-0 text-[10px] text-[#9c8985]">{gemLevelLabel(sub)}</span>
+                      )}
                     </div>
                   ))
                 )}

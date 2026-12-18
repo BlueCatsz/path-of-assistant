@@ -21,6 +21,7 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Settings,
   Shield,
   Sparkles,
   Square,
@@ -39,6 +40,7 @@ import {
   SourcesMode,
   createSession,
   deleteSession,
+  getOverlayEventsUrl,
   getSession,
   importPoB2Build,
   launchInGameOverlay,
@@ -52,6 +54,7 @@ import {
 import BuildMemoryModal from "./BuildMemoryModal";
 import EquipmentPaperdoll from "./EquipmentPaperdoll";
 import ItemPasteModal from "./ItemPasteModal";
+import SettingsModal from "./SettingsModal";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
@@ -285,6 +288,7 @@ export default function ChatInterface() {
   const [mobaError, setMobaError] = useState<string | null>(null);
   const [overlayLaunching, setOverlayLaunching] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
@@ -436,6 +440,36 @@ export default function ChatInterface() {
     el.style.height = `${Math.max(40, el.scrollHeight)}px`;
   }, [input]);
 
+  // The overlay can change the active session's build (Equipped button, undo local changes).
+  // Follow it, otherwise the chat would keep sending the build as it was before.
+  const activeSessionIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
+
+  useEffect(() => {
+    const es = new EventSource(getOverlayEventsUrl());
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type !== "build_updated") return;
+        const sid = activeSessionIdRef.current;
+        const changed = msg.payload?.session_id ?? msg.session_id;
+        if (!sid || changed !== sid) return;
+        getSession(sid)
+          .then((detail) => {
+            if (activeSessionIdRef.current !== sid) return;
+            setLoadedBuild(detail.loaded_build || null);
+            setActiveMemory(detail.character_memory || EMPTY_MEMORY);
+          })
+          .catch(() => {});
+      } catch {
+        // not JSON (keep-alive comment): ignore
+      }
+    };
+    return () => es.close();
+  }, []);
+
   const loadSession = async (sid: string) => {
     if (isStreaming) handleStop();
     try {
@@ -576,6 +610,15 @@ export default function ChatInterface() {
 
   const handleSyncLocalPoB = async () => {
     if (mobaLoading) return;
+    const localChanges = loadedBuild?.local_changes?.length ?? 0;
+    if (
+      localChanges > 0 &&
+      !window.confirm(
+        `This replaces ${localChanges} local change${localChanges === 1 ? "" : "s"} (items marked as equipped here) with the build saved in PoB2. Continue?`
+      )
+    ) {
+      return;
+    }
     setMobaLoading(true);
     setMobaError(null);
     try {
@@ -828,6 +871,7 @@ export default function ChatInterface() {
             pob_config: loadedBuild.pob_config,
             active_variant_title: activeVariant.title,
             items: activeVariant.items,
+            swap_items: activeVariant.swap_items,
             skills: activeVariant.skills,
             passives: activeVariant.passives,
           }
@@ -842,6 +886,15 @@ export default function ChatInterface() {
         mode,
         sourcesMode,
         (event) => {
+          if (event.type === "build_updated") {
+            // The assistant equipped the compared item this turn: show the new build right away
+            if (event.session_id === activeSessionIdRef.current) {
+              setLoadedBuild(event.loaded_build || null);
+              setActiveMemory(event.character_memory || EMPTY_MEMORY);
+            }
+            return;
+          }
+
           if (event.type === "session_updated") {
             const s = event.session;
             setActiveTitle(s.title);
@@ -1215,6 +1268,15 @@ export default function ChatInterface() {
               </button>
 
               <button
+                onClick={() => setSettingsOpen(true)}
+                className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                title="Settings (live price check)"
+                aria-label="Settings"
+              >
+                <Settings className="h-3.5 w-3.5" />
+              </button>
+
+              <button
                 onClick={() => setBuildStageOpen(false)}
                 className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
                 title="Hide visual build panel and expand chat"
@@ -1368,6 +1430,20 @@ export default function ChatInterface() {
                       </span>
                     ))}
                 </div>
+              )}
+              {(loadedBuild.local_changes?.length ?? 0) > 0 && (
+                <span
+                  className="rounded border border-[#7a5a1e] bg-[#1c1508] px-1.5 py-0.5 text-[10px] font-semibold text-[#e9cf94]"
+                  title={
+                    "Equipped here, not saved in PoB2:\n" +
+                    (loadedBuild.local_changes ?? [])
+                      .map((c) => `${c.slot_label}: ${c.item}${c.replaced ? ` (replaced ${c.replaced})` : ""}`)
+                      .join("\n") +
+                    "\nUndo from the overlay, or press Refresh PoB2 to replace them with your PoB2 save."
+                  }
+                >
+                  Local changes ({loadedBuild.local_changes?.length})
+                </span>
               )}
               {loadedBuild.pob_config && (loadedBuild.pob_config.resistance_penalty != null || loadedBuild.pob_config.enemy_is_boss) && (
                 <div className="ml-auto flex items-center gap-1.5 text-[10px] text-[#9c8985]">
@@ -1548,6 +1624,14 @@ export default function ChatInterface() {
                     <span className="hidden lg:inline">
                       {memSummary ? `Memory: ${memSummary}` : "Memory"}
                     </span>
+                  </button>
+                  <button
+                    onClick={() => setSettingsOpen(true)}
+                    className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2 py-1 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                    title="Settings (live price check)"
+                    aria-label="Settings"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
                   </button>
                 </>
               )}
@@ -2038,6 +2122,8 @@ export default function ChatInterface() {
         onClose={() => setItemModalOpen(false)}
         onInsert={handleInsertItem}
       />
+
+      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <BuildMemoryModal
         isOpen={memoryModalOpen}

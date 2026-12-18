@@ -21,6 +21,7 @@ import {
   Square,
   Swords,
   Trash2,
+  Undo2,
   Unlock,
   X,
 } from "lucide-react";
@@ -33,10 +34,12 @@ import {
   OverlayStateResponse,
   clearOverlayComparison,
   compareOverlayItem,
+  equipOverlayItem,
   getOverlayEventsUrl,
   getOverlayState,
   streamChat,
   syncLocalPoB2Build,
+  undoOverlayLocalChanges,
   updateOverlayConfig,
 } from "@/lib/api";
 import MarkdownRenderer from "./MarkdownRenderer";
@@ -183,6 +186,19 @@ export default function OverlayHUD() {
   const [manualPaste, setManualPaste] = useState<string>("");
   const [compareError, setCompareError] = useState<string>("");
   const [isComparing, setIsComparing] = useState<boolean>(false);
+  // The background translation of the shown item never reported back (see the pending effect below)
+  const [pendingTimedOut, setPendingTimedOut] = useState<boolean>(false);
+  // Counts fresh comparisons, so copying the same item again restarts the pending wait
+  const [compareSeq, setCompareSeq] = useState<number>(0);
+
+  // "Equipped": the compared item goes into the session build as a local change
+  const [isEquipping, setIsEquipping] = useState<boolean>(false);
+  const [equipError, setEquipError] = useState<string>("");
+  const [isUndoingLocal, setIsUndoingLocal] = useState<boolean>(false);
+  const [localChangesError, setLocalChangesError] = useState<string>("");
+  const [showLocalChanges, setShowLocalChanges] = useState<boolean>(false);
+  const [confirmRefreshPoB, setConfirmRefreshPoB] = useState<boolean>(false);
+  const selectedSessionIdRef = useRef<string>("");
 
   // Sync & settings state
   const [isRefreshingPoB, setIsRefreshingPoB] = useState(false);
@@ -232,6 +248,10 @@ export default function OverlayHUD() {
       // Backend might still be warming up
     }
   }, []);
+
+  useEffect(() => {
+    selectedSessionIdRef.current = selectedSessionId;
+  }, [selectedSessionId]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -345,6 +365,42 @@ export default function OverlayHUD() {
     };
   }, [applyOverlayCommand]);
 
+  // Fetch the server's current comparison for the item on the card. Used when the event stream
+  // (re)connects and while a translation is pending, so a missed "update" event cannot leave the
+  // card on "translating" forever. Never opens a card or switches to another item.
+  const resyncComparison = useCallback(async () => {
+    try {
+      const data = await getOverlayState();
+      const latest = data.latest_comparison;
+      const raw = data.latest_comparison_raw || "";
+      if (!latest) return;
+      setComparisonRaw((prevRaw) => {
+        if (prevRaw && prevRaw === raw) setComparison(latest);
+        return prevRaw;
+      });
+    } catch {
+      // Backend unreachable: the next reconnect tries again
+    }
+  }, []);
+
+  // While character DPS is pending: re-check every 15 s, and stop waiting once the server's own
+  // limit has passed.
+  const pendingTimeoutS = comparison?.character_pending
+    ? comparison.character_pending_timeout_s ?? 195
+    : 0;
+  useEffect(() => {
+    setPendingTimedOut(false);
+    if (!pendingTimeoutS) return;
+    const poll = window.setInterval(resyncComparison, 15000);
+    const giveUp = window.setTimeout(() => {
+      resyncComparison().finally(() => setPendingTimedOut(true));
+    }, (pendingTimeoutS + 10) * 1000);
+    return () => {
+      window.clearInterval(poll);
+      window.clearTimeout(giveUp);
+    };
+  }, [comparisonRaw, compareSeq, pendingTimeoutS, resyncComparison]);
+
   // Live SSE subscription for clipboard item compares, Client.txt zone/level updates, and global hotkeys
   useEffect(() => {
     const es = new EventSource(getOverlayEventsUrl());
@@ -352,7 +408,10 @@ export default function OverlayHUD() {
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === "client_log" && msg.payload) {
+        if (msg.type === "connected") {
+          // First frame of every (re)connection: catch up on anything published while offline
+          resyncComparison();
+        } else if (msg.type === "client_log" && msg.payload) {
           setClientLog(msg.payload as ClientLogState);
         } else if (msg.type === "preferences" && msg.payload) {
           const incoming = msg.payload as OverlayPreferences;
@@ -366,6 +425,10 @@ export default function OverlayHUD() {
           setComparisonRaw("");
           setManualPaste("");
           setCompareError("");
+          setEquipError("");
+        } else if (msg.type === "build_updated") {
+          // An item was equipped (here or by the chat assistant), undone, or replaced by Refresh PoB2
+          loadState(selectedSessionIdRef.current || null);
         } else if (msg.type === "item_compared" && msg.payload?.comparison && msg.payload?.update) {
           // Background result (e.g. PoB2 character DPS of a translated item): refresh the card only
           // while it still shows the same item, without reopening a popup the player closed.
@@ -377,7 +440,9 @@ export default function OverlayHUD() {
         } else if (msg.type === "item_compared" && msg.payload?.comparison) {
           setComparison(msg.payload.comparison as OverlayComparisonResult);
           setComparisonRaw(msg.payload.raw_text || "");
+          setCompareSeq((n) => n + 1);
           setCompareError("");
+          setEquipError("");
           setAttachCompared(true);
           setDrawerTab("compare");
           setModeState((prev) => (prev === "drawer" ? "drawer" : "compare"));
@@ -392,7 +457,7 @@ export default function OverlayHUD() {
     return () => {
       es.close();
     };
-  }, [applyOverlayCommand]);
+  }, [applyOverlayCommand, loadState, resyncComparison]);
 
   // ESC collapses popup/drawer back to Mini HUD when running inside native WebView2
   useEffect(() => {
@@ -415,6 +480,7 @@ export default function OverlayHUD() {
       if (!cleaned) return;
       setIsComparing(true);
       setCompareError("");
+      setEquipError("");
       try {
         const res = await compareOverlayItem(cleaned, {
           sessionId: selectedSessionId || null,
@@ -423,15 +489,19 @@ export default function OverlayHUD() {
         });
         setComparison(res.comparison);
         setComparisonRaw(cleaned);
+        setCompareSeq((n) => n + 1);
         setManualPaste("");
         setAttachCompared(true);
       } catch (err) {
-        setCompareError(err instanceof Error ? err.message : "Could not parse item.");
+        const message = err instanceof Error ? err.message : "Could not parse item.";
+        setCompareError(message);
+        // The selected session was deleted meanwhile: pick up the session list again
+        if (/session does not exist/i.test(message)) void loadState(null);
       } finally {
         setIsComparing(false);
       }
     },
-    [selectedSessionId]
+    [selectedSessionId, loadState]
   );
 
   const handleClearComparison = useCallback(async () => {
@@ -439,6 +509,7 @@ export default function OverlayHUD() {
     setComparisonRaw("");
     setManualPaste("");
     setCompareError("");
+    setEquipError("");
     try {
       await clearOverlayComparison();
     } catch {
@@ -467,18 +538,71 @@ export default function OverlayHUD() {
     }
   }, [handleManualCompare, setMode]);
 
-  const handleRefreshPoB = useCallback(async () => {
+  const localChanges = useMemo(() => state?.build?.local_changes ?? [], [state?.build?.local_changes]);
+
+  const runRefreshPoB = useCallback(async () => {
+    setConfirmRefreshPoB(false);
     setIsRefreshingPoB(true);
     try {
       const res = await syncLocalPoB2Build(selectedSessionId || undefined);
       await loadState(res.session?.id || selectedSessionId);
-      flashNotice("PoB2 build synced!");
+      flashNotice(
+        res.replaced_local_changes
+          ? `PoB2 build synced! It replaced ${res.replaced_local_changes} local change${
+              res.replaced_local_changes === 1 ? "" : "s"
+            }.`
+          : "PoB2 build synced!"
+      );
     } catch (err) {
       flashNotice(err instanceof Error ? err.message : "PoB2 sync failed.");
     } finally {
       setIsRefreshingPoB(false);
     }
   }, [flashNotice, loadState, selectedSessionId]);
+
+  // Refresh PoB2 replaces items equipped from the overlay: ask first when there are any
+  const handleRefreshPoB = useCallback(() => {
+    if (localChanges.length > 0) {
+      setConfirmRefreshPoB(true);
+      return;
+    }
+    runRefreshPoB();
+  }, [localChanges.length, runRefreshPoB]);
+
+  // The player equipped the compared item in game: put it into the build it was compared against
+  const handleEquipped = useCallback(async () => {
+    const slot = comparison?.matched_slot;
+    const sessionId = comparison?.session_id;
+    if (!comparison || !slot || !sessionId || !comparisonRaw || isEquipping) return;
+    setIsEquipping(true);
+    setEquipError("");
+    try {
+      const res = await equipOverlayItem(sessionId, comparisonRaw, slot);
+      if (res.comparison) setComparison(res.comparison);
+      await loadState(selectedSessionIdRef.current || sessionId);
+    } catch (err) {
+      setEquipError(err instanceof Error ? err.message : "Could not equip the item.");
+    } finally {
+      setIsEquipping(false);
+    }
+  }, [comparison, comparisonRaw, isEquipping, loadState]);
+
+  const handleUndoLocalChanges = useCallback(async () => {
+    const sessionId = state?.active_session?.id;
+    if (!sessionId || isUndoingLocal) return;
+    setIsUndoingLocal(true);
+    setLocalChangesError("");
+    try {
+      const res = await undoOverlayLocalChanges(sessionId);
+      await loadState(sessionId);
+      setShowLocalChanges(false);
+      flashNotice(res.message);
+    } catch (err) {
+      setLocalChangesError(err instanceof Error ? err.message : "Could not undo the local changes.");
+    } finally {
+      setIsUndoingLocal(false);
+    }
+  }, [flashNotice, isUndoingLocal, loadState, state?.active_session?.id]);
 
   const handleSessionChange = useCallback(
     async (newId: string) => {
@@ -547,8 +671,13 @@ export default function OverlayHUD() {
             res.client_log.found ? "Client.txt connected!" : "Client.txt not found at that path."
           );
         }
-      } catch {
-        flashNotice("Could not save overlay preference.");
+      } catch (err) {
+        // e.g. a log path that is not an existing Client.txt (HTTP 400 with the reason)
+        flashNotice(
+          patch.client_txt_path !== undefined && err instanceof Error
+            ? err.message
+            : "Could not save overlay preference."
+        );
       }
     },
     [flashNotice]
@@ -721,6 +850,52 @@ export default function OverlayHUD() {
     );
   };
 
+  // Items equipped from the overlay or the chat since the last PoB2 import, with the undo control
+  const renderLocalChanges = () => {
+    if (localChanges.length === 0) return null;
+    const summary = localChanges
+      .map((c) => `${c.slot_label}: ${c.item}${c.replaced ? ` (was ${c.replaced})` : ""}`)
+      .join("\n");
+    return (
+      <div className="border-b border-[#4a3720] bg-[#17100a] px-3 py-1.5 text-[11px]" data-local-changes={localChanges.length}>
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowLocalChanges((v) => !v)}
+            title={summary}
+            className="shrink-0 rounded border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200 transition hover:border-amber-400"
+          >
+            Local changes ({localChanges.length})
+          </button>
+          <span className="min-w-0 flex-1 truncate text-[10.5px] text-[#a08a7f]">
+            Equipped here, not saved in PoB2
+          </span>
+          <button
+            type="button"
+            disabled={isUndoingLocal}
+            onClick={handleUndoLocalChanges}
+            title="Discard all local changes and restore the build as imported from PoB2"
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-[#543427] bg-[#1a0e10] px-1.5 py-0.5 text-[10.5px] font-medium text-[#dfba78] transition hover:border-[#dfba78] disabled:opacity-50"
+          >
+            {isUndoingLocal ? <Loader2 className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />}
+            Undo all
+          </button>
+        </div>
+        {showLocalChanges && (
+          <ul className="mt-1.5 space-y-0.5 text-[10.5px] text-[#d6c9bf]">
+            {localChanges.map((c, i) => (
+              <li key={`${c.slot}-${c.at}-${i}`} className="leading-snug">
+                <span className="text-[#c9a86a]">{c.slot_label}:</span> {c.item}
+                {c.replaced ? <span className="text-[#8f7c77]"> (was {c.replaced})</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        {localChangesError && <div className="mt-1 text-[10.5px] text-rose-300">{localChangesError}</div>}
+      </div>
+    );
+  };
+
   // =========================================================================
   // RENDER MODE 1: ULTRA-COMPACT MINI FLOATING HUD PILL (340 x 38)
   // =========================================================================
@@ -841,8 +1016,22 @@ export default function OverlayHUD() {
     const vStyle = verdictStyle(comparison.verdict);
     const dpsDelta = comparison.deltas.dps;
     const character = comparison.deltas.character;
+    const characterShown = Boolean(
+      character && character.dps_after !== null && character.dps_before !== null
+    );
+    const translation = comparison.translation;
+    const characterPending = !character && Boolean(comparison.character_pending);
+    const characterMissing = comparison.character_unavailable;
     const defDeltas = comparison.deltas.defences || {};
     const hiDeltas = comparison.deltas.highlights || {};
+    const applied = comparison.applied;
+    // "Equipped" needs PoB2's result for exactly the slot shown (for rings: the one selected)
+    const canEquip =
+      !applied &&
+      characterShown &&
+      Boolean(comparison.session_id) &&
+      Boolean(comparison.matched_slot) &&
+      character?.slot === comparison.matched_slot;
 
     return (
       <div className="space-y-2.5">
@@ -976,7 +1165,13 @@ export default function OverlayHUD() {
                 ))}
               <span className="rounded border border-[#2d1a1c] bg-[#0c0607] px-1.5 py-0.5 text-[#8f7c77]">
                 as {character.pob_slot}, calculated by your PoB2
-                {character.translated ? " (item translated to English)" : ""}
+                {translation?.source === "game_data"
+                  ? " (item translated with the game's own text)"
+                  : translation?.source === "ai_cli"
+                  ? " (item translated by the AI CLI)"
+                  : character.translated
+                  ? " (item translated to English)"
+                  : ""}
               </span>
             </div>
             {character.unsupported && character.unsupported.length > 0 && (
@@ -988,10 +1183,17 @@ export default function OverlayHUD() {
             )}
           </div>
         )}
-        {!character && comparison.character_pending && (
+        {characterPending && !pendingTimedOut && (
           <div className="rounded-lg border border-[#dfba78]/25 bg-[#120a0b] p-2.5 text-[11px] text-[#c9a86a]">
-            <span className="animate-pulse">Translating the item for PoB2…</span> character DPS will
-            appear here in a few seconds.
+            <span className="animate-pulse">The AI CLI is translating this item for PoB2…</span>{" "}
+            The game&apos;s own text table did not know every line. Character DPS appears here when
+            the CLI answers; it has up to 90 seconds per attempt.
+          </div>
+        )}
+        {characterPending && pendingTimedOut && (
+          <div className="rounded-lg border border-[#3a2a22] bg-[#120a0b] p-2.5 text-[11px] text-[#b49f99]">
+            No character DPS: the translation did not come back in time. Copy the item again to
+            retry.
           </div>
         )}
 
@@ -1002,6 +1204,11 @@ export default function OverlayHUD() {
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-[#9c8983]">
                   Weapon Total DPS
+                  {!characterShown && (
+                    <span className="ml-1 normal-case tracking-normal text-[#8a7671]">
+                      · fallback: the weapon alone, not your character
+                    </span>
+                  )}
                 </div>
                 <div className="font-mono text-xl font-bold text-[#f3cf88]">
                   {dpsDelta.candidate_total.toLocaleString()}
@@ -1061,6 +1268,25 @@ export default function OverlayHUD() {
             </div>
           </div>
         ) : null}
+
+        {/* Why there is no PoB2 character DPS (display only) */}
+        {!characterShown && !characterPending && characterMissing && (
+          <div
+            className="rounded-lg border border-[#3a2a22] bg-[#120a0b] p-2.5 text-[11px] leading-snug text-[#b49f99]"
+            data-reason={characterMissing.code}
+          >
+            <span className="font-semibold text-[#c9a86a]">No character DPS.</span>{" "}
+            {characterMissing.message}
+            {characterMissing.detail && (
+              <span className="mt-0.5 block text-[10px] text-[#8a7671]">{characterMissing.detail}</span>
+            )}
+          </div>
+        )}
+        {translation?.note && (
+          <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] leading-snug text-amber-200">
+            {translation.note}
+          </div>
+        )}
 
         {/* Defences & Highlights Delta Pills */}
         {(Object.keys(defDeltas).length > 0 || Object.keys(hiDeltas).length > 0) && (
@@ -1151,6 +1377,45 @@ export default function OverlayHUD() {
           </div>
         )}
 
+        {/* "Equipped": update the session build without a PoB2 re-import */}
+        {applied && (
+          <div
+            className="flex items-start gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] leading-snug text-emerald-200"
+            data-applied={applied.slot}
+          >
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              Equipped as {applied.slot_label}
+              {applied.replaced ? ` (replaced ${applied.replaced})` : ""}. This session&apos;s build
+              now includes it as a local change.
+            </span>
+          </div>
+        )}
+        {canEquip && (
+          <button
+            type="button"
+            disabled={isEquipping}
+            onClick={handleEquipped}
+            title="I equipped this item in game: update this session's build without re-importing from PoB2"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            {isEquipping ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5" />
+            )}
+            Equipped
+            <span className="font-normal text-emerald-300/80">
+              · update my build ({comparison.matched_slot_label})
+            </span>
+          </button>
+        )}
+        {equipError && (
+          <div className="rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11.5px] text-rose-200">
+            {equipError}
+          </div>
+        )}
+
         {/* 1-Click Ask AI CTA */}
         <button
           type="button"
@@ -1211,6 +1476,7 @@ export default function OverlayHUD() {
           </div>
         </div>
 
+        {renderLocalChanges()}
         <div className="flex-1 overflow-y-auto p-3">{renderComparisonCard()}</div>
 
         <div className="flex items-center justify-between border-t border-[#241416] bg-[#0e0708] px-3 py-1.5 font-mono text-[10px] text-[#7f6d68]">
@@ -1299,6 +1565,8 @@ export default function OverlayHUD() {
           {renderResBadge("Ch", pobRes?.chaos, "text-[#d8b4fe]")}
         </div>
       </div>
+
+      {renderLocalChanges()}
 
       {/* Navigation Tabs */}
       <div className="grid grid-cols-3 border-b border-[#2a1719] bg-[#110809] text-xs font-medium">
@@ -1533,6 +1801,29 @@ export default function OverlayHUD() {
                 Refresh PoB2
               </button>
             </div>
+
+            {confirmRefreshPoB && (
+              <div className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] leading-snug text-amber-200">
+                This replaces {localChanges.length} local change{localChanges.length === 1 ? "" : "s"} with
+                the build saved in PoB2.
+                <div className="mt-1.5 flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={runRefreshPoB}
+                    className="rounded border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 font-medium text-amber-100 hover:bg-amber-500/30"
+                  >
+                    Replace and refresh
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRefreshPoB(false)}
+                    className="rounded border border-[#3a2224] bg-[#140a0b] px-2 py-0.5 text-[#d6c9bf] hover:text-[#efe6da]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
 
             {state?.sessions && state.sessions.length > 0 ? (
               <select

@@ -173,8 +173,19 @@ REDIS_URL=
 CACHE_TTL_SECONDS=43200
 MAX_PAGE_CHARS=12000
 CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:8765
+# Live trade price check: off by default (see below)
+TRADE_PRICE_CHECK_ENABLED=false
 ```
 *(Do NOT ask for or configure paid LLM API keys.)*
+
+### Live Trade Price Check (Optional — off by default)
+The assistant can build `pathofexile.com/trade2` search links without any setting. The live price check (`trade-price` / `poe2_trade_price`) is separate and **opt-in**: it runs the search and reads the cheapest listings through the trade site's undocumented API (`api/trade2`). That use is not approved by Grinding Gear Games and is at the user's own risk.
+
+**AI Agent Instruction:** Leave `TRADE_PRICE_CHECK_ENABLED=false` unless the user, after being told the sentence above, asks for it. Do not turn it on by default.
+
+- **Turn it on:** open **Settings** (gear button in the app header) and switch on **Live price check**; the choice is saved in `backend/data/app_settings.json` and stays until changed. Without the app, set `TRADE_PRICE_CHECK_ENABLED=true` in `backend/.env`. The setting is read on every check, so the chat, `scripts/poe2_tool.py` and the MCP server all follow it (an environment variable of the same name overrides the file).
+- **While it is off:** nothing is sent; the tool returns `error: price_check_disabled` and the assistant passes on the explanation and a trade search link instead of a price.
+- **While it is on:** every result carries a `disclosure` with the notice above. The tool uses at most half of each of GGG's rate-limit rules and at most 4 new checks per minute, and answers "try again in N seconds/minutes" instead of going further.
 
 ### Refresh PoE 2 Passive Skill Tree (Optional — `tree.json` is already bundled)
 To update `backend/data/tree.json` for a newer PoE 2 patch:

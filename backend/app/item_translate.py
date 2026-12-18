@@ -7,8 +7,12 @@ the table does not know goes to the configured CLI, once; every translation is
 used only when it passes deterministic checks:
 
 * the English text has the Ctrl+C structure (``Item Class:``, ``Rarity:``, the
-  same number of ``--------`` sections), and
-* every number of the original appears in the translation exactly as often.
+  same number of ``--------`` sections),
+* every number of the original appears in the translation exactly as often, and
+* a weapon's base type reproduces the damage the item itself shows (``verify_weapon_base``).
+
+Every result says where the text came from (``source``: ``game data`` or ``ai cli``) and
+carries a ``note`` when the base type had to be corrected, so neither is silent.
 
 Callers also get PoB2's list of mod lines it could not read, so a line the
 translation got wrong shows up instead of being silently ignored.
@@ -24,6 +28,8 @@ import threading
 from collections import Counter
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+
+from app.item_text_table import normalise_decimal_commas
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +177,8 @@ def verify_weapon_base(text: str) -> tuple[str, str | None, str | None]:
     ]
     if len(fits) == 1 and base and base in text:
         fixed = fits[0]
-        return text.replace(base, fixed, 1), f"Base type corrected from '{base}' to '{fixed}'.", None
+        note = f"Base type changed from '{base}' to '{fixed}' to match the damage the item shows."
+        return text.replace(base, fixed, 1), note, None
     if base and base not in bases and not fits:
         return text, None, None  # a base we have no data for: leave it to PoB2
     return text, None, f"the base type '{base}' does not match the damage the item shows"
@@ -197,10 +204,18 @@ def _cache_get(key: str) -> str | None:
         return _load_cache().get(key)
 
 
-def _cache_put(key: str, value: str) -> None:
+def _note_key(key: str) -> str:
+    return f"note:{key}"
+
+
+def _cache_put(key: str, value: str, note: str | None = None) -> None:
     with _cache_lock:
         cache = _load_cache()
         cache[key] = value
+        if note:
+            cache[_note_key(key)] = note  # a corrected base type stays visible on a cache hit
+        else:
+            cache.pop(_note_key(key), None)
         while len(cache) > CACHE_MAX_ENTRIES:
             cache.pop(next(iter(cache)))
         try:
@@ -214,7 +229,9 @@ def translate_item_offline(item_text: str, language: str = "turkish") -> dict[st
     """Translate with the game's own text table (instant, no LLM).
 
     ``{"ok": True, "text": ...}`` only when every line is known and the checks pass;
-    otherwise ``{"ok": False, "unknown": [lines], "error": ...}``.
+    otherwise ``{"ok": False, "unknown": [lines], "error": ..., "cli_can_help": bool}``.
+    ``cli_can_help`` is False when another translator could not do better: the game's own
+    table named the base type exactly and that base does not give the damage shown.
     """
     from app.item_text_table import load_table
 
@@ -223,37 +240,76 @@ def translate_item_offline(item_text: str, language: str = "turkish") -> dict[st
         return {"ok": True, "text": source, "source": "english"}
     table = load_table(language)
     if table is None:
-        return {"ok": False, "unknown": [], "error": f"No {language} item text table."}
+        return {"ok": False, "unknown": [], "error": f"No {language} item text table.", "cli_can_help": True}
     translated, unknown = table.translate(source)
     if unknown:
-        return {"ok": False, "unknown": unknown, "error": f"{len(unknown)} line(s) not in the game text table."}
+        return {
+            "ok": False,
+            "unknown": unknown,
+            "error": f"{len(unknown)} line(s) not in the game text table.",
+            "cli_can_help": True,
+        }
     problems = validate_translation(source, translated)
     note = None
+    cli_can_help = True
     if not problems:
         translated, note, base_problem = verify_weapon_base(translated)
         if base_problem:
             problems.append(base_problem)
+            header = source.split(SECTION_SEP, 1)[0].split("\n")
+            # The table knows this exact base name, so a second translator has nothing to correct
+            cli_can_help = not any(ln.strip().lower() in table.base_types for ln in header)
     if problems:
-        return {"ok": False, "unknown": [], "error": "; ".join(problems)}
+        return {"ok": False, "unknown": [], "error": "; ".join(problems), "cli_can_help": cli_can_help}
     return {"ok": True, "text": translated, "source": "game data", **({"note": note} if note else {})}
 
 
+def english_text_for_metrics(item_text: str, language: str = "turkish") -> str | None:
+    """English text to read an item's life / resistance mods from, without starting the AI CLI.
+
+    None for an English item (nothing to do). Otherwise the full translation when there is one
+    (game text table, or an earlier AI CLI answer in the cache), else the lines the table does
+    know with the rest left as copied: the stat patterns work line by line, so every translated
+    line counts.
+    """
+    from app.item_text_table import load_table
+
+    source = strip_advanced_headers(item_text)
+    if not source or is_english_item(source):
+        return None
+    table = load_table(language)
+    partial: str | None = None
+    if table is not None:
+        partial, unknown = table.translate(source)
+        if not unknown:
+            return partial
+    return _cache_get(_cache_key(source)) or partial
+
+
 async def translate_item_to_english(item_text: str, runner: Runner | None = None) -> dict[str, Any]:
-    """Return ``{"ok": True, "text": <English item>, "cached": bool}`` or ``{"ok": False, "error": ...}``."""
+    """Return ``{"ok": True, "text": <English item>, "cached": bool, "source": ...}`` or ``{"ok": False, "error": ...}``.
+
+    ``source`` is ``english`` (nothing to do), ``game data`` (the game's own text table) or
+    ``ai cli``; ``note`` is set when the weapon base type was corrected.
+    """
     source = strip_advanced_headers(item_text)
     if not source:
         return {"ok": False, "error": "Empty item text."}
     if is_english_item(source):
-        return {"ok": True, "text": source, "cached": False}
+        return {"ok": True, "text": source, "cached": False, "source": "english"}
 
     offline = translate_item_offline(source)
     if offline.get("ok"):
-        return {"ok": True, "text": offline["text"], "cached": False, "source": "game data"}
+        note = offline.get("note")
+        return {"ok": True, "text": offline["text"], "cached": False, "source": "game data", **({"note": note} if note else {})}
+    if offline.get("cli_can_help") is False:
+        return {"ok": False, "error": "Translation failed the checks: " + str(offline.get("error")) + "."}
 
     key = _cache_key(source)
     hit = _cache_get(key)
     if hit:
-        return {"ok": True, "text": hit, "cached": True}
+        note = _cache_get(_note_key(key))
+        return {"ok": True, "text": hit, "cached": True, "source": "ai cli", **({"note": note} if note else {})}
 
     if runner is None:
         from app.agent import run_cli_oneshot
@@ -262,7 +318,7 @@ async def translate_item_to_english(item_text: str, runner: Runner | None = None
     reply = await runner(build_prompt(source), TRANSLATE_TIMEOUT_S)
     if not reply:
         return {"ok": False, "error": "The AI CLI did not answer the translation request."}
-    translated = clean_reply(reply)
+    translated = normalise_decimal_commas(clean_reply(reply))
     problems = validate_translation(source, translated)
     note = None
     if not problems:
@@ -274,5 +330,5 @@ async def translate_item_to_english(item_text: str, runner: Runner | None = None
         return {"ok": False, "error": "Translation failed the checks: " + "; ".join(problems) + "."}
     if note:
         logger.info("Item translation: %s", note)
-    _cache_put(key, translated)
-    return {"ok": True, "text": translated, "cached": False, **({"note": note} if note else {})}
+    _cache_put(key, translated, note)
+    return {"ok": True, "text": translated, "cached": False, "source": "ai cli", **({"note": note} if note else {})}
