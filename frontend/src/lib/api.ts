@@ -789,3 +789,39 @@ export async function launchInGameOverlay(): Promise<{
   }
   return res.json();
 }
+
+export interface ItemRatingMod {
+  type: "Prefix" | "Suffix" | null;
+  affix: string;
+  lines: string[];
+  tier: number | null;
+  tiers: number | null;
+  best_tier: number | null;
+}
+
+export interface ItemRating {
+  slot: string;
+  name: string;
+  rarity: string;
+  rating: string | null;
+  reasons: string[];
+  mods: ItemRatingMod[];
+  impact: { label: string; text: string }[] | null;
+}
+
+export async function rateEquippedItems(sessionId: string): Promise<ItemRating[]> {
+  const res = await fetch(`${API_BASE}/api/item-ratings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+  if (!res.ok) {
+    let detail = `Could not rate the items (${res.status})`;
+    try {
+      const err = await res.json();
+      if (typeof err?.detail === "string") detail = err.detail;
+    } catch {}
+    throw new Error(detail);
+  }
+  return (await res.json()).items;
+}

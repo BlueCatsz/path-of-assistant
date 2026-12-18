@@ -1668,6 +1668,7 @@ export default function ChatInterface() {
             ) : workspaceTab === "equipment" ? (
               <EquipmentPaperdoll
                 items={activeVariant.items}
+                sessionId={activeSessionId}
                 onSelectElement={attachElement}
               />
             ) : (

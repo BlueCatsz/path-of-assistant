@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { GripVertical, Shield } from "lucide-react";
-import { AttachedBuildElement, MobalyticsItem } from "@/lib/api";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { GripVertical, Loader2, Shield, Sparkles } from "lucide-react";
+import { AttachedBuildElement, ItemRating, MobalyticsItem, rateEquippedItems } from "@/lib/api";
+import ItemRatingPopover, { ratingColors } from "./ItemRatingPopover";
 import { DRAG_MIME } from "./MobalyticsPanel";
 
 interface EquipmentPaperdollProps {
   items: MobalyticsItem[];
+  sessionId: string | null;
   onSelectElement: (el: AttachedBuildElement) => void;
 }
 
@@ -31,13 +33,16 @@ function rarityBorder(item?: MobalyticsItem): string {
   return "border-[#d4b24c]/85 bg-gradient-to-b from-[#1d180e] to-[#0e0c09] shadow-[inset_0_0_24px_rgba(212,178,76,0.14)] hover:border-[#f3d46d]";
 }
 
+const NO_RATINGS: Record<string, ItemRating> = {};
+const RatingsContext = createContext(NO_RATINGS);
+
 interface SlotBoxProps {
   item?: MobalyticsItem;
   label: string;
   className?: string;
   imgClass?: string;
   onSelect: (el: AttachedBuildElement) => void;
-  onHover: (item: MobalyticsItem | null) => void;
+  onHover: (item: MobalyticsItem | null, box?: DOMRect) => void;
 }
 
 function SlotBox({
@@ -48,6 +53,8 @@ function SlotBox({
   onSelect,
   onHover,
 }: SlotBoxProps) {
+  const ratings = useContext(RatingsContext);
+  const rating = item ? ratings[item.slot]?.rating : null;
   const handleDragStart = (e: React.DragEvent) => {
     if (!item) return;
     e.dataTransfer.setData(DRAG_MIME, JSON.stringify(makeItemElement(item)));
@@ -59,12 +66,20 @@ function SlotBox({
       draggable={Boolean(item)}
       onDragStart={handleDragStart}
       onClick={() => item && onSelect(makeItemElement(item))}
-      onMouseEnter={() => onHover(item || null)}
+      onMouseEnter={(e) => onHover(item || null, e.currentTarget.getBoundingClientRect())}
       onMouseLeave={() => onHover(null)}
       className={`group relative flex flex-col items-center justify-center rounded-sm border transition ${rarityBorder(
         item
       )} ${item ? "cursor-grab active:cursor-grabbing" : "opacity-55"} ${className}`}
     >
+      {rating && (
+        <span
+          className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-px text-[8px] font-bold uppercase tracking-wide"
+          style={ratingColors(rating)}
+        >
+          {rating}
+        </span>
+      )}
       {item ? (
         <>
           <GripVertical className="pointer-events-none absolute right-1 top-1 h-3 w-3 text-white/30 opacity-0 transition group-hover:opacity-100" />
@@ -97,9 +112,47 @@ function SlotBox({
 
 export default function EquipmentPaperdoll({
   items,
+  sessionId,
   onSelectElement,
 }: EquipmentPaperdollProps) {
-  const [hovered, setHovered] = useState<MobalyticsItem | null>(null);
+  const [hovered, setHoveredItem] = useState<MobalyticsItem | null>(null);
+  const [hoveredBox, setHoveredBox] = useState<DOMRect | null>(null);
+  const [ratings, setRatings] = useState(NO_RATINGS);
+  const [rating, setRating] = useState(false);
+  const [ratingError, setRatingError] = useState<string | null>(null);
+  const requestRef = useRef(0);
+
+  const setHovered = (item: MobalyticsItem | null, box?: DOMRect) => {
+    setHoveredItem(item);
+    setHoveredBox(box ?? null);
+  };
+
+  // Ratings belong to one build: forget them (and any answer still on its way) when it changes
+  useEffect(() => {
+    requestRef.current += 1;
+    setRatings(NO_RATINGS);
+    setRating(false);
+    setRatingError(null);
+  }, [items, sessionId]);
+
+  const rateItems = async () => {
+    if (!sessionId) return;
+    const request = ++requestRef.current;
+    setRating(true);
+    setRatingError(null);
+    try {
+      const rated = await rateEquippedItems(sessionId);
+      if (request === requestRef.current) setRatings(Object.fromEntries(rated.map((r) => [r.slot, r])));
+    } catch (err) {
+      if (request === requestRef.current) {
+        setRatingError(err instanceof Error ? err.message : "Could not rate the items.");
+      }
+    } finally {
+      if (request === requestRef.current) setRating(false);
+    }
+  };
+
+  const hoveredRating = hovered ? ratings[hovered.slot] : undefined;
 
   // Rune mods are also among `modifiers`; older imports hold a "Rune: <name>" line per rune there instead
   const hoveredRuneMods = hovered?.rune_mods ?? [];
@@ -122,11 +175,29 @@ export default function EquipmentPaperdoll({
   }
 
   return (
+    <RatingsContext.Provider value={ratings}>
     <div className="flex flex-col items-center py-4 [overflow-anchor:none]">
-      <div className="mb-3 text-xs text-[#9c8985]">
-        <span className="text-[#dfba78]">Drag</span> or <span className="text-[#dfba78]">click</span>{" "}
-        any gear piece to ask Assistant about its role, synergies, or upgrades.
+      <div className="mb-3 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[#9c8985]">
+        <span>
+          <span className="text-[#dfba78]">Drag</span> or <span className="text-[#dfba78]">click</span>{" "}
+          any gear piece to ask Assistant about its role, synergies, or upgrades.
+        </span>
+        <button
+          type="button"
+          onClick={() => void rateItems()}
+          disabled={rating || !sessionId}
+          className="inline-flex items-center gap-1.5 rounded border border-[#5c4527] bg-[#18110a] px-2.5 py-1 text-[11px] font-medium text-[#dfba78] transition hover:border-[#dfba78] disabled:opacity-50"
+          title="Rate every equipped item with your installed Path of Building 2"
+        >
+          {rating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+          Rate my items
+        </button>
       </div>
+      {ratingError && (
+        <div className="mb-3 max-w-xl rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-1.5 text-xs text-[#f2a7a7]">
+          {ratingError}
+        </div>
+      )}
 
       {/* Authentic PoE 2 Character Equipment Paperdoll */}
       <div className="w-full overflow-x-auto pb-1">
@@ -310,6 +381,8 @@ export default function EquipmentPaperdoll({
           </div>
         )}
       </div>
+      {hoveredRating && hoveredBox && <ItemRatingPopover item={hoveredRating} box={hoveredBox} />}
     </div>
+    </RatingsContext.Provider>
   );
 }

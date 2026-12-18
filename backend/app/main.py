@@ -27,6 +27,7 @@ from app.cache import cache
 from app.config import get_settings
 from app.item_compare import SLOT_LABELS, character_unavailable, compare_item_against_build, normalise_slot
 from app.item_parser import NOT_AN_ITEM_MESSAGE, looks_like_item_copy, parse_poe2_items, parse_single_item
+from app.item_ratings import rate_equipped_items
 from app.item_translate import (
     TRANSLATE_TIMEOUT_S,
     is_english_item,
@@ -169,6 +170,10 @@ class ParseItemRequest(BaseModel):
     raw_text: str = Field(..., min_length=1, max_length=20000)
 
 
+class ItemRatingsRequest(BaseModel):
+    session_id: str = Field(..., min_length=1)
+
+
 class OverlayCompareRequest(BaseModel):
     raw_text: str = Field(..., min_length=1, max_length=20000)
     session_id: str | None = None
@@ -291,6 +296,30 @@ async def passive_tree_layout_endpoint():
 async def parse_item_endpoint(req: ParseItemRequest):
     items = parse_poe2_items(req.raw_text)
     return {"count": len(items), "items": items}
+
+
+@app.post("/api/item-ratings")
+async def item_ratings_endpoint(req: ItemRatingsRequest):
+    """Rate every equipped item of a session's PoB2 build with the user's installed PoB2."""
+    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
+    if not session:
+        raise HTTPException(status_code=404, detail="That session does not exist.")
+    loaded_build = session.get("loaded_build")
+    if not loaded_build:
+        raise HTTPException(status_code=400, detail=character_unavailable("no_build")["message"])
+    build_xml = read_build_xml(loaded_build)
+    if not build_xml:
+        code = "no_pob2_snapshot" if _is_pob2_build(loaded_build) else "not_pob2_build"
+        raise HTTPException(status_code=400, detail=character_unavailable(code)["message"])
+    if not pob_engine.available():
+        why = getattr(pob_engine, "unavailable_reason", lambda: None)() or {"code": "pob2_not_installed"}
+        reason = character_unavailable(why["code"], detail=why.get("error"), retry_in_s=why.get("retry_in_s"))
+        raise HTTPException(status_code=503, detail=reason["message"])
+    audit = await asyncio.to_thread(pob_engine.audit_items, build_xml)
+    if not audit:
+        detail = str(getattr(pob_engine, "last_error", "") or "").strip()
+        raise HTTPException(status_code=502, detail=detail or "PoB2 could not rate the items of this build.")
+    return rate_equipped_items(audit)
 
 
 @app.get("/api/sessions")

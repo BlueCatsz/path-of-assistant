@@ -272,3 +272,89 @@ function poa_compare(itemText)
 		slots = slots,
 	})
 end
+
+-- ---------------------------------------------------------------------------
+-- Item ratings: what each equipped item gives, and the mods its base can roll
+-- ---------------------------------------------------------------------------
+local AUDIT_STAT_KEYS = { "ManaRegen", "LifeRegen", "MovementSpeedMod" }
+
+local function auditStats(output)
+	local stats = pickStats(output)
+	for _, key in ipairs(AUDIT_STAT_KEYS) do
+		local v = output and output[key]
+		if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then
+			stats[key] = v
+		end
+	end
+	return stats
+end
+
+-- Explicit mod lines as shown to the player: rolls resolved, no PoB2 markup
+local function explicitLines(item)
+	local lines = { }
+	for _, modLine in ipairs(item.explicitModLines or { }) do
+		if item:CheckModLineVariant(modLine) then
+			local line = modLine.range and itemLib.applyRange(modLine.line, modLine.range, modLine.valueScalar) or modLine.line
+			for part in line:gmatch("[^\n]+") do
+				lines[#lines + 1] = part
+			end
+		end
+	end
+	return lines
+end
+
+-- Prefixes and suffixes PoB2 says can spawn on this item's base
+local function rollableMods(item)
+	local mods = { }
+	for modId, mod in pairs(item.affixes or { }) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and item:GetModSpawnWeight(mod) > 0 then
+			local lines = { }
+			for _, line in ipairs(mod) do lines[#lines + 1] = line end
+			mods[#mods + 1] = { id = modId, type = mod.type, affix = mod.affix, level = mod.level, group = mod.group, lines = lines }
+		end
+	end
+	return mods
+end
+
+function poa_audit()
+	local build = currentBuild()
+	if not build or not build.itemsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	local itemsTab = build.itemsTab
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
+	local base = useFullDPS and calcFunc({ }, true) or calcBase
+	local weaponSet = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or itemsTab.activeItemSet.weaponSet
+
+	local slots = { }
+	for slotName, slot in pairs(itemsTab.slots) do
+		local item = itemsTab.items[slot.selItemId]
+		-- Equipment of the active weapon set only: no jewel sockets, no swap weapons
+		if item and item.base and not slot.nodeId and not slot.inactive
+			and (not slot.weaponSet or slot.weaponSet == weaponSet) then
+			local entry = {
+				slot = slotName,
+				name = item.name,
+				rarity = item.rarity,
+				type = item.type,
+				item_level = item.itemLevel,
+				explicits = explicitLines(item),
+				mods = item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC" and rollableMods(item) or { },
+			}
+			local ok, output = pcall(calcFunc, { repSlotName = slotName, repItem = nil }, useFullDPS)
+			if ok and type(output) == "table" then
+				entry.without = auditStats(output)
+			end
+			slots[#slots + 1] = entry
+		end
+	end
+	table.sort(slots, function(a, b) return a.slot < b.slot end)
+	return json.encode({
+		ok = true,
+		level = build.characterLevel,
+		dps_stat = useFullDPS and "FullDPS" or "CombinedDPS",
+		base = auditStats(base),
+		slots = slots,
+	})
+end
