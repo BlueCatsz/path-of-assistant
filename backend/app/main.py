@@ -561,7 +561,7 @@ async def chat_endpoint(req: ChatRequest, request: Request):
         else None
     )
 
-    async def event_generator():
+    async def events():
         async for event in stream_poe2_chat(
             history=history,
             mode=req.mode,
@@ -574,6 +574,16 @@ async def chat_endpoint(req: ChatRequest, request: Request):
             compare_items=compare_items,
             game_state=overlay_hub.poll_client_log(),
         ):
+            yield event
+
+    # Switching chats drops this request. A session's turn runs as its own task, so the CLI keeps
+    # answering and the reply is saved for when the chat is opened again.
+    # ponytail: the reopened chat shows the reply once it is saved; live re-attach and a Stop
+    # that ends the CLI need a turn registry (follow-up).
+    source = _run_in_background(events()) if req.session_id else events()
+
+    async def event_generator():
+        async for event in source:
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
@@ -585,6 +595,27 @@ async def chat_endpoint(req: ChatRequest, request: Request):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+async def _run_in_background(events):
+    """Relay ``events`` from a task that finishes even when the reader stops early."""
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def run() -> None:
+        try:
+            async for event in events:
+                queue.put_nowait(event)
+        except Exception:
+            logger.exception("Chat turn failed")
+            queue.put_nowait({"type": "error", "message": "The chat turn failed on the server."})
+        finally:
+            queue.put_nowait(None)
+
+    task = asyncio.create_task(run())
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    while (event := await queue.get()) is not None:
+        yield event
 
 
 def _resolve_active_overlay_session(session_id: str | None = None) -> dict | None:

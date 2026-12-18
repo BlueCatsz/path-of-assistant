@@ -91,6 +91,7 @@ function toUIMessage(m: StoredMessage): UIMessage {
     content: m.content,
     sources: m.sources || [],
     comparisons: m.comparisons || [],
+    statuses: m.statuses || [],
   };
 }
 

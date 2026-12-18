@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import collections
+import contextlib
 import functools
 import hashlib
 import json
@@ -1415,6 +1416,10 @@ async def _run_agy_turn(
             "message": f"Assistant CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _run_gemini_turn(
@@ -1557,6 +1562,10 @@ async def _run_gemini_turn(
             "message": f"Gemini CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _run_codex_turn(
@@ -1709,6 +1718,10 @@ async def _run_codex_turn(
             "message": f"Codex CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _run_claude_turn(
@@ -1869,6 +1882,10 @@ async def _run_claude_turn(
             "message": f"Claude CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _run_opencode_turn(
@@ -2040,6 +2057,10 @@ async def _run_opencode_turn(
             "message": f"OpenCode CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _run_cursor_turn(
@@ -2182,6 +2203,10 @@ async def _run_cursor_turn(
             "message": f"Cursor CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _run_copilot_turn(
@@ -2269,6 +2294,10 @@ async def _run_copilot_turn(
             "message": f"Copilot CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _run_amp_turn(
@@ -2414,6 +2443,10 @@ async def _run_amp_turn(
             "message": f"Amp CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _run_goose_turn(
@@ -2539,6 +2572,10 @@ async def _run_goose_turn(
             "message": f"Goose CLI error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
+    finally:
+        # A turn cancelled mid-read (server shutdown) must not leave the CLI running
+        if proc and proc.returncode is None:
+            proc.kill()
 
 
 async def _stream_cli_attempt(
@@ -2962,6 +2999,37 @@ async def stream_poe2_chat(
     compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
     game_state: dict[str, Any] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
+    """Answer one chat turn, saving the reply with the thinking steps shown above it."""
+    # Filled as the events pass, so the reply saved at the end carries every step shown so far
+    statuses: list[str] = []
+    # aclosing: an aborted turn closes the inner one at once, so its cleanup (temp images) runs
+    async with contextlib.aclosing(
+        _answer_chat_turn(
+            history, mode, sources_mode, session_id, attached_elements, loaded_build,
+            images, api_base_url, compare_items, game_state, statuses=statuses,
+        )
+    ) as events:
+        async for event in events:
+            # The UI shows a label repeated back to back once: save it the same way
+            if event.get("type") == "status" and (not statuses or statuses[-1] != event["label"]):
+                statuses.append(event["label"])
+            yield event
+
+
+async def _answer_chat_turn(
+    history: list[dict[str, str]],
+    mode: str = "auto",
+    sources_mode: str = "wiki_only",
+    session_id: str | None = None,
+    attached_elements: list[dict[str, Any]] | None = None,
+    loaded_build: dict[str, Any] | None = None,
+    images: list[str] | None = None,
+    api_base_url: str | None = None,
+    compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
+    game_state: dict[str, Any] | None = None,
+    *,
+    statuses: list[str],
+) -> AsyncGenerator[dict[str, Any], None]:
     """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
     provider = settings.cli_provider
@@ -3313,7 +3381,12 @@ async def stream_poe2_chat(
     final_answer = "".join(collected_tokens).strip()
     if session_id and active_session and final_answer:
         session_store.append_message(
-            session_id, "assistant", final_answer, sources=sources, comparisons=_cards_to_store(comparison_cards)
+            session_id,
+            "assistant",
+            final_answer,
+            sources=sources,
+            comparisons=_cards_to_store(comparison_cards),
+            statuses=statuses,
         )
 
     # The agent equipped the compared item during this turn: hand the updated build to the UI

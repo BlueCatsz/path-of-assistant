@@ -76,6 +76,7 @@ export interface StoredMessage {
   content: string;
   sources: SourceCitation[];
   comparisons?: ChatComparison[];
+  statuses?: string[];
   created_at: number;
 }
 
