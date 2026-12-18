@@ -133,6 +133,10 @@ path-of-assistant/
 - **[pobb.in](https://pobb.in) & [Mobalytics](https://mobalytics.gg/poe-2):** Supported build link sources for importing builds into the visual workspace.
 - **Disclaimer:** This is an independent, fan-made open-source project and is not affiliated with, endorsed, or sponsored by **Grinding Gear Games**. Path of Exile 2 is a trademark of Grinding Gear Games.
 
+## Support
+
+Path of Assistant is free and open source, and it stays that way. If it helps your build, you can [buy me a coffee](https://buymeacoffee.com/ariftahab).
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
