@@ -109,6 +109,10 @@ class SessionStore:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at)"
             )
+            # The build guide file added to an environment (or to one General session)
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS build_guides (owner TEXT PRIMARY KEY, guide_json TEXT NOT NULL)"
+            )
 
     def _row_to_session(
         self,
@@ -277,7 +281,36 @@ class SessionStore:
     def delete_session(self, session_id: str) -> bool:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            conn.execute(
+                "DELETE FROM build_guides WHERE owner = ? OR owner LIKE 'env:%' "
+                "AND substr(owner, 5) NOT IN (SELECT env_key FROM sessions)",
+                (f"session:{session_id}",),
+            )
         return cur.rowcount > 0
+
+    @staticmethod
+    def _guide_owner(session: dict[str, Any]) -> str:
+        """Every chat of a build environment shares its guide; General chats have nothing in common."""
+        env = session.get("env_key") or "general"
+        return f"session:{session['id']}" if env == "general" else f"env:{env}"
+
+    def get_guide(self, session: dict[str, Any]) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT guide_json FROM build_guides WHERE owner = ?", (self._guide_owner(session),)
+            ).fetchone()
+        return json.loads(row["guide_json"]) if row else None
+
+    def set_guide(self, session: dict[str, Any], guide: dict[str, Any] | None) -> None:
+        owner = self._guide_owner(session)
+        with self._connect() as conn:
+            if guide is None:
+                conn.execute("DELETE FROM build_guides WHERE owner = ?", (owner,))
+            else:
+                conn.execute(
+                    "INSERT OR REPLACE INTO build_guides (owner, guide_json) VALUES (?, ?)",
+                    (owner, json.dumps(guide, ensure_ascii=False)),
+                )
 
     def set_agy_state(
         self,

@@ -86,6 +86,7 @@ export interface SessionDetail extends SessionSummary {
 }
 
 export interface MobalyticsItem {
+  base_type?: string;
   slot: string;
   slot_label: string;
   name: string;
@@ -213,6 +214,9 @@ export interface MobalyticsBuild {
   author: string;
   tags: string[];
   guide_notes: string;
+  class_name?: string;
+  ascendancy?: string;
+  level?: string;
   pob_stats?: PoBCalculatedStats;
   pob_config?: PoBConfigSummary;
   variants: MobalyticsVariant[];
@@ -807,6 +811,8 @@ export interface ItemRatingMod {
   tier: number | null;
   tiers: number | null;
   best_tier: number | null;
+  /** False when this mod changes none of the DPS, defence and resistance stats PoB2 reports. */
+  used?: boolean;
 }
 
 export interface ItemRating {
@@ -819,19 +825,129 @@ export interface ItemRating {
   impact: { label: string; text: string }[] | null;
 }
 
-export async function rateEquippedItems(sessionId: string): Promise<ItemRating[]> {
-  const res = await fetch(`${API_BASE}/api/item-ratings`, {
+export interface ItemUpgrade {
+  slot: string;
+  pob_slot: string;
+  current: string;
+  gain: number;
+  mods: { type: "Prefix" | "Suffix"; lines: string[]; gain: number }[];
+  compare: { label: string; now: number; target: number }[];
+  advice: { action: "now" | "wait"; level: number; text: string };
+  trade_url: string | null;
+}
+
+async function postItemCheck(path: string, body: object) {
+  const res = await fetch(`${API_BASE}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: sessionId }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
-    let detail = `Could not rate the items (${res.status})`;
+    let detail = `Could not check the items (${res.status})`;
     try {
       const err = await res.json();
       if (typeof err?.detail === "string") detail = err.detail;
     } catch {}
     throw new Error(detail);
   }
-  return (await res.json()).items;
+  return res.json();
+}
+
+export async function rateEquippedItems(sessionId: string): Promise<ItemRating[]> {
+  return (await postItemCheck("/api/item-ratings", { session_id: sessionId })).items;
+}
+
+/** Click handler that opens trade site links in the default browser, also when the app runs in another one. */
+export async function openTradeLink(e: { preventDefault: () => void }, url: string | undefined) {
+  if (!url?.startsWith("https://www.pathofexile.com/trade2/")) return;
+  e.preventDefault();
+  try {
+    const res = await fetch(`${API_BASE}/api/open-trade-link`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    if (res.ok && (await res.json()).opened) return;
+  } catch {
+    // Opened here instead
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/** The most helpful mods for one slot, or null when nothing is clearly better. */
+export async function findItemUpgrade(sessionId: string, slot: string): Promise<ItemUpgrade | null> {
+  return (await postItemCheck("/api/item-upgrade", { session_id: sessionId, slot })).upgrade;
+}
+
+/** What a build guide file asks for in one slot, checked against the equipped item. */
+export interface GuideSlot {
+  unique: string;
+  wearing_unique: boolean;
+  base: string;
+  /** Set when the guide's advice for this slot starts at a higher level than the character has. */
+  from_level: number | null;
+  wants: { text: string; have: "yes" | "partly" | "no" | "unknown" }[];
+  notes: string[];
+}
+
+export interface GuideSkill {
+  name: string;
+  have: "yes" | "no";
+  from_level: number | null;
+  /** "partly": another tier of the same support gem is linked */
+  supports: { name: string; have: "yes" | "partly" | "no" }[];
+}
+
+export interface BuildGuide {
+  name: string;
+  stages: string[];
+  stage: number;
+  description: string;
+  slots: Record<string, GuideSlot>;
+  skills: GuideSkill[];
+}
+
+async function guideRequest(query: string, init?: RequestInit): Promise<BuildGuide | null> {
+  const res = await fetch(`${API_BASE}/api/build-guide${query}`, init);
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(typeof body?.detail === "string" ? body.detail : `Could not read the guide (${res.status})`);
+  }
+  return body?.guide ?? null;
+}
+
+function postGuide(path: string, body: object) {
+  return guideRequest(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function getBuildGuide(sessionId: string, variant: number) {
+  return guideRequest(`?session_id=${encodeURIComponent(sessionId)}&variant=${variant}`);
+}
+
+/** Add the game's Build Planner file (.build), or the .zip Mobalytics exports, as this build's guide. */
+export async function uploadBuildGuide(sessionId: string, file: File) {
+  if (file.size > 5_000_000) throw new Error("The file is too large (max 5 MB).");
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("The file could not be read."));
+    reader.readAsDataURL(file);
+  });
+  return postGuide("", {
+    session_id: sessionId,
+    filename: file.name,
+    content_base64: dataUrl.slice(dataUrl.indexOf(",") + 1),
+  });
+}
+
+export function setBuildGuideStage(sessionId: string, stage: number) {
+  return postGuide("/stage", { session_id: sessionId, stage });
+}
+
+export function deleteBuildGuide(sessionId: string) {
+  return guideRequest(`?session_id=${encodeURIComponent(sessionId)}`, { method: "DELETE" });
 }

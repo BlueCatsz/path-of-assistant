@@ -13,11 +13,13 @@ from typing import Any
 from app.item_compare import _POB_TO_PAPERDOLL
 
 _NUMBER = r"\d+(?:\.\d+)?"
-_RANGE = re.compile(rf"(-?)\((-?{_NUMBER})-(-?{_NUMBER})\)")
+RANGE = re.compile(rf"(-?)\((-?{_NUMBER})-(-?{_NUMBER})\)")
 _VALUE = re.compile(rf"-?\(-?{_NUMBER}--?{_NUMBER}\)|-?{_NUMBER}")
 
 # Most prefixes + suffixes a finished item can have: flasks and charms are magic at best
 _MAX_MODS = {"Flask": 2, "Charm": 2}
+# PoB2 does not count flasks and charms as always on, so it cannot tell what their mods give
+SKIP_TYPES = frozenset(_MAX_MODS)
 _DEFAULT_MAX_MODS = 6
 # A mod whose tier PoB2's data cannot tell (crafted, or two mods added together) counts as average
 _UNKNOWN_QUALITY = 0.5
@@ -42,7 +44,7 @@ def _fits(line: str, template: str) -> bool:
     if _signature(line) != _signature(template):
         return False
     for value, part in zip(_VALUE.findall(line.replace(",", "")), _VALUE.findall(template)):
-        roll = _RANGE.fullmatch(part)
+        roll = RANGE.fullmatch(part)
         if roll:
             sign = -1 if roll[1] else 1
             low, high = sorted((sign * float(roll[2]), sign * float(roll[3])))
@@ -53,17 +55,34 @@ def _fits(line: str, template: str) -> bool:
     return True
 
 
+def required_level(mod: dict[str, Any]) -> int:
+    """Character level needed to wear an item with this mod: 80% of the mod's level, as in PoB2."""
+    return int(mod.get("level") or 0) * 4 // 5
+
+
+def mod_families(mods: list[dict[str, Any]]) -> dict[tuple, list[dict[str, Any]]]:
+    """The tiers of each mod: same prefix/suffix, group and text."""
+    families: dict[tuple, list[dict[str, Any]]] = {}
+    for mod in mods:
+        families.setdefault(_family(mod), []).append(mod)
+    return families
+
+
+def _family(mod: dict[str, Any]) -> tuple:
+    return (mod["type"], mod.get("group"), tuple(_signature(t) for t in mod["lines"]))
+
+
+def best_first(family: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(family, key=lambda m: -(m.get("level") or 0))
+
+
 def match_mods(lines: list[str], mods: list[dict[str, Any]], level: int) -> list[dict[str, Any]]:
     """Find the prefix/suffix and tier of each explicit line.
 
-    Tier 1 is the best tier of that mod on this base. ``best_tier`` is the best one an item of
-    ``level`` can have. A hybrid mod needs all its lines, and is tried before single-line mods.
+    Tier 1 is the best tier of that mod on this base. ``best_tier`` is the best one a character of
+    ``level`` can wear. A hybrid mod needs all its lines, and is tried before single-line mods.
     """
-    families: dict[tuple, list[dict[str, Any]]] = {}
-    for mod in mods:
-        key = (mod["type"], mod.get("group"), tuple(_signature(t) for t in mod["lines"]))
-        families.setdefault(key, []).append(mod)
-
+    families = mod_families(mods)
     left = list(lines)
     found: list[tuple[int, dict[str, Any]]] = []
     used_groups: set[Any] = set()
@@ -78,10 +97,11 @@ def match_mods(lines: list[str], mods: list[dict[str, Any]], level: int) -> list
                 break
             taken.append(hit)
         else:
-            key = (mod["type"], mod.get("group"), tuple(_signature(t) for t in mod["lines"]))
-            levels = sorted({m.get("level") or 0 for m in families[key]}, reverse=True)
+            family = families[_family(mod)]
+            levels = sorted({m.get("level") or 0 for m in family}, reverse=True)
             mod_level = mod.get("level") or 0
-            reachable = [lv for lv in levels if lv <= max(level, mod_level)]
+            wearable = {m.get("level") or 0 for m in family if required_level(m) <= level}
+            reachable = [lv for lv in levels if lv in wearable or lv <= mod_level]
             found.append((lines.index(taken[0]), {
                 "type": mod["type"], "affix": mod.get("affix") or "", "lines": taken,
                 "tier": levels.index(mod_level) + 1, "tiers": len(levels),
@@ -121,7 +141,22 @@ def removal_impact(base: dict[str, Any], without: dict[str, Any] | None, dps_sta
     return out
 
 
-def rate_item(entry: dict[str, Any], base: dict[str, Any], level: int, dps_stat: str) -> dict[str, Any]:
+def _mark_unused_mods(
+    mods: list[dict[str, Any]], lines: list[str], slot: str, base: dict[str, Any], dps_stat: str, try_mods: Any
+) -> None:
+    """Set ``used`` to False on each mod whose removal changes nothing PoB2 tracks."""
+    variants = [lines] + [[ln for ln in lines if ln not in m["lines"]] for m in mods]
+    results = try_mods(slot, variants) if try_mods and mods else None
+    # Only trust the rebuilt item when it gives the same character as the real one
+    if not results or not results[0] or removal_impact(base, results[0], dps_stat):
+        return
+    for mod, without in zip(mods, results[1:]):
+        mod["used"] = removal_impact(base, without, dps_stat) != []
+
+
+def rate_item(
+    entry: dict[str, Any], base: dict[str, Any], level: int, dps_stat: str, try_mods: Any = None
+) -> dict[str, Any]:
     impact = removal_impact(base, entry.get("without"), dps_stat)
     rarity = str(entry.get("rarity") or "").upper()
     result: dict[str, Any] = {
@@ -140,24 +175,30 @@ def rate_item(entry: dict[str, Any], base: dict[str, Any], level: int, dps_stat:
 
     # PoB2 hands empty Lua tables over as [] or {}
     lines = list(entry.get("explicits") or [])
-    mods = match_mods(lines, list(entry.get("mods") or []), max(level, int(entry.get("item_level") or 0)))
+    mods = match_mods(lines, list(entry.get("mods") or []), level)
+    if str(entry.get("type")) not in SKIP_TYPES:
+        _mark_unused_mods(mods, lines, str(entry.get("slot")), base, dps_stat, try_mods)
     result["mods"] = mods
     limit = _MAX_MODS.get(str(entry.get("type")), _DEFAULT_MAX_MODS)
-    score = min(1.0, sum(_UNKNOWN_QUALITY if m["quality"] is None else m["quality"] for m in mods) / limit)
+    score = min(1.0, sum(
+        _UNKNOWN_QUALITY if m["quality"] is None else m["quality"] for m in mods if m.get("used", True)
+    ) / limit)
     rating = next(name for floor, name in _RATINGS if score >= floor)
 
     reasons = [f"{min(len(mods), limit)} of {limit} possible mods"]
-    known = [m for m in mods if m["quality"] is not None]
+    unused = sum(not m.get("used", True) for m in mods)
+    if unused:
+        reasons.append(f"{unused} of them change no DPS, defence or resistance in PoB2, so they do not count")
+    known = [m for m in mods if m.get("used", True) and m["quality"] is not None]
     if known:
         weakest = min(known, key=lambda m: m["quality"])
         if weakest["tier"] > weakest["best_tier"]:
             reasons.append(
-                f"Weakest roll: {weakest['lines'][0]} (T{weakest['tier']}, T{weakest['best_tier']} is possible at your level)"
+                f"Weakest roll: {weakest['lines'][0]} (T{weakest['tier']}, T{weakest['best_tier']} can be worn at your level)"
             )
         else:
-            reasons.append("Every mod with a known tier is the best one possible at your level")
-    # PoB2 does not count flasks and charms as always on, so "no change" says nothing about them
-    if impact == [] and str(entry.get("type")) not in _MAX_MODS:
+            reasons.append("Every mod with a known tier is the best one you can wear at your level")
+    if impact == [] and str(entry.get("type")) not in SKIP_TYPES:
         reasons.append("PoB2 sees no change to DPS, defences or resistances without it")
         if rating in ("Excellent", "Good"):
             rating = "OK"
@@ -165,10 +206,13 @@ def rate_item(entry: dict[str, Any], base: dict[str, Any], level: int, dps_stat:
     return result
 
 
-def rate_equipped_items(audit: dict[str, Any]) -> dict[str, Any]:
-    """Turn a ``pob_engine.audit_items`` result into one rating per paperdoll slot."""
+def rate_equipped_items(audit: dict[str, Any], try_mods: Any = None) -> dict[str, Any]:
+    """Turn a ``pob_engine.audit_items`` result into one rating per paperdoll slot.
+
+    ``try_mods(slot, variants)`` lets PoB2 tell which mods do nothing for this build.
+    """
     base = audit.get("base") or {}
     level = int(audit.get("level") or 1)
     dps_stat = str(audit.get("dps_stat") or "CombinedDPS")
-    items = [rate_item(s, base, level, dps_stat) for s in audit.get("slots") or []]
+    items = [rate_item(s, base, level, dps_stat, try_mods) for s in audit.get("slots") or []]
     return {"level": level, "items": [i for i in items if i["slot"]]}

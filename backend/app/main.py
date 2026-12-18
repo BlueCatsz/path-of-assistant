@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import ctypes
 import hashlib
 import functools
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
+import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -23,6 +25,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator, Validat
 
 from app.agent import stream_poe2_chat
 from app.app_settings import router as app_settings_router
+from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
 from app.cache import cache
 from app.config import get_settings
 from app.item_compare import SLOT_LABELS, character_unavailable, compare_item_against_build, normalise_slot
@@ -34,6 +37,7 @@ from app.item_translate import (
     translate_item_offline,
     translate_item_to_english,
 )
+from app.item_upgrades import find_upgrades
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build
 from app.overlay_state import overlay_hub
 from app.passive_tree import get_passive_tree
@@ -48,6 +52,7 @@ from app.pob_parser import (
     rebuild_build_from_xml,
 )
 from app.sessions import session_store
+from app.tools.trade import build_trade_search_link
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -176,6 +181,26 @@ class ItemRatingsRequest(BaseModel):
     session_id: str = Field(..., min_length=1)
 
 
+class TradeLinkRequest(BaseModel):
+    url: str = Field(..., max_length=8000)
+
+
+class ItemUpgradeRequest(ItemRatingsRequest):
+    # A paperdoll slot such as "leftRing"
+    slot: str = Field(..., min_length=1, max_length=40)
+
+
+class GuideUploadRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=100)
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_base64: str = Field(..., min_length=1, max_length=MAX_UPLOAD_BYTES * 4 // 3 + 8)
+
+
+class GuideStageRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=100)
+    stage: int = Field(..., ge=0)
+
+
 class OverlayCompareRequest(BaseModel):
     raw_text: str = Field(..., min_length=1, max_length=20000)
     session_id: str | None = None
@@ -300,10 +325,9 @@ async def parse_item_endpoint(req: ParseItemRequest):
     return {"count": len(items), "items": items}
 
 
-@app.post("/api/item-ratings")
-async def item_ratings_endpoint(req: ItemRatingsRequest):
-    """Rate every equipped item of a session's PoB2 build with the user's installed PoB2."""
-    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
+def _session_build_xml(session_id: str) -> str:
+    """The PoB2 XML of a session's build; an HTTP error says why there is none."""
+    session = session_store.get_session(session_id, include_messages=False, include_build=True)
     if not session:
         raise HTTPException(status_code=404, detail="That session does not exist.")
     loaded_build = session.get("loaded_build")
@@ -313,6 +337,10 @@ async def item_ratings_endpoint(req: ItemRatingsRequest):
     if not build_xml:
         code = "no_pob2_snapshot" if _is_pob2_build(loaded_build) else "not_pob2_build"
         raise HTTPException(status_code=400, detail=character_unavailable(code)["message"])
+    return build_xml
+
+
+async def _audit_items(build_xml: str) -> dict[str, Any]:
     if not pob_engine.available():
         why = getattr(pob_engine, "unavailable_reason", lambda: None)() or {"code": "pob2_not_installed"}
         reason = character_unavailable(why["code"], detail=why.get("error"), retry_in_s=why.get("retry_in_s"))
@@ -320,8 +348,79 @@ async def item_ratings_endpoint(req: ItemRatingsRequest):
     audit = await asyncio.to_thread(pob_engine.audit_items, build_xml)
     if not audit:
         detail = str(getattr(pob_engine, "last_error", "") or "").strip()
-        raise HTTPException(status_code=502, detail=detail or "PoB2 could not rate the items of this build.")
-    return rate_equipped_items(audit)
+        raise HTTPException(status_code=502, detail=detail or "PoB2 could not check the items of this build.")
+    return audit
+
+
+@app.post("/api/item-ratings")
+async def item_ratings_endpoint(req: ItemRatingsRequest):
+    """Rate every equipped item of a session's PoB2 build with the user's installed PoB2."""
+    build_xml = _session_build_xml(req.session_id)
+    audit = await _audit_items(build_xml)
+    return await asyncio.to_thread(rate_equipped_items, audit, functools.partial(pob_engine.try_mods, build_xml))
+
+
+@app.post("/api/item-upgrade")
+async def item_upgrade_endpoint(req: ItemUpgradeRequest):
+    """The most helpful mods for one paperdoll slot with a trade search link; null when nothing is clearly better."""
+    build_xml = _session_build_xml(req.session_id)
+    audit = await _audit_items(build_xml)
+    found = await asyncio.to_thread(
+        find_upgrades, audit, functools.partial(pob_engine.try_mods, build_xml), req.slot
+    )
+    if not found:
+        return {"upgrade": None}
+    upgrade = found[0]
+    link = await build_trade_search_link(upgrade.pop("trade_spec"))
+    # A search that lost a filter would show items that do not fit: better no link
+    upgrade["trade_url"] = None if link.get("unresolved") else link.get("url")
+    return {"upgrade": upgrade}
+
+
+def _guide_session(session_id: str) -> dict[str, Any]:
+    session = session_store.get_session(session_id, include_messages=False, include_build=True)
+    if not session:
+        raise HTTPException(status_code=404, detail="That session does not exist.")
+    return session
+
+
+@app.get("/api/build-guide")
+async def get_build_guide_endpoint(session_id: str = Query(..., max_length=100), variant: int = Query(0, ge=0)):
+    """The guide added to this build, with each wanted stat checked against the equipped items."""
+    session = _guide_session(session_id)
+    guide = session_store.get_guide(session)
+    return {"guide": guide_view(guide, session.get("loaded_build"), variant) if guide else None}
+
+
+@app.post("/api/build-guide")
+async def upload_build_guide_endpoint(req: GuideUploadRequest):
+    """Add a .build file or a Mobalytics .zip as this build's guide."""
+    session = _guide_session(req.session_id)
+    try:
+        content = base64.b64decode(req.content_base64, validate=True)
+        guide = await asyncio.to_thread(parse_guide, req.filename, content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    guide["stage"] = suggest_stage(guide, build_level(session.get("loaded_build")))
+    session_store.set_guide(session, guide)
+    return {"guide": guide_view(guide, session.get("loaded_build"))}
+
+
+@app.post("/api/build-guide/stage")
+async def set_build_guide_stage_endpoint(req: GuideStageRequest):
+    session = _guide_session(req.session_id)
+    guide = session_store.get_guide(session)
+    if not guide or req.stage >= len(guide["stages"]):
+        raise HTTPException(status_code=404, detail="That guide stage does not exist.")
+    guide["stage"] = req.stage
+    session_store.set_guide(session, guide)
+    return {"guide": guide_view(guide, session.get("loaded_build"))}
+
+
+@app.delete("/api/build-guide")
+async def delete_build_guide_endpoint(session_id: str = Query(..., max_length=100)):
+    session_store.set_guide(_guide_session(session_id), None)
+    return {"guide": None}
 
 
 @app.get("/api/sessions")
@@ -1529,6 +1628,19 @@ def _find_running_overlay_hwnd() -> int:
         return int(user32.FindWindowW(None, "Path of Assistant Overlay") or 0)
     except Exception:
         return 0
+
+
+@app.post("/api/open-trade-link", dependencies=[Depends(_same_site_request)])
+async def open_trade_link_endpoint(req: TradeLinkRequest):
+    """Open a trade search in the user's default browser; the app itself may run in another browser's window."""
+    link = urlsplit(req.url)
+    if link.scheme != "https" or link.netloc != "www.pathofexile.com" or not link.path.startswith("/trade2/"):
+        raise HTTPException(status_code=400, detail="Only links to the official trade site can be opened.")
+    try:
+        opened = await asyncio.to_thread(webbrowser.open, req.url)
+    except Exception:
+        opened = False
+    return {"opened": bool(opened)}
 
 
 @app.post("/api/overlay/launch", dependencies=[Depends(_same_site_request)])

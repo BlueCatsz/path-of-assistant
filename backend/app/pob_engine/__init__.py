@@ -34,6 +34,8 @@ COMPARE_TIMEOUT_S = 10.0
 EQUIP_TIMEOUT_S = 30.0
 # An audit runs one removal calculation per equipped item
 AUDIT_TIMEOUT_S = 30.0
+# One calculation per variant
+TRY_MODS_TIMEOUT_S = 60.0
 # After PoB2 fails to start (e.g. a PoB2 update changed its internals) stop retrying for a while,
 # so every in-game Ctrl+C does not wait on a doomed boot.
 FAILURE_BACKOFF_S = 600.0
@@ -310,6 +312,22 @@ class PobEngine:
         if not build_xml or not self.available():
             return None
         return self._run_item_op(build_xml, {"op": "audit"}, AUDIT_TIMEOUT_S, "audit")
+
+    def try_mods(self, build_xml: str, slot: str, variants: list[list[str]]) -> list[dict[str, Any] | None] | None:
+        """Stats of ``build_xml`` with the item in ``slot`` rebuilt from each list of explicit mod lines.
+
+        The base, quality, runes and implicits stay. One answer per variant; None for a variant PoB2
+        could not calculate.
+        """
+        if not build_xml or not variants or not self.available():
+            return None
+        result = self._run_item_op(
+            build_xml, {"op": "try_mods", "slot": slot, "variants": variants}, TRY_MODS_TIMEOUT_S, "try mods on"
+        )
+        results = (result or {}).get("results")
+        if not isinstance(results, list) or len(results) != len(variants):
+            return None
+        return [r or None for r in results]
 
     def equip_item(self, build_xml: str, item_text: str, slot: str) -> dict[str, Any] | None:
         """Put ``item_text`` into ``slot`` (a PoB2 slot name such as "Ring 2") of ``build_xml``.

@@ -60,6 +60,7 @@ import {
   syncLocalPoB2Build,
   undoOverlayLocalChanges,
   updateSession,
+  openTradeLink,
 } from "@/lib/api";
 import BuildMemoryModal from "./BuildMemoryModal";
 import EquipmentPaperdoll from "./EquipmentPaperdoll";
@@ -71,6 +72,7 @@ import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
 import SkillsGrid from "./SkillsGrid";
+import { resourceWarnings } from "@/lib/resourceWarnings";
 
 interface UIMessage {
   id: string;
@@ -432,6 +434,12 @@ export default function ChatInterface() {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [messages]);
+
+  // A chat opens at its latest message
+  useLayoutEffect(() => {
+    const container = messagesContainerRef.current;
+    if (container) container.scrollTop = container.scrollHeight;
+  }, [activeSessionId]);
 
   const visibleMessages = useMemo(
     () => messages.slice(-visibleCount),
@@ -1333,8 +1341,8 @@ export default function ChatInterface() {
       {buildStageOpen && (
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Bar + Build Import */}
-          <header className="border-b border-[#2a1618] bg-[#090607]/90 px-4 py-2.5 backdrop-blur-md">
-            <div className="flex flex-wrap items-center gap-2.5">
+          <header className="[container-type:inline-size] border-b border-[#2a1618] bg-[#090607]/90 px-4 py-2.5 backdrop-blur-md">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setSidebarOpen((v) => !v)}
                 className="rounded border border-[#3a1e20] bg-[#130a0b] p-1.5 text-[#d1c5be] transition hover:border-[#7a2a2e]"
@@ -1347,12 +1355,12 @@ export default function ChatInterface() {
                 <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2c2c] bg-[#1b0b0c] font-display text-xs font-bold text-[#dfba78]">
                   II
                 </div>
-                <span className="hidden font-display text-sm font-semibold text-[#f3e9dc] lg:inline">
+                <span className="hidden font-display text-sm font-semibold text-[#f3e9dc] [@container(min-width:820px)]:inline">
                   PoE 2 Assistant
                 </span>
               </div>
 
-              <form onSubmit={handleLoadMobalytics} className="flex min-w-[200px] flex-1 items-center gap-2">
+              <form onSubmit={handleLoadMobalytics} className="flex min-w-[130px] flex-1 items-center gap-2">
                 <div className="relative flex-1">
                   <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#806866]" />
                   <input
@@ -1378,7 +1386,7 @@ export default function ChatInterface() {
                 title="Reload your latest local Path of Building 2 XML save (Ctrl+S)"
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
-                <span className="hidden lg:inline">Refresh PoB2</span>
+                <span className="hidden [@container(min-width:700px)]:inline">Refresh PoB2</span>
               </button>
 
               <button
@@ -1392,17 +1400,17 @@ export default function ChatInterface() {
                 ) : (
                   <Layers className="h-3.5 w-3.5 text-[#dfba78]" />
                 )}
-                <span className="hidden lg:inline">{overlayStatus || "Overlay"}</span>
+                <span className="hidden [@container(min-width:700px)]:inline">{overlayStatus || "Overlay"}</span>
               </button>
 
               <button
                 onClick={() => setMemoryModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                title={memSummary ? `Pinned build memory: ${memSummary}` : "Pinned build memory"}
+                aria-label="Memory"
               >
                 <BookmarkCheck className="h-3.5 w-3.5" />
-                <span className="hidden xl:inline">
-                  {memSummary ? `Memory: ${memSummary}` : "Memory"}
-                </span>
+                <span className="hidden [@container(min-width:820px)]:inline">Memory</span>
               </button>
 
               <button
@@ -1420,7 +1428,7 @@ export default function ChatInterface() {
                 title="Hide visual build panel and expand chat"
               >
                 <X className="h-3.5 w-3.5" />
-                <span className="hidden xl:inline">Hide</span>
+                <span className="hidden [@container(min-width:820px)]:inline">Hide</span>
               </button>
             </div>
 
@@ -1489,15 +1497,17 @@ export default function ChatInterface() {
                     ))}
                   </div>
                 )}
-                <a
-                  href={loadedBuild.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded border border-[#3a1c1e] bg-[#140a0b] px-2 py-1 text-[11px] text-[#e2b66d] hover:border-[#8f2929]"
-                >
-                  <span className="max-w-[150px] truncate">{loadedBuild.title}</span>
-                  <ExternalLink className="h-3 w-3 shrink-0" />
-                </a>
+                {loadedBuild.url.startsWith("http") && (
+                  <a
+                    href={loadedBuild.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded border border-[#3a1c1e] bg-[#140a0b] px-2 py-1 text-[11px] text-[#e2b66d] hover:border-[#8f2929]"
+                  >
+                    <span className="max-w-[150px] truncate">{loadedBuild.title}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                )}
               </div>
             )}
           </div>
@@ -1599,6 +1609,15 @@ export default function ChatInterface() {
                   </button>
                 </span>
               )}
+              {resourceWarnings(loadedBuild.pob_stats).map((warning) => (
+                <span
+                  key={warning.text}
+                  title={warning.detail}
+                  className="cursor-help rounded border border-[#7a4a1e] bg-[#1c1008] px-1.5 py-0.5 text-[10px] font-semibold text-[#f0a35c]"
+                >
+                  {warning.text}
+                </span>
+              ))}
               {loadedBuild.pob_config && (loadedBuild.pob_config.resistance_penalty != null || loadedBuild.pob_config.enemy_is_boss) && (
                 <div className="ml-auto flex items-center gap-1.5 text-[10px] text-[#9c8985]">
                   {loadedBuild.pob_config.resistance_penalty != null && (
@@ -1680,10 +1699,13 @@ export default function ChatInterface() {
               <EquipmentPaperdoll
                 items={activeVariant.items}
                 sessionId={activeSessionId}
+                variantIdx={activeVariantIdx}
                 onSelectElement={attachElement}
               />
             ) : (
               <SkillsGrid
+                sessionId={activeSessionId}
+                variantIdx={activeVariantIdx}
                 skills={activeVariant.skills}
                 gemRequirements={activeVariant.gem_requirements}
                 onSelectElement={attachElement}
@@ -2068,6 +2090,7 @@ export default function ChatInterface() {
                             <a
                               key={src.url}
                               href={src.url}
+                              onClick={(e) => void openTradeLink(e, src.url)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${domainBadgeClass(

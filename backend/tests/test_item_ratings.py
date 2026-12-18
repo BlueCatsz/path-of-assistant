@@ -22,6 +22,29 @@ MODS = [
 ]
 
 
+def test_wearable_tiers_follow_the_80_percent_level_requirement():
+    # A level 60 mod needs level 48 to wear
+    assert match_mods(["+25 to maximum Life"], MODS, level=47)[0]["best_tier"] == 2
+    assert match_mods(["+25 to maximum Life"], MODS, level=48)[0]["best_tier"] == 1
+
+
+def test_mods_pob2_sees_no_use_for_do_not_count():
+    lines = ["45% increased Physical Damage", "+25 to maximum Life"]
+    weaker = {**BASE, "CombinedDPS": 900}
+
+    def try_mods(slot, variants):
+        assert variants[0] == lines
+        return [BASE if "45% increased Physical Damage" in v else weaker for v in variants]
+
+    audit = {"level": 30, "base": BASE, "slots": [_slot("Weapon 1", explicits=lines, without=weaker)]}
+    item = rate_equipped_items(audit, try_mods)["items"][0]
+    assert [m["used"] for m in item["mods"]] == [True, False]
+    assert "1 of them change no DPS" in item["reasons"][1]
+    # A rebuilt item that does not match the real one proves nothing
+    item = rate_equipped_items(audit, lambda s, v: [weaker] * len(v))["items"][0]
+    assert not any("used" in m for m in item["mods"])
+
+
 def test_tier_is_global_but_quality_is_measured_at_the_characters_level():
     mod = match_mods(["+25 to maximum Life"], MODS, level=30)[0]
     assert (mod["type"], mod["tier"], mod["tiers"], mod["best_tier"], mod["quality"]) == ("Prefix", 2, 3, 2, 1.0)

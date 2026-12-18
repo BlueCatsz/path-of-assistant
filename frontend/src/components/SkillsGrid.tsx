@@ -1,10 +1,14 @@
 "use client";
 
-import { GripVertical } from "lucide-react";
-import { AttachedBuildElement, MobalyticsSkill } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { BookOpen, GripVertical } from "lucide-react";
+import { AttachedBuildElement, GuideSkill, MobalyticsSkill, getBuildGuide } from "@/lib/api";
+import { HAVE } from "./ItemAdvicePopover";
 import { DRAG_MIME } from "./MobalyticsPanel";
 
 interface SkillsGridProps {
+  sessionId: string | null;
+  variantIdx: number;
   skills: MobalyticsSkill[];
   gemRequirements?: { str?: number; dex?: number; int?: number };
   onSelectElement: (el: AttachedBuildElement) => void;
@@ -18,11 +22,68 @@ function gemLevelLabel(gem: { level?: number | null; quality?: number | null }):
   return parts.join(" · ");
 }
 
+/** The guide's skills, closed until the player opens it. */
+function GuideSkills({ skills }: { skills: GuideSkill[] }) {
+  const now = skills.filter((s) => s.from_level === null);
+  const used = now.filter((s) => s.have === "yes").length;
+  return (
+    <details className="rounded-lg border border-[#2c1517] bg-[#0e0809]/90 text-xs">
+      <summary className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-[#dfba78]">
+        <BookOpen className="h-3.5 w-3.5" />
+        Your guide&apos;s skills
+        <span className="text-[#9c8985]">
+          you use {used} of {now.length}
+        </span>
+      </summary>
+      <div className="grid gap-x-6 gap-y-3 border-t border-[#261315] px-4 py-3 sm:grid-cols-2 lg:grid-cols-3">
+        {skills.map((skill, i) => (
+          <div key={i}>
+            <div className="flex items-center gap-2 font-semibold text-[#f3e8dc]" title={HAVE[skill.have].label}>
+              {HAVE[skill.have].icon}
+              {skill.name}
+              {skill.from_level !== null && (
+                <span className="font-normal text-[#f0a35c]">from level {skill.from_level}</span>
+              )}
+            </div>
+            {skill.supports.map((support, j) => (
+              <div
+                key={j}
+                className="ml-5 mt-0.5 flex items-center gap-2 text-[#cfc3bc]"
+                title={support.have === "partly" ? "You use another tier of this gem" : HAVE[support.have].label}
+              >
+                {HAVE[support.have].icon}
+                {support.name}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 export default function SkillsGrid({
+  sessionId,
+  variantIdx,
   skills,
   gemRequirements,
   onSelectElement,
 }: SkillsGridProps) {
+  const [guideSkills, setGuideSkills] = useState<GuideSkill[]>([]);
+
+  useEffect(() => {
+    let current = true;
+    setGuideSkills([]);
+    if (sessionId) {
+      getBuildGuide(sessionId, variantIdx)
+        .then((guide) => current && setGuideSkills(guide?.skills ?? []))
+        .catch(() => {});
+    }
+    return () => {
+      current = false;
+    };
+  }, [skills, sessionId, variantIdx]);
+
   const makeSkillElement = (skill: MobalyticsSkill): AttachedBuildElement => ({
     kind: "skill",
     name: skill.name,
@@ -62,6 +123,8 @@ export default function SkillsGrid({
           Drag or click a skill card to ask in chat
         </span>
       </div>
+
+      {guideSkills.length > 0 && <GuideSkills skills={guideSkills} />}
 
       {/* 3-Column Skill & Support Gem Cards */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -138,6 +138,12 @@ local function currentBuild()
 end
 
 function poa_load_build(xmlText)
+	-- PoB2 keeps the previous build's tabs when it cannot read the new XML: drop them first, so a
+	-- failed load is an error and never the last character's items and stats
+	local previous = currentBuild()
+	if previous then
+		previous.itemsTab, previous.calcsTab = nil, nil
+	end
 	mainObject.main:SetMode("BUILD", false, "Path of Assistant", xmlText)
 	runCallback("OnFrame")
 	local build = currentBuild()
@@ -340,7 +346,7 @@ function poa_audit()
 				type = item.type,
 				item_level = item.itemLevel,
 				explicits = explicitLines(item),
-				mods = item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC" and rollableMods(item) or { },
+				mods = rollableMods(item),
 			}
 			local ok, output = pcall(calcFunc, { repSlotName = slotName, repItem = nil }, useFullDPS)
 			if ok and type(output) == "table" then
@@ -357,4 +363,60 @@ function poa_audit()
 		base = auditStats(base),
 		slots = slots,
 	})
+end
+
+-- The equipped item as a rare without explicit mods: same base, quality, runes and implicits
+local function bareItemText(item)
+	local out = { "Rarity: RARE", "Target", item.baseName }
+	local keep = { ["Base Type Id"] = true, ["Quality"] = true, ["Sockets"] = true, ["Rune"] = true,
+		["Item Level"] = true, ["Catalyst"] = true, ["CatalystQuality"] = true }
+	local implicitsLeft
+	for line in item:BuildRaw():gmatch("[^\n]+") do
+		if implicitsLeft then
+			if implicitsLeft <= 0 then break end
+			implicitsLeft = implicitsLeft - 1
+			out[#out + 1] = line
+		else
+			local count = line:match("^Implicits: (%d+)$")
+			if count then
+				implicitsLeft = tonumber(count)
+				out[#out + 1] = line
+			elseif keep[line:match("^([%a ]+): ") or ""] then
+				out[#out + 1] = line
+			end
+		end
+	end
+	return table.concat(out, "\n")
+end
+
+-- Stats of the build with the item in one slot rebuilt from other explicit mods.
+-- argText is JSON: { slot = "<PoB2 slot name>", variants = { { "<mod line>", ... }, ... } }.
+-- Mod lines may hold ranges; "{range:0.5}" in front picks the roll. The loaded build is not changed.
+function poa_try_mods(argText)
+	local args = json.decode(argText)
+	local build = currentBuild()
+	if not build or not build.itemsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	local slot = type(args) == "table" and build.itemsTab.slots[args.slot or ""]
+	local item = slot and build.itemsTab.items[slot.selItemId]
+	if not item or not item.base or type(args.variants) ~= "table" then
+		return json.encode({ ok = false, error = "There is no item to try mods on in this slot." })
+	end
+	local bare = bareItemText(item)
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
+	local results = { }
+	for i, lines in ipairs(args.variants) do
+		results[i] = false
+		local ok, output = pcall(function()
+			local candidate = new("Item"):Item(bare .. (#lines > 0 and "\n" or "") .. table.concat(lines, "\n"))
+			if not candidate.base then return nil end
+			return calcFunc({ repSlotName = args.slot, repItem = candidate }, useFullDPS)
+		end)
+		if ok and type(output) == "table" then
+			results[i] = auditStats(output)
+		end
+	end
+	return json.encode({ ok = true, results = results })
 end
