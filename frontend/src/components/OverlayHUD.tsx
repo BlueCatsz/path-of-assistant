@@ -36,6 +36,7 @@ import {
   equipOverlayItem,
   getOverlayEventsUrl,
   getOverlayState,
+  stopChatTurn,
   streamChat,
   syncLocalPoB2Build,
   undoOverlayLocalChanges,
@@ -145,6 +146,7 @@ export default function OverlayHUD() {
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
   const [attachCompared, setAttachCompared] = useState<boolean>(true);
   const abortRef = useRef<AbortController | null>(null);
+  const turnIdRef = useRef<string | null>(null);
   const { attach: chatScrollRef, follow: followChat } = useKeptScroll(messages);
   const isDraggingOpacityRef = useRef<boolean>(false);
   const opacitySaveTimerRef = useRef<number | null>(null);
@@ -706,6 +708,8 @@ export default function OverlayHUD() {
 
       const controller = new AbortController();
       abortRef.current = controller;
+      const turnId = crypto.randomUUID();
+      turnIdRef.current = turnId;
 
       try {
         await streamChat(
@@ -738,7 +742,9 @@ export default function OverlayHUD() {
           controller.signal,
           selectedSessionId || undefined,
           attachedElements.length > 0 ? attachedElements : undefined,
-          loadedBuildForChat
+          loadedBuildForChat,
+          undefined,
+          turnId
         );
       } catch (err) {
         if ((err as Error)?.name !== "AbortError") {
@@ -1307,7 +1313,10 @@ export default function OverlayHUD() {
               {isStreaming ? (
                 <button
                   type="button"
-                  onClick={() => abortRef.current?.abort()}
+                  onClick={() => {
+                    if (turnIdRef.current) void stopChatTurn(turnIdRef.current);
+                    abortRef.current?.abort();
+                  }}
                   className="rounded-md border border-rose-500/50 bg-rose-600/20 p-2 text-rose-200 hover:bg-rose-600/30"
                   title="Stop generation"
                 >

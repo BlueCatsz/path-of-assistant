@@ -367,6 +367,13 @@ export async function parseMobalyticsBuild(
   return res.json();
 }
 
+/** End a turn on the server. Aborting the stream alone leaves it running so its reply is saved. */
+export async function stopChatTurn(turnId: string): Promise<void> {
+  await fetch(`${API_BASE}/api/chat/stop/${encodeURIComponent(turnId)}`, { method: "POST" }).catch(
+    () => {}
+  );
+}
+
 export async function streamChat(
   messages: ChatMessagePayload[],
   mode: ModelMode,
@@ -376,7 +383,8 @@ export async function streamChat(
   sessionId?: string | null,
   attachedElements?: AttachedBuildElement[],
   loadedBuildContext?: Record<string, unknown> | null,
-  images?: string[]
+  images?: string[],
+  turnId?: string
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/chat`, {
     method: "POST",
@@ -389,6 +397,7 @@ export async function streamChat(
       attached_elements: attachedElements && attachedElements.length > 0 ? attachedElements : null,
       loaded_build: loadedBuildContext || null,
       images: images && images.length > 0 ? images : null,
+      turn_id: turnId || null,
     }),
     signal,
   });

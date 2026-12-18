@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -124,6 +125,7 @@ class _HangingProcess:
     def __init__(self) -> None:
         self.stdin, self.stdout, self.stderr = _Stdin(), _Silent(), _Silent()
         self.returncode: int | None = None
+        self.pid = -1
 
     async def wait(self) -> int | None:
         return self.returncode
@@ -148,7 +150,7 @@ def test_cancelled_cli_turn_kills_its_process(provider: str):
             ):
                 pass
 
-        with patch("asyncio.create_subprocess_exec", side_effect=spawn):
+        with patch("asyncio.create_subprocess_exec", side_effect=spawn), patch("app.agent.subprocess.run"):
             task = asyncio.create_task(consume())
             await asyncio.sleep(0.05)
             task.cancel()
@@ -229,3 +231,63 @@ def test_a_second_question_waits_for_the_answer_still_running(store: SessionStor
     assert [(m["role"], m["content"]) for m in msgs] == [
         ("user", "Q1"), ("assistant", "Answer to 1"), ("user", "Q2"), ("assistant", "Answer to 2"),
     ]
+
+
+def test_stop_ends_only_the_stopped_turn_and_frees_the_chat(store: SessionStore):
+    sid = store.create_session()["id"]
+    cancelled: list[str] = []
+
+    async def cli_turn(**kw):
+        question = "Q" + kw["prompt"].rsplit("Q", 1)[-1][:1]
+        yield {"type": "token", "text": f"Answer to {question}"}
+        if question == "Q1":
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                cancelled.append(question)
+                raise
+        yield {"type": "_turn_result", "conversation_id": "c-1", "response": "", "streamed_any_delta": True}
+
+    def body(q: str) -> bytes:
+        return json.dumps(
+            {"messages": [{"role": "user", "content": q}], "session_id": sid, "turn_id": f"turn-{q}"}
+        ).encode()
+
+    async def _go() -> None:
+        with (
+            patch("app.agent.get_settings", return_value=Settings(_env_file=None, cli_provider="claude")),
+            patch("app.agent.shutil.which", side_effect=lambda b: f"/bin/{b}"),
+            patch("app.agent._run_cli_turn", side_effect=cli_turn),
+        ):
+            await _post_chat_and_leave_after_first_token(body("Q1"))
+            second = asyncio.create_task(_post_chat(body("Q2")))
+            await asyncio.sleep(0.05)
+            assert await main_mod.stop_chat_turn_endpoint("turn-Q1") == {"stopped": True}
+            await asyncio.wait_for(second, timeout=5)
+            # A stop that arrives after the turn ended does nothing
+            assert await main_mod.stop_chat_turn_endpoint("turn-Q1") == {"stopped": False}
+
+    asyncio.run(_go())
+
+    assert cancelled == ["Q1"]
+    assert [(m["role"], m["content"]) for m in store.get_messages(sid)] == [
+        ("user", "Q1"), ("user", "Q2"), ("assistant", "Answer to Q2"),
+    ]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows starts the CLIs through .cmd shims")
+def test_killing_a_cmd_shim_ends_the_cli_behind_it(tmp_path: Path):
+    child = tmp_path / "child.py"
+    child.write_text("import time\nprint('ready', flush=True)\ntime.sleep(30)\n", encoding="utf-8")
+    shim = tmp_path / "cli.cmd"
+    shim.write_text(f'@echo off\n"{sys.executable}" "{child}"\n', encoding="utf-8")
+
+    async def _go() -> None:
+        proc = await asyncio.create_subprocess_exec(str(shim), stdout=asyncio.subprocess.PIPE)
+        assert (await proc.stdout.readline()).strip() == b"ready"
+        agent._kill_cli(proc)
+        # The child holds the pipe open for as long as it lives
+        assert await asyncio.wait_for(proc.stdout.read(), timeout=10) == b""
+        await proc.wait()
+
+    asyncio.run(_go())
