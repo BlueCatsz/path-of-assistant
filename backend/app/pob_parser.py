@@ -383,6 +383,10 @@ def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
     return structured
 
 
+# PoB2 omits settings left at their default from the XML; its default penalty is "Endgame (-60%)"
+POB_DEFAULT_RESISTANCE_PENALTY = -60
+
+
 def _parse_pob_config(root: ET.Element) -> dict[str, Any]:
     """Extract active PoB2 <Config> settings (Act/resistance penalty, enemy level, boss, charges, etc.)."""
     config_el = root.find("Config")
@@ -418,12 +422,9 @@ def _parse_pob_config(root: ET.Element) -> dict[str, Any]:
             if sval:
                 inputs[name] = sval
 
-    if not inputs:
-        return {}
-
     summary: dict[str, Any] = {
         "title": (target_set.attrib.get("title") if target_set is not None else "") or "Default",
-        "resistance_penalty": inputs.get("resistancePenalty"),
+        "resistance_penalty": inputs.get("resistancePenalty", POB_DEFAULT_RESISTANCE_PENALTY),
         "enemy_level": inputs.get("enemyLevel"),
         "enemy_is_boss": inputs.get("enemyIsBoss"),
         "inputs": inputs,
