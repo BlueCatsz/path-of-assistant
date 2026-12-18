@@ -1166,7 +1166,9 @@ def _looks_turkish(text: str) -> bool:
     text = text or ""
     if _TURKISH_CHARS_RE.search(text):
         return True
-    return len(_TURKISH_WORDS_RE.findall(text)) >= 2
+    # Distinct words: one repeated word proves nothing, and "build" is as much English as Turkish
+    words = {w.lower() for w in _TURKISH_WORDS_RE.findall(text)} - {"build"}
+    return len(words) >= 2
 
 
 def _language_directive(latest_user_text: str) -> str:
