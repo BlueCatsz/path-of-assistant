@@ -19,13 +19,16 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from app.config import get_settings
+from app.item_compare import apply_english_metrics
 from app.item_parser import (
     ITEM_CLASS_PREFIXES,
     RARITY_PREFIXES,
     SECTION_SEP,
     is_poe_item_text,
     parse_poe2_items,
+    parse_poe2_items_with_text,
 )
+from app.item_translate import english_text_for_metrics, translate_item_offline
 from app.passive_tree import get_passive_tree
 from app.sessions import session_store
 
@@ -2677,6 +2680,39 @@ def _cleanup_temp_images(upload_dir: Path | None) -> None:
         pass
 
 
+def _parse_items_for_chat(raw_text: str) -> list[dict[str, Any]]:
+    """Parse pasted items; a non-English one also gets its English text, so the model need not guess it.
+
+    ``english_text`` comes from the game's own text table (or an AI translation the overlay already
+    cached). Lines neither knows stay as copied and are listed in ``untranslated_lines``.
+    """
+    items: list[dict[str, Any]] = []
+    for text, item in parse_poe2_items_with_text(raw_text):
+        items.append(item)
+        offline = translate_item_offline(text)
+        if offline.get("source") == "english":
+            continue
+        english = offline["text"] if offline.get("ok") else english_text_for_metrics(text)
+        if not english:
+            continue
+        apply_english_metrics(item, english)
+        item["english_text"] = english
+        if offline.get("note"):
+            item["translation_note"] = offline["note"]
+        missing = [line for line in offline.get("unknown") or [] if line in english]
+        if missing:
+            item["untranslated_lines"] = missing
+    return items
+
+
+_ENGLISH_ITEM_TEXT_NOTE = (
+    "`english_text` is the same item in English, as the game words it. Take the base type and "
+    "mods from it and treat them as confirmed: do not say the base could not be read from the user's "
+    "client language. A rare item's random name can stay in that language; use it as is. "
+    "Only `untranslated_lines` (if present) are not covered by it.\n"
+)
+
+
 def _extract_attached_pasted_items(
     attached_elements: list[dict[str, Any]] | None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -2688,7 +2724,7 @@ def _extract_attached_pasted_items(
         if isinstance(data, dict) and data.get("source") == "pasted_item":
             raw_text = str(data.get("raw_text") or "").strip()
             if raw_text and is_poe_item_text(raw_text):
-                pasted_parsed.extend(parse_poe2_items(raw_text))
+                pasted_parsed.extend(_parse_items_for_chat(raw_text))
             elif isinstance(data.get("parsed"), dict):
                 pasted_parsed.append(data["parsed"])
         else:
@@ -2888,7 +2924,7 @@ async def stream_poe2_chat(
 
     parsed_items: list[dict[str, Any]] = []
     if is_poe_item_text(latest_user_text):
-        parsed_items.extend(parse_poe2_items(latest_user_text))
+        parsed_items.extend(_parse_items_for_chat(latest_user_text))
 
     attached_pasted_items, other_attached_elements = _extract_attached_pasted_items(
         attached_elements
@@ -2903,7 +2939,9 @@ async def stream_poe2_chat(
             "label": f"Computed exact DPS & stats for {len(parsed_items)} item(s)...",
         }
         precomputed_blocks.append(
-            "### Deterministic PoE 2 Item Parser Output\n```json\n"
+            "### Deterministic PoE 2 Item Parser Output\n"
+            + (_ENGLISH_ITEM_TEXT_NOTE if any(i.get("english_text") for i in parsed_items) else "")
+            + "```json\n"
             + json.dumps(parsed_items, indent=2, ensure_ascii=False)
             + "\n```"
         )

@@ -551,6 +551,18 @@ def character_impact_from_pob(
     return impact
 
 
+def apply_english_metrics(item: dict[str, Any], english_text: str) -> None:
+    """Replace a parsed non-English item's life / resistance numbers with those of its English text."""
+    english_item = (parse_poe2_items(english_text) or [parse_single_item(english_text)])[0]
+    if "error" in english_item:
+        return
+    for key in ("resistances", "highlights"):
+        if english_item.get(key):
+            item[key] = english_item[key]
+        else:
+            item.pop(key, None)
+
+
 def compare_item_against_build(
     raw_text: str,
     loaded_build: dict[str, Any] | None = None,
@@ -577,13 +589,7 @@ def compare_item_against_build(
     # gives the same numbers in every client language.
     english = english_text_for_metrics(raw_text) if len(parsed_list) <= 1 else None
     if english:
-        english_item = (parse_poe2_items(english) or [parse_single_item(english)])[0]
-        if "error" not in english_item:
-            for key in ("resistances", "highlights"):
-                if english_item.get(key):
-                    candidate[key] = english_item[key]
-                else:
-                    candidate.pop(key, None)
+        apply_english_metrics(candidate, english)
 
     candidate_slots = infer_candidate_slots(candidate)
     slot_override = normalise_slot(slot_override) or slot_override

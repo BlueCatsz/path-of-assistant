@@ -496,3 +496,57 @@ def test_auto_title_uses_the_word_boundary_cut(store):
     sid = store.create_session()["id"]
     _chat("How many passive points does it take to reach Eldritch Battery from the Ranger start", session_id=sid)
     assert store.get_session(sid)["title"] == "How many passive points does it take to reach…"
+
+
+# --- Turkish items pasted in the chat -----------------------------------------
+TURKISH_GLOVES = """Eşya Sınıfı: Eldiven
+Nadirlik: Nadir
+Zihin Pençe
+Perçinli Tekparmak Eldiven
+--------
+Zırh: 49 (augmented)
+--------
+Eşya Seviyesi: 21
+--------
+İsabet oranına +18
+Saldırılarla vurulan düşman başına 2 can kazan
+Yıldırım Direncine %+7
+"""
+
+
+def _item_block(calls: list[dict]) -> str:
+    prompt = calls[0]["prompt"]
+    assert "Deterministic PoE 2 Item Parser Output" in prompt
+    return prompt
+
+
+@pytest.mark.parametrize("how", ["attached", "typed"])
+def test_turkish_item_reaches_the_model_with_the_games_english_text(how):
+    calls: list[dict] = []
+    if how == "attached":
+        _chat("analyze", calls=calls, attached_elements=[
+            {"name": "Zihin Pençe", "data": {"source": "pasted_item", "raw_text": TURKISH_GLOVES}}
+        ])
+    else:
+        _chat("bu nasıl?\n\n" + TURKISH_GLOVES, calls=calls)
+    prompt = _item_block(calls)
+    for text in ("english_text", "Riveted Mitts", "+18 to Accuracy Rating", "Gain 2 Life per Enemy Hit with Attacks"):
+        assert text in prompt, text
+    assert '"untranslated_lines":' not in prompt
+
+
+def test_turkish_item_line_missing_from_the_game_table_is_named():
+    item = agent._parse_items_for_chat(TURKISH_GLOVES + "Uydurma bir satır 5\n")[0]
+    assert "Riveted Mitts" in item["english_text"]
+    assert item["untranslated_lines"] == ["Uydurma bir satır 5"]
+
+
+def test_each_of_several_turkish_items_gets_its_own_english_text():
+    other = TURKISH_GLOVES.replace("+18", "+33")
+    items = agent._parse_items_for_chat(TURKISH_GLOVES + "\n" + other)
+    assert ["+18 to" in i["english_text"] for i in items] == [True, False]
+    assert "+33 to" in items[1]["english_text"]
+
+
+def test_english_item_gets_no_translation_fields():
+    assert "english_text" not in agent._parse_items_for_chat(BOW)[0]

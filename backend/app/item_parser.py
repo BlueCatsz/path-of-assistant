@@ -430,26 +430,31 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
     return result
 
 
-def parse_poe2_items(raw_text: str) -> list[dict[str, Any]]:
-    """Parse one or more PoE 2 Ctrl+C item blocks pasted together."""
+def parse_poe2_items_with_text(raw_text: str) -> list[tuple[str, dict[str, Any]]]:
+    """``(item text, parsed item)`` for each PoE 2 Ctrl+C item block pasted together."""
     normalized = raw_text.replace("\r\n", "\n").strip()
     if not normalized:
         return []
 
     # Split when multiple items are pasted sequentially (each starts with Item Class: or Eşya Sınıfı:)
     chunks = re.split(r"(?=(?:^|\n)(?:Item Class|Eşya Sınıfı):)", normalized)
-    items: list[dict[str, Any]] = []
+    items: list[tuple[str, dict[str, Any]]] = []
     for chunk in chunks:
         chunk = chunk.strip()
         if not chunk or not is_poe_item_text(chunk):
             continue
         parsed = parse_single_item(chunk)
         if "error" not in parsed:
-            items.append(parsed)
+            items.append((chunk, parsed))
 
     if not items and is_poe_item_text(normalized):
         parsed = parse_single_item(normalized)
         if "error" not in parsed:
-            items.append(parsed)
+            items.append((normalized, parsed))
 
     return items
+
+
+def parse_poe2_items(raw_text: str) -> list[dict[str, Any]]:
+    """Parse one or more PoE 2 Ctrl+C item blocks pasted together."""
+    return [parsed for _text, parsed in parse_poe2_items_with_text(raw_text)]
