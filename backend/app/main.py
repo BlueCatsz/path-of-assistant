@@ -580,7 +580,7 @@ async def chat_endpoint(req: ChatRequest, request: Request):
     # answering and the reply is saved for when the chat is opened again.
     # ponytail: the reopened chat shows the reply once it is saved; live re-attach and a Stop
     # that ends the CLI need a turn registry (follow-up).
-    source = _run_in_background(events()) if req.session_id else events()
+    source = _run_in_background(events(), req.session_id) if req.session_id else events()
 
     async def event_generator():
         async for event in source:
@@ -597,14 +597,24 @@ async def chat_endpoint(req: ChatRequest, request: Request):
     )
 
 
-async def _run_in_background(events):
+# One turn per session at a time: a question asked while the last answer still runs in the
+# background waits for it, so the CLI conversation and the saved message order stay intact.
+# ponytail: one lock per session ever chatted in, kept until restart (a few bytes each).
+_session_turn_locks: dict[str, asyncio.Lock] = {}
+
+
+async def _run_in_background(events, session_id: str):
     """Relay ``events`` from a task that finishes even when the reader stops early."""
     queue: asyncio.Queue = asyncio.Queue()
+    lock = _session_turn_locks.setdefault(session_id, asyncio.Lock())
 
     async def run() -> None:
         try:
-            async for event in events:
-                queue.put_nowait(event)
+            if lock.locked():
+                queue.put_nowait({"type": "status", "tool": "chat", "label": "Finishing the previous answer first..."})
+            async with lock:
+                async for event in events:
+                    queue.put_nowait(event)
         except Exception:
             logger.exception("Chat turn failed")
             queue.put_nowait({"type": "error", "message": "The chat turn failed on the server."})

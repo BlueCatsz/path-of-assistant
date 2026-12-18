@@ -157,3 +157,75 @@ def test_cancelled_cli_turn_kills_its_process(provider: str):
 
     asyncio.run(_go())
     assert proc.returncode == -9
+
+
+async def _post_chat(body: bytes) -> list[dict]:
+    """POST /api/chat to the ASGI app and return every event of the answer."""
+    scope = {
+        "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1",
+        "method": "POST", "scheme": "http", "path": "/api/chat", "raw_path": b"/api/chat",
+        "query_string": b"", "root_path": "",
+        "headers": [(b"content-type", b"application/json"), (b"host", b"127.0.0.1:8765")],
+        "server": ("127.0.0.1", 8765), "client": ("127.0.0.1", 5000),
+    }
+    chunks: list[bytes] = []
+    done = asyncio.Event()
+    request_sent = False
+
+    async def receive():
+        nonlocal request_sent
+        if not request_sent:
+            request_sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        await done.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            chunks.append(message.get("body", b""))
+            if not message.get("more_body"):
+                done.set()
+
+    await main_mod.app(scope, receive, send)
+    text = b"".join(chunks).decode()
+    return [json.loads(line[6:]) for line in text.split("\n") if line.startswith("data: ")]
+
+
+def test_a_second_question_waits_for_the_answer_still_running(store: SessionStore):
+    sid = store.create_session()["id"]
+    running = 0
+    overlapped = False
+
+    async def cli_turn(**kw):
+        nonlocal running, overlapped
+        running += 1
+        overlapped = overlapped or running > 1
+        await asyncio.sleep(0.1)
+        answer = "Answer to " + kw["prompt"].rsplit("Q", 1)[-1][:1]
+        running -= 1
+        yield {"type": "token", "text": answer}
+        yield {"type": "_turn_result", "conversation_id": "c-1", "response": answer, "streamed_any_delta": True}
+
+    def body(q: str) -> bytes:
+        return json.dumps({"messages": [{"role": "user", "content": q}], "session_id": sid}).encode()
+
+    async def _go() -> list[dict]:
+        with (
+            patch("app.agent.get_settings", return_value=Settings(_env_file=None, cli_provider="claude")),
+            patch("app.agent.shutil.which", side_effect=lambda b: f"/bin/{b}"),
+            patch("app.agent._run_cli_turn", side_effect=cli_turn),
+        ):
+            first = asyncio.create_task(_post_chat(body("Q1")))
+            await asyncio.sleep(0.02)
+            second = await _post_chat(body("Q2"))
+            await first
+            return second
+
+    second_events = asyncio.run(_go())
+
+    assert not overlapped
+    assert {"type": "status", "tool": "chat", "label": "Finishing the previous answer first..."} in second_events
+    msgs = store.get_messages(sid)
+    assert [(m["role"], m["content"]) for m in msgs] == [
+        ("user", "Q1"), ("assistant", "Answer to 1"), ("user", "Q2"), ("assistant", "Answer to 2"),
+    ]
