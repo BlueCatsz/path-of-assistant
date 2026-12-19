@@ -152,6 +152,18 @@ def _base_fits(base: str, lines: list[str], quality: float, phys: tuple[int, int
     return aps is None or abs(calc["attacks_per_second"] - aps) <= 0.011
 
 
+def _known_base_in(name: str, bases: dict[str, Any]) -> str | None:
+    """The weapon base in a header line: 'Heavy Gemini Bow of Skill' -> 'Gemini Bow'.
+
+    Magic items have one name line with the base between the affixes. The longest match wins, so
+    'Runeforged Warden Bow' is not taken for 'Warden Bow'.
+    """
+    if name in bases:
+        return name
+    found = [base for base in bases if re.search(rf"(?<!\w){re.escape(base)}(?!\w)", name)]
+    return max(found, key=len, default=None)
+
+
 def verify_weapon_base(text: str) -> tuple[str, str | None, str | None]:
     """Check a translated weapon's base type against the damage the item itself displays.
 
@@ -166,6 +178,7 @@ def verify_weapon_base(text: str) -> tuple[str, str | None, str | None]:
     phys, aps, base, quality = _displayed_weapon(text)
     if not phys or not bases:
         return text, None, None
+    base = _known_base_in(base or "", bases) or base
     # '5(4-6)' -> '5': advanced-copy roll ranges are not part of the mod value
     lines = [_ROLL_RANGE_RE.sub("", ln) for ln in text.split("\n")]
     if base and base in bases and _base_fits(base, lines, quality, phys, aps):

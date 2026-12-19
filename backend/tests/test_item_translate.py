@@ -437,3 +437,51 @@ def test_cli_answer_with_a_dropped_line_still_gets_the_known_base():
     reply = ENGLISH_HELM.replace("Soldier Greathelm", "Soldier's Great Helmet") + "\nMade up\nOne more line"
     out = asyncio.run(translate_item_to_english(source, runner=_runner(reply)))
     assert out["ok"] is True and "\nSoldier Greathelm\n" in out["text"]
+
+
+def _magic_cultist_bow(name: str, phys: str = "22-37", mod: str = "Saldırılarla %61(53-62) Elemental Hasarı artışı") -> str:
+    return (
+        f"Eşya Sınıfı: Yay\nNadirlik: Büyülü\n{name}\n--------\n"
+        f"Fiziksel Hasar: {phys}\nKaos Hasarı: 7-19 (chaos)\nKritik Vuruş Şansı: 6.50%\nSaniye Başına Saldırı: 1.20\n"
+        "--------\nGerektirdiği: Seviye 33, 60 Çvk\n--------\nEşya Seviyesi: 34\n--------\n" + mod
+    )
+
+
+def test_magic_weapon_is_checked_by_the_base_inside_its_name():
+    """A magic name holds the base between its affixes; a talisman with the same damage is no rival."""
+    from app.item_translate import translate_item_offline
+
+    result = translate_item_offline(_magic_cultist_bow("Emilim Kuvvetlendiren Tarikatçı Yayı"))
+    assert result["ok"], result
+    assert "\nEmilim Kuvvetlendiren Cultist Bow\n" in result["text"]
+    assert "note" not in result
+
+
+def test_dotted_capital_i_in_a_magic_name_does_not_shift_the_base():
+    """'İ'.lower() is two characters, which used to give 'İnce Bilenmiş TCultist Bow'."""
+    from app.item_translate import translate_item_offline
+
+    text = _magic_cultist_bow(
+        "İnce Bilenmiş Tarikatçı Yayı", "32-57 (augmented)", "Adds 10(8-12) to 20(14-21) Physical Damage"
+    )
+    result = translate_item_offline(text)
+    assert result["ok"], result
+    assert "\nİnce Bilenmiş Cultist Bow\n" in result["text"]
+
+
+def test_wrong_base_in_a_magic_name_is_corrected_and_keeps_the_affixes():
+    from app.item_translate import verify_weapon_base
+
+    magic = ENGLISH_BOW.replace("Dualstring Bow", "Heavy Gemini Bow of Skill").replace("Rarity: Rare", "Rarity: Magic")
+    text, note, problem = verify_weapon_base(magic)
+    assert problem is None
+    assert "Heavy Dualstring Bow of Skill" in text
+    assert "'Gemini Bow' to 'Dualstring Bow'" in note
+
+
+def test_magic_weapon_whose_damage_fits_no_base_is_rejected():
+    from app.item_translate import translate_item_offline
+
+    result = translate_item_offline(_magic_cultist_bow("Emilim Kuvvetlendiren Tarikatçı Yayı", "122-137"))
+    assert not result["ok"]
+    assert "'Cultist Bow'" in result["error"]

@@ -59,6 +59,11 @@ def normalise_decimal_commas(text: str) -> str:
     return "\n".join(out)
 
 
+def _lower_same_length(text: str) -> str:
+    """Lower case with every character at its old index ('İ'.lower() is two characters)."""
+    return text.replace("İ", "i").lower()
+
+
 class _Template:
     __slots__ = ("source", "_regex", "needle", "target")
 
@@ -142,7 +147,9 @@ class ItemTextTable:
         self.words: dict[str, str] = {k.lower(): v for k, v in data.get("words", {}).items()}
         self.labels: dict[str, str] = {k.lower(): v for k, v in data.get("labels", {}).items()}
         # Longest first, so 'Asker Büyük Miğferi' wins over a shorter base inside it
-        self._bases_by_length = sorted(self.base_types.items(), key=lambda kv: -len(kv[0]))
+        self._bases_by_length = sorted(
+            ((_lower_same_length(k), v) for k, v in data.get("base_types", {}).items()), key=lambda kv: -len(kv[0])
+        )
 
     # -- pieces ---------------------------------------------------------------------------
     def mod_line(self, line: str) -> str | None:
@@ -183,6 +190,7 @@ class ItemTextTable:
             return self.base_types[low], True
         if low in self.words:
             return self.words[low], False
+        low = _lower_same_length(line)  # ``low`` is used to cut ``line``, so the positions must agree
         for loc, en in self._bases_by_length:  # magic items: affixes around the base name
             if len(loc) > 3 and loc in low:
                 start = low.index(loc)
