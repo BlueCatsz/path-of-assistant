@@ -11,6 +11,7 @@ import {
   Lock,
   MapPin,
   MessageSquare,
+  MessageSquarePlus,
   Minus,
   PanelRightOpen,
   RefreshCw,
@@ -33,6 +34,7 @@ import {
   clearOverlayComparison,
   compareOverlayItem,
   comparisonElement,
+  createSession,
   equipOverlayItem,
   getOverlayEventsUrl,
   getOverlayState,
@@ -145,6 +147,9 @@ export default function OverlayHUD() {
   const [chatInput, setChatInput] = useState<string>("");
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
   const [attachCompared, setAttachCompared] = useState<boolean>(true);
+  const [isStartingChat, setIsStartingChat] = useState<boolean>(false);
+  // The last session made by "New chat", so pressing it again before writing does not make another
+  const freshSessionIdRef = useRef<string>("");
   const abortRef = useRef<AbortController | null>(null);
   const turnIdRef = useRef<string | null>(null);
   const { attach: chatScrollRef, follow: followChat } = useKeptScroll(messages);
@@ -452,7 +457,8 @@ export default function OverlayHUD() {
       setEquipError("");
       try {
         const res = await compareOverlayItem(cleaned, {
-          sessionId: selectedSessionId || null,
+          // The ref, not the state: after a session switch this still runs with the old closure
+          sessionId: selectedSessionIdRef.current || null,
           slotOverride: slotOverride || null,
           source: "manual",
         });
@@ -470,7 +476,7 @@ export default function OverlayHUD() {
         setIsComparing(false);
       }
     },
-    [selectedSessionId, loadState]
+    [loadState]
   );
 
   const handleClearComparison = useCallback(async () => {
@@ -583,6 +589,43 @@ export default function OverlayHUD() {
     },
     [comparisonRaw, handleManualCompare, loadState]
   );
+
+  // A new session of the same build: the CLI starts over with a small context and the full build
+  const handleNewChat = useCallback(async () => {
+    if (isStreaming || isStartingChat) return;
+    if (messages.length === 0 && freshSessionIdRef.current && freshSessionIdRef.current === selectedSessionId) {
+      flashNotice("This is already a new chat.");
+      return;
+    }
+    setIsStartingChat(true);
+    try {
+      const current = state?.active_session;
+      const envKey = current?.env_key || "general";
+      const created = await createSession(
+        envKey === "general" ? "New Build Session" : `${current?.env_title} — New Chat`,
+        undefined,
+        envKey,
+        current?.env_title || "General"
+      );
+      freshSessionIdRef.current = created.id;
+      setMessages([]);
+      setChatInput("");
+      await handleSessionChange(created.id);
+      flashNotice("New chat started with the same build.");
+    } catch (err) {
+      flashNotice(err instanceof Error ? err.message : "Could not start a new chat.");
+    } finally {
+      setIsStartingChat(false);
+    }
+  }, [
+    flashNotice,
+    handleSessionChange,
+    isStartingChat,
+    isStreaming,
+    messages.length,
+    selectedSessionId,
+    state?.active_session,
+  ]);
 
   const handleOpacityChange = useCallback((nextOpacity: number) => {
     const clamped = Math.max(0.35, Math.min(1, nextOpacity));
@@ -1225,6 +1268,25 @@ export default function OverlayHUD() {
       {/* TAB 2: QUICK AI CHAT */}
       {drawerTab === "chat" && (
         <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center justify-between gap-2 border-b border-[#241416] px-3 py-1.5">
+            <span className="min-w-0 truncate text-[11px] text-[#9b8984]">
+              {state?.active_session?.env_title || "No build loaded"}
+            </span>
+            <button
+              type="button"
+              disabled={isStreaming || isStartingChat}
+              onClick={handleNewChat}
+              title="Start a new chat with the same build"
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-[#543427] bg-[#1a0e10] px-2 py-1 text-[11px] font-medium text-[#dfba78] hover:border-[#dfba78] disabled:opacity-50"
+            >
+              {isStartingChat ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <MessageSquarePlus className="h-3 w-3" />
+              )}
+              New chat
+            </button>
+          </div>
           <div ref={chatScrollRef} className="flex-1 space-y-2.5 overflow-y-auto p-3">
             {messages.length === 0 ? (
               <div className="space-y-2.5 pt-2">
