@@ -637,6 +637,21 @@ async def parse_mobalytics_endpoint(req: ParseMobalyticsRequest):
     return {**build, "session": created_session}
 
 
+def _with_session_tree(build: dict, stored: dict) -> dict:
+    """``build`` with the session's passive tree when its only variant came without node ids.
+
+    The overlay HUD works from ``/api/overlay/state``, which carries the first variant's keystones and
+    notables but no ids, so the model would be told the tree is only partly known.
+    """
+    variants = build.get("variants")
+    if not isinstance(variants, list) or len(variants) != 1 or not isinstance(variants[0], dict):
+        return build
+    stored_tree = ((stored.get("variants") or [{}])[0] or {}).get("passives") or {}
+    if (variants[0].get("passives") or {}).get("selected_ids") or not stored_tree.get("selected_ids"):
+        return build
+    return {**build, "variants": [{**variants[0], "passives": stored_tree}]}
+
+
 def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -> dict | None:
     """The build the client sent for a chat turn, plus where the session keeps its PoB2 XML snapshot.
 
@@ -648,6 +663,8 @@ def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -
         return loaded_build
     stored = (session or {}).get("loaded_build") or {}
     build = {k: v for k, v in loaded_build.items() if k != "pob_xml_path"}
+    if stored and stored.get("url") == loaded_build.get("url"):
+        build = _with_session_tree(build, stored)
     if stored.get("pob_xml_path") and stored.get("url") == loaded_build.get("url"):
         build["pob_xml_path"] = stored["pob_xml_path"]
         if stored.get("local_item_names"):

@@ -308,3 +308,23 @@ def test_system_prompt_says_the_build_context_holds_tree_runes_and_gem_levels():
     prompt = _build_system_prompt("wiki_only")
     assert "complete allocated passive tree" in prompt and "never say you cannot see" in prompt
     assert "`tree-*` tools" in prompt
+
+
+def test_overlay_chat_gets_the_full_tree_from_the_session():
+    """The overlay HUD holds only keystones / notables and sends no node ids with its build."""
+    stored = {**parse_pob_xml(_xml(_tree_ids())), "url": "pob2://a"}
+    tree = stored["variants"][0]["passives"]
+    sent_tree = {"total_selected": 1, "selected_ids": [], "keystones": [], "notables": tree["notables"]}
+    sent = {"url": "pob2://a", "title": "A", "variants": [{"id": "active", "items": [], "passives": sent_tree}]}
+    before = repr(sent)
+
+    text = _format_compact_build(_chat_build_with_snapshot(sent, {"loaded_build": stored}))
+    assert "This is the complete list" in text and "Allocated node ids" in text
+    assert "partial" not in text
+    assert repr(sent) == before
+
+    # Another build's tree is never borrowed, and ids the client did send are kept
+    other = _chat_build_with_snapshot({**sent, "url": "pob2://other"}, {"loaded_build": stored})
+    assert other["variants"][0]["passives"] == sent_tree
+    own = {**sent, "variants": [{"id": "active", "passives": {**sent_tree, "selected_ids": ["1"]}}]}
+    assert _chat_build_with_snapshot(own, {"loaded_build": stored})["variants"][0]["passives"]["selected_ids"] == ["1"]
