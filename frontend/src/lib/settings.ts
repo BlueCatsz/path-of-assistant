@@ -15,8 +15,9 @@ export interface CliSetting {
   provider: string;
   /** "" = no fallback */
   fallback: string;
-  /** "" = chosen automatically */
-  agy_model: string;
+  /** The model picked for each CLI; a CLI that is missing chooses automatically.
+   *  Absent until the server restarts after an update from v1.7. */
+  models?: Record<string, string>;
   options: { id: string; label: string; installed: boolean }[];
 }
 
@@ -106,4 +107,5 @@ export const setCliProvider = (provider: string) => saveSettings({ cli_provider:
 export const setCliFallback = (provider: string) =>
   saveSettings({ cli_fallback_provider: provider });
 
-export const setAgyModel = (model: string) => saveSettings({ agy_selected_model: model });
+export const setCliModel = (cli: string, model: string) =>
+  saveSettings({ cli_model: { cli, model } });

@@ -2,7 +2,7 @@
 
 Exposes the deterministic Path of Exile 2 backend tools over MCP stdio so any
 MCP-compatible client (Antigravity, Claude Desktop, Claude Code, Cursor, Codex,
-Gemini CLI, OpenCode, etc.) can call them directly without running FastAPI or
+OpenCode, etc.) can call them directly without running FastAPI or
 the Next.js frontend.
 
 Note: MCP mode exposes all deterministic data, calculation, and build-import

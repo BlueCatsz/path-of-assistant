@@ -135,7 +135,7 @@ class _HangingProcess:
 
 
 @pytest.mark.parametrize(
-    "provider", ["agy", "gemini", "codex", "claude", "opencode", "cursor", "copilot", "amp", "goose"]
+    "provider", ["agy", "codex", "claude", "opencode", "cursor", "copilot", "qwen", "amp", "goose"]
 )
 def test_cancelled_cli_turn_kills_its_process(provider: str):
     proc = _HangingProcess()

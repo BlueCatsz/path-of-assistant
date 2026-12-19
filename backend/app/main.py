@@ -23,11 +23,12 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator, ValidationError
 
-from app.agent import list_agy_models, stream_poe2_chat
+from app.agent import stream_poe2_chat
 from app.app_settings import apply_saved_cli_choices, router as app_settings_router
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
 from app.cache import cache
-from app.config import get_settings
+from app.cli_models import list_cli_models
+from app.config import CliProvider, get_settings
 from app.item_compare import (
     SLOT_LABELS,
     active_weapon_slot,
@@ -274,10 +275,9 @@ async def health():
 
 
 @app.get("/api/models")
-async def list_models_endpoint():
-    """Selectable agy models, when agy is the main or the fallback CLI (other CLIs cannot list theirs)."""
-    uses_agy = "agy" in (settings.cli_provider, settings.fallback_cli_provider())
-    return {"models": await asyncio.to_thread(list_agy_models) if uses_agy else []}
+async def list_models_endpoint(cli: CliProvider):
+    """Models to choose from for one CLI; empty when it cannot list them."""
+    return {"models": await asyncio.to_thread(list_cli_models, cli)}
 
 
 @app.get("/api/passive-tree/layout")

@@ -2,7 +2,7 @@
 
 **Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/)
 
-**Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) plus deterministic PoE 2 engines.
+**Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) plus deterministic PoE 2 engines.
 
 [![Watch the 1-Minute Path of Assistant Live Demo](assets/demo-thumbnail.jpg)](https://www.youtube.com/watch?v=Gkoc9WLpJpE)
 
@@ -37,16 +37,16 @@
   - **`poe2wiki.net` MediaWiki + Cargo API:** Live structured item & skill database queries with 12-hour caching.
   - **Trade Search Links:** Ready-to-open `pathofexile.com/trade2` searches with filters already applied (category, unique/base, pDPS/defences, level and price caps, mods resolved to official trade stat IDs). Names and mod lines from the Turkish client (`Yüzük`, `Maksimum cana +60`) are translated with the game's own text.
   - **Trade Price Check (opt-in, off by default):** The cheapest listing and the median asking price among the ~20 cheapest listings of the same search, with a note when that figure rests on few listings, a partial read or mixed currencies. **It uses the trade site's undocumented API (`api/trade2`). That use is not approved by Grinding Gear Games and is at your own risk**, so it stays off until you switch on **Live price check** in the app's **Settings** dialog (gear button in the header; the choice is saved and the risk is stated next to the switch). Without the app, add `TRADE_PRICE_CHECK_ENABLED=true` to `backend/.env` or to the environment of the MCP server. While it is off nothing is sent and the assistant tells you so; trade search links work either way. When it is on, every result repeats this notice. It never waits on GGG's rate limit: it uses at most half of each limit (the rest stays free for your own searches in the browser) and at most 4 new checks per minute, and beyond that it sends nothing and says "try again in N seconds/minutes". Every check (the chat, the CLI, the MCP server) shares one request count in `backend/data/trade_price_state.json`, plus what the trade API last reported for your IP. If a filter cannot be matched exactly, the league is unknown or there is no filter at all, it sends nothing rather than price a different search.
-- **Pluggable Local CLI Runtime (`CLI_PROVIDER` — 10 CLIs supported):**
-  - Choose your local CLI during setup: **Antigravity (`agy`)** *(recommended default)*, **Google Gemini CLI (`gemini`)**, **OpenAI Codex CLI (`codex`)**, **OpenCode CLI (`opencode`)**, **Cursor Agent CLI (`cursor`)**, **GitHub Copilot CLI (`copilot`)**, **Qwen Code CLI (`qwen`)**, **Sourcegraph Amp CLI (`amp`)**, **Block Goose CLI (`goose`)**, or **Claude Code CLI (`claude`)** *(⚠️ note: Anthropic's Consumer ToS prohibits routing Pro/Max OAuth subscriptions through third-party apps; use `claude` CLI at your own risk or with API auth)*.
+- **Pluggable Local CLI Runtime (`CLI_PROVIDER` — 9 CLIs supported):**
+  - Choose your local CLI during setup: **Antigravity (`agy`)** *(recommended default)*, **OpenAI Codex CLI (`codex`)**, **OpenCode CLI (`opencode`)**, **Cursor Agent CLI (`cursor`)**, **GitHub Copilot CLI (`copilot`)**, **Qwen Code CLI (`qwen`)**, **Sourcegraph Amp CLI (`amp`)**, **Block Goose CLI (`goose`)**, or **Claude Code CLI (`claude`)** *(⚠️ note: Anthropic's Consumer ToS prohibits routing Pro/Max OAuth subscriptions through third-party apps; use `claude` CLI at your own risk or with API auth)*.
   - **No AI subscription?** Antigravity works with a free Google account, and OpenCode can use free or local (Ollama) models. See [No AI subscription?](SETUP.md#no-ai-subscription) in `SETUP.md`.
   - **Switch CLIs in the app:** Change the main CLI, the fallback CLI and the Antigravity model in **Settings**, without editing `backend/.env`. Settings also checks for new versions and installs them.
 - **MCP Server Mode (`backend/mcp_server.py` — [`mcp-setup.md`](mcp-setup.md)):**
-  - Can also be installed as a standalone `stdio` MCP server for Antigravity, Claude Desktop, Claude Code, Cursor, Codex, or Gemini CLI (exposes all 14 deterministic PoE 2 tools; visual web UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are only available in the full Hybrid Workspace).
+  - Can also be installed as a standalone `stdio` MCP server for Antigravity, Claude Desktop, Claude Code, Cursor, or Codex (exposes all 14 deterministic PoE 2 tools; visual web UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are only available in the full Hybrid Workspace).
   - Browse tools, inspect quality score, or test online via [Glama MCP Server Listing](https://glama.ai/mcp/servers/ariftahab/path-of-assistant):
 
   [![Path of Assistant MCP server](https://glama.ai/mcp/servers/ariftahab/path-of-assistant/badges/score.svg)](https://glama.ai/mcp/servers/ariftahab/path-of-assistant)
-- **Multi-Agent Ready for Setup & Development (Antigravity, Claude Code, Codex, Cursor, Gemini CLI, OpenCode):**
+- **Multi-Agent Ready for Setup & Development (Antigravity, Claude Code, Codex, Cursor, OpenCode):**
   - Includes [`SETUP.md`](SETUP.md) (your agent asks whether you want the Full Hybrid Workspace, MCP Server only, or both, and which local CLI to use), [`mcp-setup.md`](mcp-setup.md), [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md), and cross-agent skills in [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) and [`.claude/skills/poe2-oracle/SKILL.md`](.claude/skills/poe2-oracle/SKILL.md).
 
 ---
@@ -78,7 +78,7 @@ A frameless, always-on-top window that sits over Path of Exile 2 and talks to th
 
 ## Quick Setup (Let Your AI Coding Agent Do It)
 
-Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, **Gemini CLI**, or **OpenCode** and tell it:
+Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, or **OpenCode** and tell it:
 
 > *"Read `SETUP.md` and set up the entire project for me."*
 
@@ -93,7 +93,7 @@ path-of-assistant/
 ├── backend/
 │   ├── overlay_app.py            # Windows in-game overlay (WebView2 window, drawer hotkey, Ctrl+C watcher)
 │   ├── app/
-│   │   ├── agent.py              # Local CLI streaming agent (agy/gemini/codex/claude/opencode) + tool orchestration
+│   │   ├── agent.py              # Local CLI streaming agent (agy/codex/claude/opencode) + tool orchestration
 │   │   ├── main.py               # FastAPI server + static frontend host
 │   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS parser

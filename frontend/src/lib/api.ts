@@ -6,8 +6,8 @@ export interface ModelOption {
   label: string;
 }
 
-export async function fetchAvailableModels(): Promise<{ models: ModelOption[] }> {
-  const res = await fetch(`${API_BASE}/api/models`);
+export async function fetchAvailableModels(cli: string): Promise<{ models: ModelOption[] }> {
+  const res = await fetch(`${API_BASE}/api/models?cli=${encodeURIComponent(cli)}`);
   if (!res.ok) {
     throw new Error(`Failed to fetch models (${res.status})`);
   }

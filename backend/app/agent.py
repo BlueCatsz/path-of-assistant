@@ -112,64 +112,6 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
 """
 
 
-_AGY_MODELS_CACHE_TTL_S = 300.0
-_agy_models_cache: tuple[float, list[dict[str, str]]] | None = None
-
-
-def _parse_agy_models_output(text: str) -> list[dict[str, str]]:
-    models: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for raw_line in (text or "").splitlines():
-        if "\t" not in raw_line:
-            continue
-        model_id, label = raw_line.split("\t", 1)
-        model_id = model_id.strip()
-        label = label.strip() or model_id
-        if not model_id or model_id in seen:
-            continue
-        seen.add(model_id)
-        models.append({"id": model_id, "label": label})
-    return models
-
-
-def list_agy_models(agy_bin: str | None = None) -> list[dict[str, str]]:
-    """Return available `agy` models (cached 5m), falling back to configured models on error."""
-    global _agy_models_cache
-    now = time.monotonic()
-    if _agy_models_cache is not None and (now - _agy_models_cache[0]) < _AGY_MODELS_CACHE_TTL_S:
-        return list(_agy_models_cache[1])
-
-    settings = get_settings()
-    bin_name = agy_bin or settings.agy_bin
-    bin_path = shutil.which(bin_name)
-    if bin_path:
-        try:
-            proc = subprocess.run(
-                [bin_path, "models"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                encoding="utf-8",
-                errors="replace",
-            )
-            if proc.returncode == 0:
-                parsed = _parse_agy_models_output(proc.stdout)
-                if parsed:
-                    _agy_models_cache = (now, parsed)
-                    return list(parsed)
-        except (OSError, subprocess.SubprocessError) as exc:
-            logger.warning("Failed to list agy models: %s", exc)
-
-    configured = settings.cli_models_for("agy")
-    fallback: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for m in (configured.get("fast"), configured.get("auto"), configured.get("deep")):
-        if m and m not in seen:
-            seen.add(m)
-            fallback.append({"id": m, "label": m})
-    return fallback
-
-
 def select_model(
     user_message: str, mode: str, sources_mode: str = "wiki_only", provider: str | None = None
 ) -> tuple[str, str]:
@@ -186,7 +128,7 @@ def select_model(
     return models["auto"], "Auto (Balanced)"
 
 
-_RESUMABLE_PROVIDERS = ("agy", "gemini", "claude", "opencode", "cursor", "qwen")
+_RESUMABLE_PROVIDERS = ("agy", "claude", "opencode", "cursor", "qwen")
 _QUOTA_ERROR_RE = re.compile(
     r"quota|rate.?limit|resource_exhausted|\b429\b|usage limit|limit reached|too many requests|out of credits",
     re.IGNORECASE,
@@ -247,8 +189,8 @@ def _plan_cli_attempts(
     notes: list[str] = []
     for provider in [primary] + ([fallback] if fallback else []):
         cli_bin = settings.cli_bin_for(provider)
-        if provider == "agy" and settings.agy_selected_model:
-            model, route_reason = settings.agy_selected_model, "Manual"
+        if settings.selected_models.get(provider):
+            model, route_reason = settings.selected_models[provider], "Manual"
         else:
             model, route_reason = select_model(user_message, mode, sources_mode=sources_mode, provider=provider)
         attempts.append(
@@ -1222,7 +1164,6 @@ def _extract_urls_from_text(text: str) -> list[dict[str, str]]:
 _CLI_TOOL_NAMES: dict[str, dict[str, str]] = {
     "agy": {"shell_tool": "run_command", "search_tool": "search_web", "fetch_tool": "read_url_content"},
     "claude": {"shell_tool": "Bash", "search_tool": "WebSearch", "fetch_tool": "WebFetch"},
-    "gemini": {"shell_tool": "run_shell_command", "search_tool": "google_web_search", "fetch_tool": "web_fetch"},
     "qwen": {"shell_tool": "run_shell_command", "search_tool": "web_search", "fetch_tool": "web_fetch"},
 }
 _GENERIC_TOOL_NAMES = {"shell_tool": "your shell tool", "search_tool": "your web search tool", "fetch_tool": "your web page fetch tool"}
@@ -1514,14 +1455,14 @@ async def _run_agy_turn(
             _kill_cli(proc)
 
 
-async def _run_gemini_turn(
+async def _run_qwen_turn(
     bin_path: str,
     model: str,
     prompt: str,
     timeout_seconds: int,
     conversation_id: str | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Execute one turn via Google Gemini CLI (`gemini --output-format stream-json --yolo`)."""
+    """Execute one turn via Qwen Code (`qwen --output-format stream-json --yolo`)."""
     cmd = [bin_path, "--output-format", "stream-json", "--yolo"]
     if model:
         cmd.extend(["-m", model])
@@ -1584,7 +1525,7 @@ async def _run_gemini_turn(
                     "label": _describe_agy_tool(tname, tparams),
                 }
             elif ev_type == "error":
-                msg = str(ev.get("message") or ev.get("error") or "Gemini CLI returned an error.")
+                msg = str(ev.get("message") or ev.get("error") or "Qwen Code returned an error.")
                 yield {
                     "type": "_turn_error",
                     "message": msg,
@@ -1598,7 +1539,7 @@ async def _run_gemini_turn(
                 if str(ev.get("status") or "").lower() == "error":
                     yield {
                         "type": "_turn_error",
-                        "message": str(ev.get("error") or "Gemini CLI returned an error."),
+                        "message": str(ev.get("error") or "Qwen Code returned an error."),
                         "streamed_any_delta": streamed_any_delta,
                     }
                     return
@@ -1625,7 +1566,7 @@ async def _run_gemini_turn(
             )
             yield {
                 "type": "_turn_error",
-                "message": f"Gemini CLI exited with code {proc.returncode}: {stderr_text[:400]}",
+                "message": f"Qwen Code exited with code {proc.returncode}: {stderr_text[:400]}",
                 "streamed_any_delta": streamed_any_delta,
             }
         elif not collected_text and proc.returncode == 0:
@@ -1648,10 +1589,10 @@ async def _run_gemini_turn(
     except Exception as exc:
         if proc and proc.returncode is None:
             _kill_cli(proc)
-        logger.exception("Error streaming from gemini CLI")
+        logger.exception("Error streaming from qwen CLI")
         yield {
             "type": "_turn_error",
-            "message": f"Gemini CLI error: {exc}",
+            "message": f"Qwen Code error: {exc}",
             "streamed_any_delta": streamed_any_delta,
         }
     finally:
@@ -2732,8 +2673,8 @@ async def _run_cli_turn(
         "timeout_seconds": timeout_seconds,
         "conversation_id": conversation_id,
     }
-    if provider in ("gemini", "qwen"):
-        runner = _run_gemini_turn
+    if provider == "qwen":
+        runner = _run_qwen_turn
     elif provider == "codex":
         runner = _run_codex_turn
         kwargs["image_paths"] = image_paths
@@ -3126,7 +3067,7 @@ async def _answer_chat_turn(
     *,
     statuses: list[str],
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
+    """Run the configured local CLI (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
     settings = get_settings()
     provider = settings.cli_provider
 

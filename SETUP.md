@@ -1,14 +1,14 @@
 # PoE 2 Oracle — Agent-Ready Setup Guide
 
-> **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / Gemini CLI / OpenCode):**
+> **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / OpenCode):**
 > Read this file from top to bottom and execute every step in order for the user's operating system.
 > - **REQUIRED FIRST STEP — ASK THE USER ABOUT SETUP MODE & CLI:**
 >   1. **First, tell the user both setup options** and ask which one they want (do **NOT** auto-pick silently):
 >      - **Option 1 — Full Hybrid Workspace (Recommended):** FastAPI + Next.js desktop web app with the full visual UI (Passive Tree Canvas, Equipment Paperdoll, Skills Grid, Mobalytics visual panel, Drag-to-Chat, Build Environments) powered by a local AI CLI.
->      - **Option 2 — MCP Server Only ([`mcp-setup.md`](mcp-setup.md)):** Lightweight Python-only `stdio` MCP server (`backend/mcp_server.py`) that exposes all 14 deterministic PoE 2 tools directly inside your AI client (Antigravity, Claude Desktop/Code, Cursor, Codex, Gemini CLI). **Explicitly warn the user** that MCP-only mode does **NOT** include the visual/interactive UI (no Passive Tree Canvas, Equipment Paperdoll, Skills Grid, Mobalytics visual panel, Drag-to-Chat, Item Paste/Build Memory modals, or Build Environments sidebar).
+>      - **Option 2 — MCP Server Only ([`mcp-setup.md`](mcp-setup.md)):** Lightweight Python-only `stdio` MCP server (`backend/mcp_server.py`) that exposes all 14 deterministic PoE 2 tools directly inside your AI client (Antigravity, Claude Desktop/Code, Cursor, Codex). **Explicitly warn the user** that MCP-only mode does **NOT** include the visual/interactive UI (no Passive Tree Canvas, Equipment Paperdoll, Skills Grid, Mobalytics visual panel, Drag-to-Chat, Item Paste/Build Memory modals, or Build Environments sidebar).
 >      - **Option 3 — Both:** Set up the Full Hybrid Workspace **and** register the MCP server using the same `backend/.venv`.
 >   2. If the user chooses **Option 2 (MCP Server Only)**, switch to [`mcp-setup.md`](mcp-setup.md) and skip Node.js / frontend / `CLI_PROVIDER` setup.
->   3. If the user chooses **Option 1 or 3**, **ask which local AI CLI** they want to use as the app's runtime (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) before configuring `backend/.env`. **Also ask whether they have a paid AI subscription**; if not, follow [No AI subscription?](#no-ai-subscription) in Step 2.1.
+>   3. If the user chooses **Option 1 or 3**, **ask which local AI CLI** they want to use as the app's runtime (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) before configuring `backend/.env`. **Also ask whether they have a paid AI subscription**; if not, follow [No AI subscription?](#no-ai-subscription) in Step 2.1.
 > - Do **NOT** ask for paid LLM API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.) — this app runs **100% locally via the user's chosen CLI** plus free deterministic PoE 2 tools.
 > - After setup, use the bundled PoE 2 Oracle skill (`.agents/skills/poe2-oracle/SKILL.md` / `.claude/skills/poe2-oracle/SKILL.md`) whenever working on PoE 2 data, passive tree queries, or build debugging.
 
@@ -18,7 +18,6 @@
 
 - **LLM Engine (`backend/app/agent.py`):** Configurable local AI CLI runtime (`CLI_PROVIDER` in `backend/.env`), supporting:
   - **`agy`** — Antigravity CLI (`gemini-4-neon-*`, or `gemini-4-hydrogen-*` on the free plan) via `stream-json` *(default)*
-  - **`gemini`** — Google Gemini CLI (`gemini-2.5-flash` / `gemini-2.5-pro`) via `stream-json`
   - **`codex`** — OpenAI Codex CLI (`codex exec --json`)
   - **`claude`** — Claude Code CLI (`claude -p --output-format stream-json`) *(see ToS warning below)*
   - **`opencode`** — OpenCode CLI (`opencode run --format json`) *(open-source multi-provider CLI, supports session resume)*
@@ -44,16 +43,15 @@
 ### Step 2.1 — Ask the User Which Local CLI Runtime to Use
 **AI Agent Instruction:** Ask the user directly which CLI runtime they want to configure for this app, and wait for their answer before writing `backend/.env`:
 
-1. **Antigravity (`agy`)** *(Recommended — default, permitted local binary usage. Works with a free Google account: the free plan has a weekly quota and Gemini 4 Hydrogen; paid plans add Gemini 4 Neon)*
-2. **Google Gemini CLI (`gemini`)** *(Enterprise Code Assist or a Gemini API key only. Google moved free, AI Pro and AI Ultra accounts to Antigravity CLI on June 18, 2026: choose `agy` for those)*
-3. **OpenAI Codex CLI (`codex`)** *(Uses your local Codex CLI installation)*
-4. **Claude Code CLI (`claude`)** *(⚠️ **Anthropic ToS Warning:** Anthropic prohibits routing consumer Claude Pro/Max OAuth subscriptions through third-party apps and may suspend accounts. Only choose `claude` if you accept this risk or authenticate Claude Code via `ANTHROPIC_API_KEY`.)*
-5. **OpenCode CLI (`opencode`)** *(Open-source multi-provider CLI — uses whichever provider/model you configured in OpenCode, or optional `provider/model` overrides)*
-6. **Cursor Agent CLI (`cursor`)** *(Uses your local Cursor CLI `agent` / `cursor-agent` binary)*
-7. **GitHub Copilot CLI (`copilot`)** *(Uses your local GitHub Copilot CLI installation)*
-8. **Qwen Code CLI (`qwen`)** *(Open-source Qwen Code CLI with session resume)*
-9. **Sourcegraph Amp CLI (`amp`)** *(Uses your local Amp CLI installation)*
-10. **Block Goose CLI (`goose`)** *(Open-source Goose CLI — uses your configured Goose provider/model)*
+1. **Antigravity (`agy`)** *(Recommended — default, permitted local binary usage. Replaces Gemini CLI, which personal Google accounts can no longer use and this app no longer supports. Works with a free Google account: the free plan has a weekly quota and Gemini 4 Hydrogen; paid plans add Gemini 4 Neon)*
+2. **OpenAI Codex CLI (`codex`)** *(Uses your local Codex CLI installation)*
+3. **Claude Code CLI (`claude`)** *(⚠️ **Anthropic ToS Warning:** Anthropic prohibits routing consumer Claude Pro/Max OAuth subscriptions through third-party apps and may suspend accounts. Only choose `claude` if you accept this risk or authenticate Claude Code via `ANTHROPIC_API_KEY`.)*
+4. **OpenCode CLI (`opencode`)** *(Open-source multi-provider CLI — uses whichever provider/model you configured in OpenCode, or optional `provider/model` overrides)*
+5. **Cursor Agent CLI (`cursor`)** *(Uses your local Cursor CLI `agent` / `cursor-agent` binary)*
+6. **GitHub Copilot CLI (`copilot`)** *(Uses your local GitHub Copilot CLI installation)*
+7. **Qwen Code CLI (`qwen`)** *(Open-source Qwen Code CLI with session resume)*
+8. **Sourcegraph Amp CLI (`amp`)** *(Uses your local Amp CLI installation)*
+9. **Block Goose CLI (`goose`)** *(Open-source Goose CLI — uses your configured Goose provider/model)*
 
 #### No AI subscription?
 Plans and free model lists change often: check the linked page before relying on it (last checked December 18, 2026).
@@ -81,10 +79,6 @@ Then verify **only the CLI the user selected**:
   agy models          # If not logged in, ask the user to run `agy login`
   ```
   On a paid plan use the `gemini-4-neon-*` models. On the free plan, or when `agy models` lists no Neon model, use `gemini-4-hydrogen-*` (see Option A in Section 3).
-- If **`gemini`**:
-  ```bash
-  gemini --version    # Needs Enterprise Code Assist or the user's own GEMINI_API_KEY; personal Google login no longer works
-  ```
 - If **`codex`**:
   ```bash
   codex --version     # If not logged in, ask the user to run `codex login`
@@ -139,17 +133,7 @@ AGY_AUTO_MODEL=gemini-4-hydrogen-medium
 AGY_DEEP_MODEL=gemini-4-hydrogen-high
 ```
 
-- **Option B — Google Gemini CLI (`gemini`):**
-```env
-CLI_PROVIDER=gemini
-GEMINI_BIN=gemini
-GEMINI_FAST_MODEL=gemini-2.5-flash
-GEMINI_AUTO_MODEL=gemini-2.5-pro
-GEMINI_DEEP_MODEL=gemini-2.5-pro
-CLI_TIMEOUT_SECONDS=120
-```
-
-- **Option C — OpenAI Codex CLI (`codex`):**
+- **Option B — OpenAI Codex CLI (`codex`):**
 ```env
 CLI_PROVIDER=codex
 CODEX_BIN=codex
@@ -160,7 +144,7 @@ CODEX_DEEP_MODEL=
 CLI_TIMEOUT_SECONDS=120
 ```
 
-- **Option D — Claude Code CLI (`claude`):**
+- **Option C — Claude Code CLI (`claude`):**
 ```env
 CLI_PROVIDER=claude
 CLAUDE_BIN=claude
@@ -170,7 +154,7 @@ CLAUDE_DEEP_MODEL=opus
 CLI_TIMEOUT_SECONDS=120
 ```
 
-- **Option E — OpenCode CLI (`opencode`):**
+- **Option D — OpenCode CLI (`opencode`):**
 ```env
 CLI_PROVIDER=opencode
 OPENCODE_BIN=opencode
@@ -181,7 +165,7 @@ OPENCODE_DEEP_MODEL=
 CLI_TIMEOUT_SECONDS=120
 ```
 
-- **Option F — Cursor (`cursor`), GitHub Copilot (`copilot`), Qwen Code (`qwen`), Amp (`amp`), or Goose (`goose`):**
+- **Option E — Cursor (`cursor`), GitHub Copilot (`copilot`), Qwen Code (`qwen`), Amp (`amp`), or Goose (`goose`):**
   Set `CLI_PROVIDER=<provider>` (and uncomment the matching `<PROVIDER>_BIN` / model variables in `backend/.env.example`; leave models blank to use the CLI's default model).
 
 Common settings (keep in `backend/.env` for all options):
@@ -196,7 +180,7 @@ TRADE_PRICE_CHECK_ENABLED=false
 ```
 *(Do NOT ask for or configure paid LLM API keys.)*
 
-The main CLI, the fallback CLI and the Antigravity model can also be changed later in the app's **Settings** dialog. A choice saved there wins over `CLI_PROVIDER` / `CLI_FALLBACK_PROVIDER` in `backend/.env`.
+The main CLI, the fallback CLI and the model of each can also be changed later in the app's **Settings** dialog. Antigravity, Claude Code, Codex, OpenCode and Cursor show a model list there; for the others, type the model name. A choice saved there wins over `CLI_PROVIDER` / `CLI_FALLBACK_PROVIDER` in `backend/.env`.
 
 ### Live Trade Price Check (Optional — off by default)
 The assistant can build `pathofexile.com/trade2` search links without any setting. The live price check (`trade-price` / `poe2_trade_price`) is separate and **opt-in**: it runs the search and reads the cheapest listings through the trade site's undocumented API (`api/trade2`). That use is not approved by Grinding Gear Games and is at the user's own risk.
@@ -294,7 +278,7 @@ curl -s http://127.0.0.1:8765/api/passive-tree/layout | head -c 300
 ```
 *(On Windows PowerShell, use `Invoke-WebRequest -Uri http://127.0.0.1:8765/api/health -UseBasicParsing`.)*
 
-- `backend_engine` must match `<chosen-provider>-cli` (e.g. `"agy-cli"`, `"gemini-cli"`, `"codex-cli"`, `"claude-cli"`, or `"opencode-cli"`) and `cli_found` must be `true`.
+- `backend_engine` must match `<chosen-provider>-cli` (e.g. `"agy-cli"`, `"codex-cli"`, `"claude-cli"`, or `"opencode-cli"`) and `cli_found` must be `true`.
 - `passive_tree.nodes` must be `> 4000`.
 
 ---
@@ -302,7 +286,7 @@ curl -s http://127.0.0.1:8765/api/passive-tree/layout | head -c 300
 ## 7. Multi-Agent Skills & Conventions
 
 This repo ships with agent instructions and skills automatically discovered by modern coding agents:
-- **Antigravity / OpenAI Codex / Cursor / Gemini CLI / OpenCode:** Reads `AGENTS.md` and `.agents/skills/poe2-oracle/SKILL.md`.
+- **Antigravity / OpenAI Codex / Cursor / OpenCode:** Reads `AGENTS.md` and `.agents/skills/poe2-oracle/SKILL.md`.
 - **Claude Code:** Reads `CLAUDE.md` and `.claude/skills/poe2-oracle/SKILL.md`.
 
 All coding agents working in this repo can invoke `backend/scripts/poe2_tool.py` directly for deterministic PoE 2 passive tree pathing, wiki/Cargo lookups, and build verification.

@@ -14,7 +14,7 @@ from app.agent import (
     _run_codex_turn,
     _run_copilot_turn,
     _run_cursor_turn,
-    _run_gemini_turn,
+    _run_qwen_turn,
     _run_goose_turn,
     _run_opencode_turn,
 )
@@ -79,10 +79,6 @@ def test_settings_active_cli_resolution():
     assert s_agy.active_cli_bin() == "agy"
     assert s_agy.active_cli_models()["auto"] == "gemini-4-neon-medium"
 
-    s_gemini = Settings(_env_file=None, cli_provider="gemini")
-    assert s_gemini.active_cli_bin() == "gemini"
-    assert s_gemini.active_cli_models()["fast"] == "gemini-2.5-flash"
-
     s_codex = Settings(_env_file=None, cli_provider="codex")
     assert s_codex.active_cli_bin() == "codex"
     assert s_codex.active_cli_models()["auto"] == ""
@@ -107,20 +103,25 @@ def test_settings_active_cli_resolution():
         assert s.active_cli_models()["auto"] == ""
 
 
+def test_env_file_naming_the_removed_gemini_cli_still_starts_with_agy():
+    s = Settings(_env_file=None, cli_provider="gemini", cli_fallback_provider="gemini")
+    assert s.cli_provider == "agy" and s.fallback_cli_provider() is None
+
+
 def test_provider_scoped_conversation_id():
-    assert _encode_provider_conv_id("gemini", "sess-123") == "gemini:sess-123"
-    assert _decode_provider_conv_id("gemini", "gemini:sess-123") == "sess-123"
-    assert _decode_provider_conv_id("agy", "gemini:sess-123") == ""
+    assert _encode_provider_conv_id("qwen", "sess-123") == "qwen:sess-123"
+    assert _decode_provider_conv_id("qwen", "qwen:sess-123") == "sess-123"
+    assert _decode_provider_conv_id("agy", "qwen:sess-123") == ""
     # Legacy unprefixed agy conversation IDs remain compatible with agy only
     assert _decode_provider_conv_id("agy", "legacy-uuid-1234") == "legacy-uuid-1234"
-    assert _decode_provider_conv_id("gemini", "legacy-uuid-1234") == ""
+    assert _decode_provider_conv_id("qwen", "legacy-uuid-1234") == ""
     assert _decode_provider_conv_id("claude", "claude:abc") == "abc"
     assert _encode_provider_conv_id("opencode", "ses_123") == "opencode:ses_123"
     assert _decode_provider_conv_id("opencode", "opencode:ses_123") == "ses_123"
     assert _decode_provider_conv_id("agy", "opencode:ses_123") == ""
 
 
-def test_gemini_turn_streaming():
+def test_qwen_turn_streaming():
     lines = [
         json.dumps({"type": "init", "session_id": "gem-1"}),
         json.dumps(
@@ -147,8 +148,8 @@ def test_gemini_turn_streaming():
         with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=fake_proc)):
             return [
                 ev
-                async for ev in _run_gemini_turn(
-                    "gemini", "gemini-2.5-pro", "test prompt", 30, None
+                async for ev in _run_qwen_turn(
+                    "qwen", "qwen3-coder", "test prompt", 30, None
                 )
             ]
 

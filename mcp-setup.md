@@ -1,6 +1,6 @@
 # PoE 2 Oracle — MCP Server Setup Guide
 
-> **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / Gemini CLI / OpenCode):**
+> **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / OpenCode):**
 > Use this guide when the user wants to install **Path of Assistant (PoE 2 Oracle)** as a **Model Context Protocol (MCP) server** instead of (or alongside) the full FastAPI + Next.js web application.
 > - **IMPORTANT — INFORM THE USER UPFRONT:** Before proceeding with MCP-only setup, explicitly tell the user **which features are disabled in MCP mode** (see Section 1 below) so they can decide between **Full Hybrid Workspace (`SETUP.md`)**, **MCP Server only (`mcp-setup.md`)**, or **both**.
 > - MCP mode requires **only Python 3.11+** (no Node.js, no frontend build, no API keys, and no `backend/.env` file required).
@@ -115,7 +115,6 @@ Where to put the JSON config:
 - **Antigravity:** MCP Servers config (`mcp_config.json`) in Antigravity settings.
 - **Claude Desktop:** `claude_desktop_config.json` (`%APPDATA%\Claude\claude_desktop_config.json` on Windows, `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS).
 - **Cursor:** `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global).
-- **Gemini CLI:** `~/.gemini/settings.json` under `"mcpServers"`.
 
 ### Claude Code CLI
 ```bash

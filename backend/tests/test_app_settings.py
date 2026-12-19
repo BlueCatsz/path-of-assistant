@@ -96,14 +96,14 @@ def test_open_in_app_window_defaults_true_and_persists(client):
 
 
 def test_cli_choice_applies_at_once_and_after_a_restart(client, monkeypatch):
-    cli = client.put("/api/settings", json={"cli_provider": "gemini", "cli_fallback_provider": "agy"}).json()["cli"]
-    assert (cli["provider"], cli["fallback"]) == ("gemini", "agy")
-    assert app_settings.get_settings().cli_provider == "gemini"
+    cli = client.put("/api/settings", json={"cli_provider": "codex", "cli_fallback_provider": "agy"}).json()["cli"]
+    assert (cli["provider"], cli["fallback"]) == ("codex", "agy")
+    assert app_settings.get_settings().cli_provider == "codex"
 
     restarted = Settings(_env_file=None, cli_provider="agy", cli_fallback_provider="claude")
     monkeypatch.setattr(app_settings, "get_settings", lambda: restarted)
     app_settings.apply_saved_cli_choices()
-    assert (restarted.cli_provider, restarted.fallback_cli_provider()) == ("gemini", "agy")
+    assert (restarted.cli_provider, restarted.fallback_cli_provider()) == ("codex", "agy")
 
 
 def test_choosing_the_fallback_as_main_swaps_them(client):
@@ -119,10 +119,25 @@ def test_bad_cli_choices_are_refused_and_not_saved(client):
     assert client.put("/api/settings", json={"cli_provider": "goose"}).status_code == 409  # not installed
     assert client.put("/api/settings", json={"cli_fallback_provider": "agy"}).status_code == 409  # same as main
     assert client.put("/api/settings", json={"cli_provider": "nope"}).status_code == 422
-    assert client.put("/api/settings", json={"agy_selected_model": "--flag"}).status_code == 422
+    assert client.put("/api/settings", json={"cli_model": {"cli": "agy", "model": "--flag"}}).status_code == 422
     assert not trade_price.SETTINGS_FILE.exists()
 
 
-def test_agy_model_is_saved_and_can_go_back_to_automatic(client):
-    assert client.put("/api/settings", json={"agy_selected_model": "m-1"}).json()["cli"]["agy_model"] == "m-1"
-    assert client.put("/api/settings", json={"agy_selected_model": ""}).json()["cli"]["agy_model"] == ""
+def _pick(client, cli, model):
+    return client.put("/api/settings", json={"cli_model": {"cli": cli, "model": model}}).json()["cli"]["models"]
+
+
+def test_each_cli_keeps_its_own_model_and_can_go_back_to_automatic(client):
+    assert _pick(client, "agy", "m-1") == {"agy": "m-1"}
+    assert _pick(client, "claude", "opus") == {"agy": "m-1", "claude": "opus"}
+    assert _pick(client, "agy", "") == {"claude": "opus"}
+
+
+def test_agy_model_saved_by_v1_7_is_kept_until_changed(client):
+    trade_price.SETTINGS_FILE.parent.mkdir(parents=True)
+    trade_price.SETTINGS_FILE.write_text('{"agy_selected_model": "old", "cli_provider": "gemini"}', encoding="utf-8")
+    app_settings.apply_saved_cli_choices()
+    assert app_settings.get_settings().selected_models == {"agy": "old"}
+    assert app_settings.get_settings().cli_provider == "agy"  # the removed Gemini CLI is ignored
+    assert _pick(client, "claude", "opus") == {"agy": "old", "claude": "opus"}
+    assert _pick(client, "agy", "") == {"claude": "opus"}

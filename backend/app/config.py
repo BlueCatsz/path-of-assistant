@@ -1,11 +1,11 @@
 from functools import lru_cache
 from typing import Literal, get_args
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 CliProvider = Literal[
     "agy",
-    "gemini",
     "codex",
     "claude",
     "opencode",
@@ -24,7 +24,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Local CLI runtime provider (agy | gemini | codex | claude | opencode | cursor | copilot | qwen | amp | goose)
+    # Local CLI runtime provider (agy | codex | claude | opencode | cursor | copilot | qwen | amp | goose)
     cli_provider: CliProvider = "agy"
     cli_timeout_seconds: int = 120
     # Optional second CLI used when the main one fails before answering (e.g. agy quota reached).
@@ -37,14 +37,8 @@ class Settings(BaseSettings):
     agy_auto_model: str = "gemini-4-neon-medium"
     agy_deep_model: str = "gemini-4-neon-high"
     agy_timeout_seconds: int = 120
-    # One agy model for every chat turn, picked in the Settings dialog (blank = fast/auto/deep above)
-    agy_selected_model: str = ""
-
-    # Google Gemini CLI configuration
-    gemini_bin: str = "gemini"
-    gemini_fast_model: str = "gemini-2.5-flash"
-    gemini_auto_model: str = "gemini-2.5-pro"
-    gemini_deep_model: str = "gemini-2.5-pro"
+    # One model per CLI for every chat turn, picked in the Settings dialog (missing = fast/auto/deep models)
+    selected_models: dict[str, str] = {}
 
     # OpenAI Codex CLI configuration (empty string = use Codex CLI default model)
     codex_bin: str = "codex"
@@ -116,6 +110,12 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
+    @field_validator("cli_provider", mode="before")
+    @classmethod
+    def _replace_removed_cli(cls, value: object) -> object:
+        # Gemini CLI support was removed: an old .env that names it must not stop the app from starting
+        return "agy" if isinstance(value, str) and value.strip().lower() == "gemini" else value
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
@@ -133,7 +133,6 @@ class Settings(BaseSettings):
     def cli_bin_for(self, provider: str) -> str:
         return {
             "agy": self.agy_bin,
-            "gemini": self.gemini_bin,
             "codex": self.codex_bin,
             "claude": self.claude_bin,
             "opencode": self.opencode_bin,
@@ -150,7 +149,6 @@ class Settings(BaseSettings):
     def cli_models_for(self, provider: str) -> dict[str, str]:
         model_map = {
             "agy": (self.agy_fast_model, self.agy_auto_model, self.agy_deep_model),
-            "gemini": (self.gemini_fast_model, self.gemini_auto_model, self.gemini_deep_model),
             "codex": (self.codex_fast_model, self.codex_auto_model, self.codex_deep_model),
             "claude": (self.claude_fast_model, self.claude_auto_model, self.claude_deep_model),
             "opencode": (self.opencode_fast_model, self.opencode_auto_model, self.opencode_deep_model),

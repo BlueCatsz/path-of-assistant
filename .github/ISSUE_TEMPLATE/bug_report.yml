@@ -16,7 +16,7 @@ body:
     id: runtime
     attributes:
       label: OS & Local CLI / MCP Client
-      placeholder: "e.g. Windows 11, Python 3.12, Claude Code / Cursor / agy / gemini"
+      placeholder: "e.g. Windows 11, Python 3.12, Claude Code / Cursor / agy"
     validations:
       required: true
   - type: textarea

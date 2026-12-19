@@ -463,7 +463,7 @@ def test_price_check_off_instruction_points_at_settings_only():
     assert "do NOT offer to turn it on" in prompt
 
 
-@pytest.mark.parametrize("provider", ["agy", "claude", "gemini", "qwen", "codex", "opencode"])
+@pytest.mark.parametrize("provider", ["agy", "claude", "qwen", "codex", "opencode"])
 def test_trade_instructions_cover_ambiguous_and_left_out_filters(provider):
     prompt = agent._build_system_prompt("wiki_only", provider)
     assert "When a result has `stat_candidates`, run the tool once more" in prompt
