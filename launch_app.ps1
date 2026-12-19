@@ -27,16 +27,31 @@ if (-not (Test-ServerReady)) {
     }
 }
 
-# Launch in standalone desktop app mode (no address bar, no tabs)
-$BrowserPaths = @(
-    "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-    "$env:LocalAppData\Google\Chrome\Application\chrome.exe",
-    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-    "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
-)
+# Respect the "Open in standalone window" choice from backend/data/app_settings.json (default on)
+$OpenInAppWindow = $true
+$AppSettingsPath = Join-Path $BackendDir "data\app_settings.json"
+if (Test-Path $AppSettingsPath) {
+    try {
+        $AppSettings = Get-Content -Path $AppSettingsPath -Raw | ConvertFrom-Json
+        if ($AppSettings.open_in_app_window -eq $false) {
+            $OpenInAppWindow = $false
+        }
+    } catch {}
+}
 
-$Browser = $BrowserPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($OpenInAppWindow) {
+    # Launch in standalone desktop app mode (no address bar, no tabs)
+    $BrowserPaths = @(
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+        "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+        "$env:LocalAppData\Google\Chrome\Application\chrome.exe",
+        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+    )
+    $Browser = $BrowserPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+} else {
+    $Browser = $null
+}
 
 if ($Browser) {
     Start-Process -FilePath $Browser -ArgumentList "--app=$Url", "--window-size=1180,820"
