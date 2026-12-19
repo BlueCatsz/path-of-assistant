@@ -637,11 +637,11 @@ async def parse_mobalytics_endpoint(req: ParseMobalyticsRequest):
     return {**build, "session": created_session}
 
 
-def _with_session_tree(build: dict, stored: dict) -> dict:
-    """``build`` with the session's passive tree when its only variant came without node ids.
+def _overlay_build_from_session(build: dict, stored: dict) -> dict:
+    """The session's own build when the client sent the overlay's reduced copy of it.
 
-    The overlay HUD works from ``/api/overlay/state``, which carries the first variant's keystones and
-    notables but no ids, so the model would be told the tree is only partly known.
+    The overlay HUD works from ``/api/overlay/state``, which has no node ids, tags or jewels. Its only
+    variant is the session's first one, so the model gets that and knows as much as in the main chat.
     """
     variants = build.get("variants")
     if not isinstance(variants, list) or len(variants) != 1 or not isinstance(variants[0], dict):
@@ -649,7 +649,7 @@ def _with_session_tree(build: dict, stored: dict) -> dict:
     stored_tree = ((stored.get("variants") or [{}])[0] or {}).get("passives") or {}
     if (variants[0].get("passives") or {}).get("selected_ids") or not stored_tree.get("selected_ids"):
         return build
-    return {**build, "variants": [{**variants[0], "passives": stored_tree}]}
+    return {**stored, "variants": [stored["variants"][0]]}
 
 
 def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -> dict | None:
@@ -662,14 +662,35 @@ def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -
     if not loaded_build:
         return loaded_build
     stored = (session or {}).get("loaded_build") or {}
-    build = {k: v for k, v in loaded_build.items() if k != "pob_xml_path"}
+    build = {k: v for k, v in loaded_build.items() if k not in ("pob_xml_path", "pob_skill_details")}
     if stored and stored.get("url") == loaded_build.get("url"):
-        build = _with_session_tree(build, stored)
+        build = _overlay_build_from_session(build, stored)
     if stored.get("pob_xml_path") and stored.get("url") == loaded_build.get("url"):
         build["pob_xml_path"] = stored["pob_xml_path"]
         if stored.get("local_item_names"):
             build.setdefault("local_item_names", stored["local_item_names"])
     return build
+
+
+@functools.lru_cache(maxsize=16)
+def _skill_details(xml_path: str) -> list[dict]:
+    """PoB2's numbers and gem texts for every skill of a snapshot (snapshots never change)."""
+    details = pob_engine.skill_details(Path(xml_path).read_text(encoding="utf-8", errors="replace"))
+    if not details:
+        raise LookupError("PoB2 gave no skill details")  # not cached: the engine may only be paused
+    return details
+
+
+async def _with_skill_details(build: dict | None) -> dict | None:
+    """``build`` with what PoB2 calculates for each of its skills, when PoB2 can."""
+    if not build or not build.get("pob_xml_path"):
+        return build
+    try:
+        details = await asyncio.to_thread(_skill_details, str(build["pob_xml_path"]))
+    except Exception as exc:  # noqa: BLE001 - the chat also works without these numbers
+        logger.info("No PoB2 skill details for the chat: %s", exc)
+        return build
+    return {**build, "pob_skill_details": details}
 
 
 @app.post("/api/chat")
@@ -683,7 +704,7 @@ async def chat_endpoint(req: ChatRequest, request: Request):
     )
     if req.session_id and not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    chat_build = _chat_build_with_snapshot(req.loaded_build, session)
+    chat_build = await _with_skill_details(_chat_build_with_snapshot(req.loaded_build, session))
     # Where the agent's `equip-compared` tool reaches this server: the port it is bound to
     # (never the Host header, which the caller controls).
     server_port = (request.scope.get("server") or (None, None))[1]

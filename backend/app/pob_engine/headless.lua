@@ -420,3 +420,149 @@ function poa_try_mods(argText)
 	end
 	return json.encode({ ok = true, results = results })
 end
+
+-- ---------------------------------------------------------------------------
+-- Gems: what PoB2 knows about every gem, and what each skill of the build does
+-- ---------------------------------------------------------------------------
+local skillTypeNames = { }
+for name, id in pairs(SkillType) do skillTypeNames[id] = name end
+
+local function sortedTypeNames(types)
+	local names = { }
+	for id, on in pairs(types or { }) do
+		if on and skillTypeNames[id] then names[#names + 1] = skillTypeNames[id] end
+	end
+	table.sort(names)
+	return names
+end
+
+-- Skill types in PoB2's postfix order ("Attack", "Spell", "OR")
+local function typeExpression(types)
+	local names = { }
+	for _, id in ipairs(types or { }) do names[#names + 1] = skillTypeNames[id] or tostring(id) end
+	return names
+end
+
+-- The text of a gem's tooltip at one level and quality, from PoB2's own stat descriptions
+local function gemEffectLines(gemData, level, quality)
+	local lines, seen = { }, { }
+	local function add(line)
+		line = StripEscapes(tostring(line)):gsub("\n", " ")
+		if line ~= "" and not seen[line] then
+			seen[line] = true
+			lines[#lines + 1] = line
+		end
+	end
+	for index, effect in ipairs(gemData.grantedEffectList or { }) do
+		local at = effect.levels[level] or effect.levels[1] or { }
+		if index > 1 and effect.name and effect.name ~= gemData.name then add("[" .. effect.name .. "]") end
+		if at.manaMultiplier and at.manaMultiplier ~= 0 then add(("Cost Multiplier: %d%%"):format(at.manaMultiplier + 100)) end
+		if at.reservationMultiplier and at.reservationMultiplier ~= 0 then add(("Reservation Multiplier: %d%%"):format(at.reservationMultiplier + 100)) end
+		if at.spiritReservationFlat then add(("%s: %g Spirit"):format(effect.support and "Additional Reservation" or "Reservation", at.spiritReservationFlat)) end
+		if at.spiritReservationPercent then add(("Reservation: %g%% Spirit"):format(at.spiritReservationPercent)) end
+		for _, res in ipairs(data.costs) do
+			local cost = at.cost and at.cost[res.Resource]
+			if cost and cost ~= 0 then add("Cost: " .. res.ResourceString:gsub("{0}", ("%g"):format(round(cost / res.Divisor, 2)))) end
+		end
+		if at.cooldown then add(("Cooldown Time: %.2f sec"):format(at.cooldown) .. ((at.storedUses or 1) > 1 and (" (%d uses)"):format(at.storedUses) or "")) end
+		if at.attackSpeedMultiplier then add(("Attack Speed: %g%% of base"):format(100 + at.attackSpeedMultiplier)) end
+		if at.baseMultiplier then add(("Attack Damage: %g%% of base"):format(round(at.baseMultiplier * 100, 1))) end
+		if not effect.support and (effect.castTime or 0) > 0 and not (gemData.tags or { }).attack then add(("Cast Time: %.2f sec"):format(effect.castTime)) end
+		if at.critChance then add(("Critical Hit Chance: %g%%"):format(at.critChance)) end
+		for setIndex, set in ipairs(effect.statSets or { }) do
+			-- A second part of the skill (its beam, its explosion...) repeats lines with other values
+			if setIndex > 1 and (set.label or "") ~= "" then
+				seen = { }
+				add("[" .. set.label .. "]")
+			end
+			local ok, described = pcall(function()
+				local stats = calcLib.buildSkillInstanceStats({ level = level, quality = quality or 0 }, effect, set, false)
+				return (data.describeStats(stats, set.statDescriptionScope))
+			end)
+			if ok and type(described) == "table" then
+				for _, line in ipairs(described) do add(line) end
+			end
+		end
+	end
+	return lines
+end
+
+function poa_gems()
+	local gems = { }
+	for id, gem in pairs(data.gems) do
+		local effect = gem.grantedEffect
+		if effect and not gem.uniqueTriggered then
+			local support = effect.support and true or false
+			local maxLevel = gem.naturalMaxLevel or 1
+			local entry = {
+				id = id, name = gem.name, support = support, type = gem.gemType, tags = gem.tagString,
+				tier = gem.Tier, weapon = gem.weaponRequirements, description = effect.description,
+				from_item = effect.fromItem and true or nil, lineage = effect.isLineage and true or nil,
+				legacy = (gem.legacy or effect.legacy) and true or nil, hidden = effect.hidden and true or nil,
+				str = gem.reqStr, dex = gem.reqDex, int = gem.reqInt, max_level = maxLevel,
+				effects = gemEffectLines(gem, 1, 0),
+			}
+			if support then
+				entry.require = typeExpression(effect.requireSkillTypes)
+				entry.exclude = typeExpression(effect.excludeSkillTypes)
+				entry.add_types = typeExpression(effect.addSkillTypes)
+				entry.family = effect.gemFamily
+				entry.ignore_minion = effect.ignoreMinionTypes and true or nil
+				entry.gems_only = effect.supportGemsOnly and true or nil
+			else
+				entry.types = sortedTypeNames(effect.skillTypes)
+				entry.minion_types = sortedTypeNames(effect.minionSkillTypes)
+				entry.unsupportable = effect.cannotBeSupported and true or nil
+				if maxLevel > 1 then entry.effects_max = gemEffectLines(gem, maxLevel, 0) end
+			end
+			gems[#gems + 1] = entry
+		end
+	end
+	table.sort(gems, function(a, b) return a.name == b.name and a.id < b.id or a.name < b.name end)
+	return json.encode({ ok = true, gems = gems })
+end
+
+local SKILL_STAT_KEYS = {
+	"CombinedDPS", "TotalDPS", "TotalDotDPS", "AverageDamage", "Speed", "CritChance", "CritMultiplier", "HitChance",
+	"BleedDPS", "IgniteDPS", "PoisonDPS", "ManaCost", "LifeCost", "Cooldown", "Duration", "AreaOfEffectRadiusMetres",
+	"ProjectileCount", "PierceCount", "ChainMax", "ForkCountMax",
+}
+
+-- Every skill of the loaded build with its gems and what PoB2 calculates when it is the main skill.
+-- The main skill is put back afterwards, so later compares see the build as it was loaded.
+function poa_skills()
+	local build = currentBuild()
+	if not build or not build.skillsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	local mainGroup = build.mainSocketGroup
+	local skills = { }
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		local entry = { index = index, main = index == mainGroup, enabled = group.enabled and true or false, source = group.source, gems = { } }
+		for _, gem in ipairs(group.gemList) do
+			local gemData = gem.gemData
+			entry.gems[#entry.gems + 1] = {
+				name = gemData and gemData.name or gem.nameSpec, level = gem.level, quality = gem.quality,
+				enabled = gem.enabled and true or false, support = gemData and gemData.grantedEffect.support and true or false,
+				description = gemData and gemData.grantedEffect.description or nil,
+				effects = gemData and gemEffectLines(gemData, gem.level, gem.quality) or nil,
+			}
+		end
+		if group.enabled then
+			build.mainSocketGroup = index
+			wipeGlobalCache()
+			local ok, output = pcall(function() return (select(2, build.calcsTab.calcs.getMiscCalculator(build))) end)
+			if ok and type(output) == "table" then
+				entry.stats = { }
+				for _, key in ipairs(SKILL_STAT_KEYS) do
+					local v = output[key]
+					if type(v) == "number" and v == v and v ~= 0 and math.abs(v) ~= math.huge then entry.stats[key] = v end
+				end
+			end
+		end
+		skills[#skills + 1] = entry
+	end
+	build.mainSocketGroup = mainGroup
+	wipeGlobalCache()
+	return json.encode({ ok = true, skills = skills })
+end

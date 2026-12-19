@@ -40,3 +40,4 @@ backend/data/trade_price_state.*
 backend/data/app_settings.json*
 backend/data/update_pending.txt
 backend/data/trade_data_cache.json*
+backend/data/pob_gems.json

@@ -66,7 +66,7 @@ def test_fresh_prompt_never_truncates_latest_user_message():
     assert "## LATEST USER MESSAGE" in prompt
     # Compact build + bounded history should keep total size reasonable instead of bloating indefinitely.
     # The budget has room for the complete passive tree, runes and gem levels.
-    assert len(_format_compact_build(huge_build)) <= 14000
+    assert len(_format_compact_build(huge_build)) <= 30000
 
 
 def test_over_budget_build_shortens_gear_and_notes_but_never_skills_or_passives():

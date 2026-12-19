@@ -5,6 +5,10 @@ Usage (from backend/):
   python scripts/poe2_tool.py wiki-page "<exact title>"
   python scripts/poe2_tool.py items [--name ...] [--item-class ...] [--rarity ...] [--stat ...]
   python scripts/poe2_tool.py skills [--name ...] [--weapon ...] [--stat ...]
+  python scripts/poe2_tool.py gems [--name ...] [--for-skill "<skill>"] [--query "<words>"] [--type all|skill|support]
+      Every gem with its effect text from the installed Path of Building 2. --for-skill lists the supports that fit.
+  python scripts/poe2_tool.py pob-build --id <build id> [--section Items|Skills|Tree|Config|Build|...]
+      The raw PoB2 file of a loaded build; without --section the list of its parts.
   python scripts/poe2_tool.py tree-search [--query ...] [--type all|keystone|notable|ascendancy|small] [--class ...] [--ascendancy ...]
   python scripts/poe2_tool.py tree-path (--allocated "id,id,..." | --start <ClassOrNode>) --targets <Node1> [Node2 ...]
       --allocated takes the character's allocated node ids: the cost is then the NEW points from that tree
@@ -42,6 +46,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.passive_tree import get_passive_tree
+from app.pob_details import build_section
+from app.pob_engine import pob_engine
+from app.pob_gems import search_gems
 from app.tools.equip_compared import equip_last_compared
 from app.tools.trade import EQUIPMENT_FILTERS, STAT_TYPE_ALIASES, STAT_TYPES, build_trade_search_link
 from app.tools.trade_price import price_check
@@ -93,6 +100,17 @@ def main() -> None:
     p_sk.add_argument("--weapon", default=None)
     p_sk.add_argument("--stat", default=None)
     p_sk.add_argument("--limit", type=int, default=8)
+
+    p_gm = sub.add_parser("gems", help="Skill and support gems from the installed Path of Building 2")
+    p_gm.add_argument("--name", default=None)
+    p_gm.add_argument("--for-skill", default=None, help="Only the supports that fit this skill gem")
+    p_gm.add_argument("--query", default=None, help="Words that must all be in the gem's text")
+    p_gm.add_argument("--type", default="all", choices=["all", "skill", "support"])
+    p_gm.add_argument("--limit", type=int, default=40)
+
+    p_pb = sub.add_parser("pob-build", help="The raw PoB2 file of a loaded build, part by part")
+    p_pb.add_argument("--id", required=True)
+    p_pb.add_argument("--section", default=None)
 
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)
@@ -188,6 +206,13 @@ def main() -> None:
                 limit=args.limit,
             )
         )
+    elif args.cmd == "gems":
+        try:
+            out = search_gems(args.name, args.for_skill, args.query, args.type, max(1, args.limit))
+        finally:
+            pob_engine.shutdown()
+    elif args.cmd == "pob-build":
+        out = build_section(args.id, args.section)
     elif args.cmd == "tree-search":
         tree = get_passive_tree()
         if args.class_origin and args.class_origin.strip() and not tree.resolve_start_id(args.class_origin)[0]:

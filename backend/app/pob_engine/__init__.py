@@ -34,6 +34,10 @@ COMPARE_TIMEOUT_S = 10.0
 EQUIP_TIMEOUT_S = 30.0
 # An audit runs one removal calculation per equipped item
 AUDIT_TIMEOUT_S = 30.0
+# Describes every gem of the game once
+GEMS_TIMEOUT_S = 60.0
+# One calculation per skill of the build
+SKILLS_TIMEOUT_S = 30.0
 # One calculation per variant
 TRY_MODS_TIMEOUT_S = 60.0
 # After PoB2 fails to start (e.g. a PoB2 update changed its internals) stop retrying for a while,
@@ -312,6 +316,29 @@ class PobEngine:
         if not build_xml or not self.available():
             return None
         return self._run_item_op(build_xml, {"op": "audit"}, AUDIT_TIMEOUT_S, "audit")
+
+    def skill_details(self, build_xml: str) -> list[dict[str, Any]] | None:
+        """Every skill of ``build_xml``: its gems with their effect text, and PoB2's stats with it as main skill."""
+        if not build_xml or not self.available():
+            return None
+        result = self._run_item_op(build_xml, {"op": "skills"}, SKILLS_TIMEOUT_S, "read the skills with")
+        skills = (result or {}).get("skills")
+        return skills if isinstance(skills, list) else None
+
+    def all_gems(self) -> list[dict[str, Any]] | None:
+        """Every skill and support gem PoB2 knows (see headless.lua ``poa_gems``). Needs no build."""
+        if not self.available():
+            return None
+        with self._lock:
+            try:
+                self._ensure_started()
+                result = self._request({"op": "gems"}, GEMS_TIMEOUT_S)
+            except PobEngineError as exc:
+                logger.warning("PoB2 gem list unavailable: %s", exc)
+                self._kill()
+                return None
+        gems = result.get("gems")
+        return gems if isinstance(gems, list) else None
 
     def try_mods(self, build_xml: str, slot: str, variants: list[list[str]]) -> list[dict[str, Any] | None] | None:
         """Stats of ``build_xml`` with the item in ``slot`` rebuilt from each list of explicit mod lines.

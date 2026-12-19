@@ -88,7 +88,9 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
    - `tree-nearby --allocated "<id,id,...>" --max-distance 8 [--filter "<stat>"]` → Closest Keystones & Notables the character has NOT allocated, with the new points each needs (`distance_points`). Use it, then `tree-path`, for "where do my next N points go". Without a loaded build: `--anchor <ClassOrNode>`.
    - `wiki-search "<english query>"` / `wiki-page "<exact title>"` → Official `poe2wiki.net` MediaWiki API (preserves stat tables!).
    - `items --name "<name>" [--item-class Bow] [--rarity Unique] [--stat Spirit]` → `poe2wiki.net` Cargo structured item DB.
-   - `skills --name "<name>"` → `poe2wiki.net` Cargo structured skill DB.
+   - `skills --name "<name>"` → `poe2wiki.net` Cargo structured skill DB (active skills only, it finds no support gems).
+   - `gems [--name "<name>"] [--for-skill "<skill gem>"] [--query "<words>"] [--type support|skill|all]` → Every skill and support gem of the game with its exact effect, from the installed Path of Building 2. Use `--for-skill` for "which supports fit / are better for this skill": it lists only supports that can go on it, and recommend only from that list. The player's unsocketed gems are not known: say which ones to look for.
+   - `pob-build --id <PoB2 build id> [--section Items|Skills|Tree|Config|Build]` → The raw PoB2 file of the loaded build, only for something the build context does not show.
    - `trade-link [--category "Two-Handed Sword"] [--rarity rare] [--name "<unique or base>"] [--stat "+80 to maximum Life" ...] [--min-pdps 450] [--max-level <char level>] [--max-price 5 --currency exalted]` → Ready-to-open `pathofexile.com/trade2` search URL with filters applied (mod text is resolved to official trade stat IDs; prefix `pseudo:` for totals like `--stat "pseudo:total maximum Life 60"`). Whenever you recommend buying or upgrading an item, include the returned `url` as a Markdown link. Copy that `url` value character for character from the tool's JSON output: never retype, shorten, decode, re-encode or edit any part of it (not the league, not the `q=` query, not a price or a sort), and never build one from memory or from an earlier link. To change a search in any way, run the tool again with different filters and use the new `url`. Give exactly ONE link per search you ran; if a link you wrote looks wrong, do not write a corrected one by hand, run the tool again. NEVER hand-write trade URLs or stat IDs.
    - When a trade tool returns `warnings`, pass each of its `warnings` on to the user in one line (for example that a mod was matched only approximately, not by its exact stat text). Do not add filters the user did not ask for (no rarity, level or price they did not mention); if you do add a sensible default, say so in one line.
    - `trade-price <same filters as trade-link>` → Live price check on the trade site (opt-in, off by default): `summary`, `cheapest_price` (the cheapest listing, in its own currency), `price` (median asking price among the ~20 cheapest listings; not a market price), `reliability`, `cheapest` listings and the same `url`. Use it when the user asks what something costs or is worth. If it returns `error: price_check_disabled`, the user has not turned the feature on: do NOT call it again and do NOT state or guess a price; tell the user in their language that the live price check is off, that it uses the trade site's undocumented API, is not approved by Grinding Gear Games and is at the user's own risk, and that they can turn it on themselves with the "Live price check" switch in the app's Settings (the choice is saved). That switch is the only way you mention: say nothing about configuration files or environment variables even though the tool's `message` lists them, and do NOT offer to turn it on or to change any file or setting yourself. Then run `trade-link` with the same filters and give that `url` so they can look at the prices themselves. When it does return a price, mention its `disclosure` once per conversation, and pass on the caveats in `summary` whenever `reliability.low_confidence`, `reliability.partial` or `reliability.mixed_currency` is true. If it returns `error: rate_limited`, tell the user its `message` ("try again in N seconds/minutes") and give the `url`; do NOT call it again in this turn. If it returns `error: fuzzy_filters`, a mod was only matched approximately: call it once more with the exact mod text from its `fuzzy` list if one clearly is what the user meant, otherwise ask the user which mod they mean; never give a price for a near match. For `unknown_league` use one of its `valid_leagues` (or drop `--league`); for `no_filters` ask what item to price. For any other `error` (`network_error`, `trade_site_blocked`, `unexpected_response`, `trade_http_error`, `state_unavailable`, `busy`, `trade_data_unavailable`) relay its `message`, give the `url` if present, and do NOT retry in this turn. If it returns `error: unresolved_filters`, correct the listed filters (English names / mod text) and call it once more. If the retry still returns `unresolved_filters`, do NOT give or guess a price: tell the user, in their language, which filter could not be found, suggest writing the item/mod name in English or pasting the item copied with Ctrl+C in game, and give the returned `url` as a search without that filter.
@@ -863,8 +865,8 @@ def _parse_snapshot(path: str, mtime_ns: int, size: int) -> dict[str, Any] | Non
         return None
 
 
-def _snapshot_variant(path_value: Any) -> dict[str, Any] | None:
-    """Parse the build's own XML snapshot; only a file inside the app's snapshot folder is read."""
+def _snapshot_path(path_value: Any) -> Path | None:
+    """The build's XML snapshot; only a file inside the app's snapshot folder counts."""
     if not path_value:
         return None
     from app import pob_parser
@@ -873,8 +875,19 @@ def _snapshot_variant(path_value: Any) -> dict[str, Any] | None:
         path = Path(str(path_value)).resolve()
         if path.suffix.lower() != ".xml" or path.parent != pob_parser.BUILD_XML_CACHE_DIR.resolve():
             return None
-        stat = path.stat()
+        return path if path.is_file() else None
     except (OSError, ValueError):
+        return None
+
+
+def _snapshot_variant(path_value: Any) -> dict[str, Any] | None:
+    """Parse the build's own XML snapshot."""
+    path = _snapshot_path(path_value)
+    if path is None:
+        return None
+    try:
+        stat = path.stat()
+    except OSError:
         return None
     return _parse_snapshot(str(path), stat.st_mtime_ns, stat.st_size)
 
@@ -954,12 +967,26 @@ _BUILD_DETAIL_STEPS: tuple[tuple[int, int, int], ...] = (
 )
 
 
-def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 14000) -> str:
+def _format_pob_details(loaded_build: dict[str, Any]) -> str:
+    """All further PoB2 data of a build that has its XML snapshot (see ``app.pob_details``)."""
+    from app.pob_details import build_details
+
+    path = _snapshot_path(loaded_build.get("pob_xml_path"))
+    if path is None:
+        return ""
+    try:
+        xml_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return build_details(xml_text, loaded_build.get("pob_skill_details"), path.stem)
+
+
+def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 30000) -> str:
     """The loaded build as the chat model reads it.
 
     Over ``max_chars`` the guide notes and then the gear mod lists are shortened (each item says how
     many mods were left out). Skills and the passive tree are never cut: a model that sees half a
-    tree answers as if the rest were not allocated.
+    tree answers as if the rest were not allocated. The rest of the PoB2 data follows on top of that.
     """
     if not loaded_build:
         return ""
@@ -991,6 +1018,9 @@ def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 
     gear += [it for it in (passives.get("jewels") or []) if isinstance(it, dict)][:12]
     protected = _format_skills(loaded_build.get("skills") or []) + _format_passive_tree(passives)
     guide_notes = str(loaded_build.get("guide_notes") or "").strip()
+    details = _format_pob_details(loaded_build)
+    if "### Notes written in PoB2" in details:
+        guide_notes = ""  # the same notes, there in full
 
     block = ""
     for mod_limit, rune_mod_limit, notes_limit in _BUILD_DETAIL_STEPS:
@@ -1005,7 +1035,7 @@ def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 
         block = "\n".join(lines)
         if len(block) <= max_chars:
             break
-    return block
+    return f"{block}\n\n{details}" if details else block
 
 
 def _compute_context_hash(

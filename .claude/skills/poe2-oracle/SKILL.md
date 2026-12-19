@@ -53,6 +53,18 @@ Run from the `backend/` directory using the project's virtual environment Python
   python scripts/poe2_tool.py skills --name "Spark" --weapon Wand --stat "Projectile"
   ```
 
+### Gems and raw build data (from the installed Path of Building 2)
+- **Skill and support gems with their exact effects** (the Cargo `skills` command finds no support gems):
+  ```bash
+  python scripts/poe2_tool.py gems --for-skill "Lightning Arrow" --query "attack speed"
+  python scripts/poe2_tool.py gems --name "Rapid Attacks"
+  ```
+  `--for-skill` lists only the supports PoB2 allows on that skill. Optional: `--type skill|support`, `--limit N` (the rest are named in `more_names`).
+- **Raw PoB2 file of a loaded build**, part by part (the id is the "PoB2 build id" in the build context):
+  ```bash
+  python scripts/poe2_tool.py pob-build --id <build id> --section Items
+  ```
+
 ### Official `pathofexile.com/trade2` Search Links
 - **Build a trade search URL with filters applied** (never hand-write trade URLs or stat IDs; mod text is resolved to official trade stat IDs):
   ```bash
