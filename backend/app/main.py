@@ -53,6 +53,7 @@ from app.pob_parser import (
 )
 from app.sessions import session_store
 from app.tools.trade import build_trade_search_link
+from app.updater import apply_update, check_update_status
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -1730,6 +1731,19 @@ async def overlay_events_endpoint():
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@app.get("/api/update/status")
+async def update_status_endpoint(force: bool = False):
+    return await check_update_status(app.version, force=force)
+
+
+@app.post("/api/update", dependencies=[Depends(_same_site_request)])
+async def apply_update_endpoint():
+    result = await apply_update(app.version)
+    if result["status"] == "busy":
+        raise HTTPException(status_code=409, detail=result["message"])
+    return result
 
 
 # Serve static exported Next.js frontend when running as a single-server desktop app
