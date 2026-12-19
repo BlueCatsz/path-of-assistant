@@ -238,3 +238,38 @@ async def test_apply_update_zip_end_to_end(tmp_path, monkeypatch):
     assert status["state"] == "restart_pending" and status["latest"] == "1.5.2"
     again = await updater.apply_update("1.5.1", root=tmp_path)
     assert again["status"] == "failed" and "already installed" in again["message"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("tagged", "expected"),
+    [(True, {"backend/app/main.py"}), (False, {"backend/requirements.txt", "frontend/package-lock.json"})],
+)
+async def test_files_updated_outside_the_app_only_need_a_restart(tmp_path, monkeypatch, tagged, expected):
+    main_py = tmp_path / "backend" / "app" / "main.py"
+    main_py.parent.mkdir(parents=True)
+    main_py.write_text('version="1.5.1"', encoding="utf-8")
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "one")
+    if tagged:
+        _git(tmp_path, "tag", "v1.5.1")
+    main_py.write_text('version="1.5.2"', encoding="utf-8")
+    _git(tmp_path, "commit", "-am", "two")
+
+    async def fake_fetch(_current):
+        return {"version": "1.5.2", "html_url": "https://github.com/x", "zipball_url": ""}, None
+
+    steps = []
+    real_steps = updater._post_update_steps
+    monkeypatch.setattr(updater, "_fetch_latest_release", fake_fetch)
+    monkeypatch.setattr(updater, "_apply_git_update", lambda _root: pytest.fail("there is nothing to pull"))
+    monkeypatch.setattr(
+        updater, "_post_update_steps", lambda root, changed: steps.append(changed) or real_steps(root, {"a.txt"})
+    )
+
+    result = await updater.apply_update("1.5.1", root=tmp_path)
+    assert result["status"] == "updated" and result["version"] == "1.5.2"
+    assert result["restart_required"] is True and updater.RESTART_MESSAGE in result["message"]
+    assert steps == [expected]
+    assert updater.restart_pending(tmp_path)  # the launcher stops the old server on the next start

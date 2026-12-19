@@ -442,6 +442,19 @@ def _apply_git_update(root: Path) -> set[str]:
     return changed
 
 
+def _changed_since(version: str, root: Path) -> set[str]:
+    """Paths that differ from a release, for files updated outside the app (``git pull`` by hand).
+
+    When git cannot tell, everything that needs a step after an update counts as changed.
+    """
+    git_bin = shutil.which("git")
+    if git_bin and _install_mode(root) == "git" and parse_semver(version):
+        res = _run_cmd([git_bin, "diff", "--name-only", f"v{version.lstrip('vV')}", "--"], root, timeout=30)
+        if res.returncode == 0:
+            return set(res.stdout.splitlines())
+    return {"backend/requirements.txt", "frontend/package-lock.json"}
+
+
 async def apply_update(current_version: str, root: Path = PROJECT_ROOT) -> dict[str, Any]:
     mode = _install_mode(root)
 
@@ -472,8 +485,15 @@ async def apply_update(current_version: str, root: Path = PROJECT_ROOT) -> dict[
         if not is_newer_version(release["version"], current_version):
             return result("up_to_date", "Already up to date.", release_url=release_url)
 
+        on_disk = version_on_disk(root)
+        files_are_new = bool(
+            on_disk and is_newer_version(on_disk, current_version) and not is_newer_version(release["version"], on_disk)
+        )
         try:
-            if mode == "git":
+            if files_are_new:
+                # Only the running server is old: nothing to download, but it still needs the restart
+                changed = await asyncio.to_thread(_changed_since, current_version, root)
+            elif mode == "git":
                 changed = await asyncio.to_thread(_apply_git_update, root)
             elif not release["zipball_url"]:
                 raise RuntimeError("Release archive URL missing; download manually from GitHub.")
