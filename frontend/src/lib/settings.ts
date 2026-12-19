@@ -31,6 +31,50 @@ export async function getAppSettings(): Promise<AppSettings> {
   return res.json();
 }
 
+export const GITHUB_REPO_URL = "https://github.com/ariftahab/path-of-assistant";
+
+export interface UpdateStatus {
+  state: "idle" | "checking" | "up_to_date" | "update_available" | "error";
+  current: string | null;
+  latest: string | null;
+  release_url: string;
+  mode?: "git" | "zip";
+  message: string | null;
+}
+
+export interface UpdateResult {
+  status: "updated" | "up_to_date" | "failed" | "busy";
+  method: "git" | "zip";
+  previous_version: string;
+  version: string;
+  restart_required: boolean;
+  warnings: string[];
+  release_url: string;
+  message: string;
+}
+
+export async function checkForUpdates(force = false): Promise<UpdateStatus> {
+  try {
+    const res = await fetch(`${API_BASE}/api/update/status${force ? "?force=true" : ""}`);
+    if (!res.ok) throw new Error(await readError(res, "Could not check for updates."));
+    return res.json();
+  } catch (err) {
+    return {
+      state: "error",
+      current: null,
+      latest: null,
+      release_url: `${GITHUB_REPO_URL}/releases`,
+      message: err instanceof Error ? err.message : "Could not check for updates.",
+    };
+  }
+}
+
+export async function runAppUpdate(): Promise<UpdateResult> {
+  const res = await fetch(`${API_BASE}/api/update`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res, "Update failed."));
+  return res.json();
+}
+
 export async function setPriceCheckEnabled(enabled: boolean): Promise<AppSettings> {
   const res = await fetch(`${API_BASE}/api/settings`, {
     method: "PUT",

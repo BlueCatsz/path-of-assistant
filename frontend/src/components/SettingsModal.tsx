@@ -1,11 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, Loader2, Settings, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Download,
+  ExternalLink,
+  Github,
+  Loader2,
+  RefreshCw,
+  Settings,
+  X,
+} from "lucide-react";
 import OverlaySettingsPanel from "./OverlaySettingsPanel";
 import {
   AppSettings,
+  GITHUB_REPO_URL,
+  UpdateResult,
+  UpdateStatus,
+  checkForUpdates,
   getAppSettings,
+  runAppUpdate,
   setOpenInAppWindow,
   setPriceCheckEnabled,
 } from "@/lib/settings";
@@ -78,6 +95,14 @@ function groupModels(models: ModelOption[]): ProviderGroup[] {
   return providers;
 }
 
+const IDLE_UPDATE: UpdateStatus = {
+  state: "idle",
+  current: null,
+  latest: null,
+  release_url: `${GITHUB_REPO_URL}/releases`,
+  message: null,
+};
+
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -120,6 +145,9 @@ export default function SettingsModal({
   useEffect(() => {
     if (!isOpen) setModelMenuOpen(false);
   }, [isOpen]);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>(IDLE_UPDATE);
+  const [updating, setUpdating] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateResult | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -132,6 +160,10 @@ export default function SettingsModal({
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Could not load settings.");
       });
+    setUpdateStatus((prev) => ({ ...prev, state: "checking", message: null }));
+    checkForUpdates().then((status) => {
+      if (!cancelled) setUpdateStatus(status);
+    });
     return () => {
       cancelled = true;
     };
@@ -144,6 +176,46 @@ export default function SettingsModal({
     availableModels.find((m) => m.id === selectedModel)?.label || "Auto (default)";
   const providerGroups = groupModels(availableModels);
   const showGroupHeaders = providerGroups.length > 1;
+  const currentVersion = updateStatus.current;
+
+  const handleRecheck = async () => {
+    if (updateStatus.state === "checking" || updating) return;
+    setUpdateResult(null);
+    setUpdateStatus((prev) => ({ ...prev, state: "checking", message: null }));
+    setUpdateStatus(await checkForUpdates(true));
+  };
+
+  const handleUpdate = async () => {
+    if (updating) return;
+    setUpdating(true);
+    setUpdateResult(null);
+    try {
+      const result = await runAppUpdate();
+      setUpdateResult(result);
+      if (result.status === "updated" || result.status === "up_to_date") {
+        setUpdateStatus((prev) => ({
+          ...prev,
+          state: "up_to_date",
+          latest: result.version,
+          release_url: result.release_url,
+          message: null,
+        }));
+      }
+    } catch (err) {
+      setUpdateResult({
+        status: "failed",
+        method: updateStatus.mode ?? "zip",
+        previous_version: currentVersion ?? "",
+        version: currentVersion ?? "",
+        restart_required: false,
+        warnings: [],
+        release_url: updateStatus.release_url,
+        message: err instanceof Error ? err.message : "Update failed.",
+      });
+    } finally {
+      setUpdating(false);
+    }
+  };
 
   const handleToggle = async () => {
     if (!price || price.locked || saving) return;
@@ -426,6 +498,111 @@ export default function SettingsModal({
           {error && (
             <div className="rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-2 text-xs text-[#f2a7a7]">
               {error}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2 border-t border-[#2a1618] px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+              <span className="text-[#9c8985]">
+                Path of Assistant{currentVersion ? ` v${currentVersion}` : ""}
+              </span>
+              {updateStatus.state === "checking" && (
+                <span className="inline-flex items-center gap-1 text-[#8a7672]">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Checking…
+                </span>
+              )}
+              {updateStatus.state === "up_to_date" && (
+                <span className="inline-flex items-center gap-1 text-emerald-400">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Up to date
+                </span>
+              )}
+              {updateStatus.state === "update_available" && updateStatus.latest && (
+                <a
+                  href={updateStatus.release_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded border border-[#7a5a1e]/70 bg-[#1c1508] px-1.5 py-0.5 text-[11px] font-medium text-[#e9cf94] transition hover:border-[#dfba78]"
+                >
+                  v{updateStatus.latest} available
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              )}
+              {updateStatus.state === "error" && updateStatus.message && (
+                <span className="text-[#8a7672]">{updateStatus.message}</span>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-3">
+              {updateStatus.state === "update_available" && (
+                <button
+                  type="button"
+                  onClick={handleUpdate}
+                  disabled={updating}
+                  className="inline-flex items-center gap-1 rounded border border-[#dfba78]/80 bg-[#6e4a1f] px-2 py-1 text-[11px] font-semibold text-[#f3e9dc] transition hover:bg-[#845a25] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {updating ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Download className="h-3 w-3" />
+                  )}
+                  {updating ? "Updating…" : "Update"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleRecheck}
+                disabled={updateStatus.state === "checking" || updating}
+                title="Check for updates"
+                aria-label="Check for updates"
+                className="inline-flex items-center gap-1 text-xs text-[#9c8985] transition hover:text-[#dfba78] disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${updateStatus.state === "checking" ? "animate-spin" : ""}`}
+                />
+                Check
+              </button>
+              <a
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#dfba78] transition hover:text-[#f3dca4]"
+              >
+                <Github className="h-3.5 w-3.5" />
+                GitHub
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          </div>
+
+          {updateResult && (
+            <div
+              className={`rounded border px-3 py-2 text-[11px] leading-relaxed ${
+                updateResult.status === "updated" || updateResult.status === "up_to_date"
+                  ? "border-emerald-800/60 bg-emerald-950/30 text-emerald-200"
+                  : "border-[#8f2929]/60 bg-[#240d0f] text-[#f2a7a7]"
+              }`}
+            >
+              <div>{updateResult.message}</div>
+              {updateResult.warnings.map((w) => (
+                <div key={w} className="mt-1 text-[#e9cf94]">
+                  {w}
+                </div>
+              ))}
+              {(updateResult.status === "failed" || updateResult.warnings.length > 0) && (
+                <a
+                  href={updateResult.release_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-flex items-center gap-1 font-medium text-[#dfba78] underline underline-offset-2 hover:text-[#f3dca4]"
+                >
+                  Open release page
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              )}
             </div>
           )}
         </div>
