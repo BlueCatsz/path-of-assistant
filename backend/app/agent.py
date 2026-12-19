@@ -1312,7 +1312,11 @@ def _build_resumed_prompt(
     loaded_build: dict[str, Any] | None = None,
     precomputed_blocks: list[str] | None = None,
 ) -> str:
-    """Build a lightweight follow-up prompt for an active `agy --conversation` session."""
+    """Build a lightweight follow-up prompt for a resumed CLI conversation.
+
+    The full build goes along only when it changed, but PoB2's few stat lines go with every message:
+    a CLI that summarizes a long conversation can lose single numbers.
+    """
     parts: list[str] = []
 
     if context_changed:
@@ -1328,6 +1332,10 @@ def _build_resumed_prompt(
                 "## UPDATED BUILD / CHARACTER CONTEXT (Supersedes earlier build data)\n\n"
                 + "\n\n".join(delta_sections)
             )
+    elif loaded_build:
+        stats = _format_pob_calculated_stats(loaded_build.get("pob_stats"), loaded_build.get("pob_config"))
+        if stats:
+            parts.append("\n".join(stats).strip())
 
     if precomputed_blocks:
         parts.append("## PRECOMPUTED DETERMINISTIC DATA\n" + "\n\n".join(precomputed_blocks))
@@ -1872,6 +1880,8 @@ async def _run_claude_turn(
                 sid = str(ev.get("session_id") or "").strip()
                 if sid:
                     captured_conv_id = sid
+            elif ev_type == "system" and ev.get("subtype") == "compact_boundary":
+                yield {"type": "_compacted"}
             elif ev_type == "stream_event":
                 inner = ev.get("event") or {}
                 if inner.get("type") == "content_block_start":
@@ -2690,6 +2700,8 @@ async def _stream_cli_attempt(
             yield ev
         elif etype == "status":
             yield ev
+        elif etype == "_compacted":
+            state["compacted"] = True
         elif etype == "_turn_result":
             state["ok"] = True
             state["conv_id"] = ev.get("conversation_id") or conversation_id or ""
@@ -3347,6 +3359,7 @@ async def _answer_chat_turn(
         captured_conv_id = ""
         used_provider = provider
         turn_succeeded = False
+        conversation_compacted = False
 
         def _fresh_prompt(for_provider: str) -> str:
             return _build_fresh_prompt(
@@ -3421,6 +3434,7 @@ async def _answer_chat_turn(
                     yield {"type": "token", "text": note}
                 used_provider = att_provider
                 captured_conv_id = state.get("conv_id") or ""
+                conversation_compacted = bool(state.get("compacted"))
                 sources.extend(_extract_urls_from_text(state.get("response") or ""))
                 u = state.get("usage") or {}
                 usage_out["input_tokens"] = u.get("input_tokens", 0) or 0
@@ -3458,7 +3472,8 @@ async def _answer_chat_turn(
         session_store.set_agy_state(
             session_id,
             _encode_provider_conv_id(used_provider, captured_conv_id),
-            current_ctx_hash,
+            # The CLI summarized the conversation, build included: no hash makes the next turn resend it
+            "" if conversation_compacted else current_ctx_hash,
         )
 
     sources = _dedupe_sources(sources)

@@ -689,3 +689,18 @@ def test_prompt_keeps_working_notes_out_of_the_answer():
     assert "failed attempts" in agent._build_system_prompt("wiki_only", "claude")
     # A resumed conversation does not get the system prompt again
     assert "failed attempts" in agent._format_equip_tool_block("abc", None)
+
+
+def test_the_build_is_sent_again_after_the_cli_summarized_the_chat(store):
+    build = {"title": "Deadeye", "url": "pob2-local://x", "variants": [{"items": RINGS}]}
+    sid = store.create_session(env_key="pob2-local://x", loaded_build=build)["id"]
+    calls: list = []
+
+    def ask(script=None) -> bool:
+        _chat("what next?", session_id=sid, script=script, calls=calls, loaded_build=build)
+        return "LOADED BUILD CONTEXT" in calls[-1]["prompt"]
+
+    assert ask()  # first message
+    assert not ask([{"type": "_compacted"}, *OK_TURN])  # resumed: the CLI should still know the build
+    assert ask()  # it summarized the chat last time
+    assert not ask()

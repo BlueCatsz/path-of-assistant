@@ -107,6 +107,12 @@ def test_resumed_prompt_is_lightweight_unless_context_changed():
     assert "UPDATED BUILD" not in unchanged and "Lightning Arrow Deadeye Endgame" not in unchanged
     assert unchanged.endswith("league names in English.")
 
+    # PoB2's numbers always go along: a CLI that summarized the chat may have lost some of them
+    build["pob_stats"] = {"defence": {"life": 719}, "resistances": {"fire": 13, "lightning": 29}}
+    with_stats = _build_resumed_prompt("Direnç mi can mı?", context_changed=False, loaded_build=build)
+    assert "Fire: 13% | Lightning: 29%" in with_stats and "Life: 719" in with_stats
+    assert "Mirror Tier Item" not in with_stats
+
     changed = _build_resumed_prompt(
         "PoB2 güncelledim, şimdi bak.",
         context_changed=True,
