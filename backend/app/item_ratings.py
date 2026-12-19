@@ -21,6 +21,13 @@ _MAX_MODS = {"Flask": 2, "Charm": 2}
 # PoB2 does not count flasks and charms as always on, so it cannot tell what their mods give
 SKIP_TYPES = frozenset(_MAX_MODS)
 _DEFAULT_MAX_MODS = 6
+# How many good mods make a full score: few items found while levelling have more than 4, so the
+# bar starts there and rises to a finished item by the endgame
+_LEVELING_MODS = 4
+_LEVELING_UNTIL = 40
+_ENDGAME_FROM = 80
+# PoB2 cannot see what some mods give (life per kill, light radius), so they count for a little
+_UNMEASURED_WEIGHT = 0.25
 # A mod whose tier PoB2's data cannot tell (crafted, or two mods added together) counts as average
 _UNKNOWN_QUALITY = 0.5
 _RATINGS = ((0.7, "Excellent"), (0.5, "Good"), (0.33, "OK"), (0.17, "Weak"), (0.0, "Very weak"))
@@ -141,6 +148,19 @@ def removal_impact(base: dict[str, Any], without: dict[str, Any] | None, dps_sta
     return out
 
 
+def expected_mods(item_type: str, level: int) -> float:
+    """Number of best-tier mods that makes a full score for a character of ``level``."""
+    if item_type in _MAX_MODS:
+        return _MAX_MODS[item_type]
+    progress = (level - _LEVELING_UNTIL) / (_ENDGAME_FROM - _LEVELING_UNTIL)
+    return _LEVELING_MODS + (_DEFAULT_MAX_MODS - _LEVELING_MODS) * min(1.0, max(0.0, progress))
+
+
+def _mod_score(mod: dict[str, Any]) -> float:
+    quality = _UNKNOWN_QUALITY if mod["quality"] is None else mod["quality"]
+    return quality if mod.get("used", True) else quality * _UNMEASURED_WEIGHT
+
+
 def _mark_unused_mods(
     mods: list[dict[str, Any]], lines: list[str], slot: str, base: dict[str, Any], dps_stat: str, try_mods: Any
 ) -> None:
@@ -180,15 +200,13 @@ def rate_item(
         _mark_unused_mods(mods, lines, str(entry.get("slot")), base, dps_stat, try_mods)
     result["mods"] = mods
     limit = _MAX_MODS.get(str(entry.get("type")), _DEFAULT_MAX_MODS)
-    score = min(1.0, sum(
-        _UNKNOWN_QUALITY if m["quality"] is None else m["quality"] for m in mods if m.get("used", True)
-    ) / limit)
+    score = min(1.0, sum(map(_mod_score, mods)) / expected_mods(str(entry.get("type")), level))
     rating = next(name for floor, name in _RATINGS if score >= floor)
 
     reasons = [f"{min(len(mods), limit)} of {limit} possible mods"]
     unused = sum(not m.get("used", True) for m in mods)
     if unused:
-        reasons.append(f"{unused} of them change no DPS, defence or resistance in PoB2, so they do not count")
+        reasons.append(f"{unused} of them change no DPS, defence or resistance in PoB2, so they count for little")
     known = [m for m in mods if m.get("used", True) and m["quality"] is not None]
     if known:
         weakest = min(known, key=lambda m: m["quality"])

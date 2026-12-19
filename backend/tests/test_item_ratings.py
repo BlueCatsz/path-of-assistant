@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 import app.main as main_mod
-from app.item_ratings import match_mods, rate_equipped_items
+from app.item_ratings import expected_mods, match_mods, rate_equipped_items
 
 
 def _mod(mod_id, kind, level, group, *lines):
@@ -28,7 +28,21 @@ def test_wearable_tiers_follow_the_80_percent_level_requirement():
     assert match_mods(["+25 to maximum Life"], MODS, level=48)[0]["best_tier"] == 1
 
 
-def test_mods_pob2_sees_no_use_for_do_not_count():
+def test_fewer_mods_are_expected_while_levelling():
+    assert [expected_mods("Bow", lv) for lv in (1, 40, 60, 80, 100)] == [4, 4, 5, 6, 6]
+    assert expected_mods("Charm", 1) == expected_mods("Charm", 90) == 2
+
+
+def test_the_same_item_is_rated_lower_in_the_endgame():
+    # Both mods are the best tier at any level
+    slot = _slot("Ring 1", explicits=["45% increased Physical Damage", "+8% to Fire Resistance"], without=None)
+    ratings = [
+        rate_equipped_items({"level": lv, "base": BASE, "slots": [slot]})["items"][0]["rating"] for lv in (30, 80)
+    ]
+    assert ratings == ["Good", "OK"]
+
+
+def test_mods_pob2_sees_no_use_for_count_for_little():
     lines = ["45% increased Physical Damage", "+25 to maximum Life"]
     weaker = {**BASE, "CombinedDPS": 900}
 
@@ -40,6 +54,8 @@ def test_mods_pob2_sees_no_use_for_do_not_count():
     item = rate_equipped_items(audit, try_mods)["items"][0]
     assert [m["used"] for m in item["mods"]] == [True, False]
     assert "1 of them change no DPS" in item["reasons"][1]
+    # 1 + 0.25 of 4 expected mods; with both counted in full it would be Good
+    assert item["rating"] == "Weak"
     # A rebuilt item that does not match the real one proves nothing
     item = rate_equipped_items(audit, lambda s, v: [weaker] * len(v))["items"][0]
     assert not any("used" in m for m in item["mods"])
@@ -84,7 +100,7 @@ def test_a_bow_is_rated_by_its_own_mods_not_by_caster_rules():
     lines = ["45% increased Physical Damage", "Adds 2 to 5 Fire Damage", "+25 to maximum Life", "+8% to Fire Resistance"]
     bow = _rate(_slot("Weapon 1", explicits=lines, without={**BASE, "CombinedDPS": 100}))["Weapon 1"]
     assert bow["slot"] == "mainHand"
-    assert bow["rating"] == "Good"
+    assert bow["rating"] == "Excellent"
     assert bow["impact"] == [{"label": "DPS", "text": "-90.0%"}]
     assert bow["reasons"][0] == "4 of 6 possible mods"
 
@@ -96,7 +112,7 @@ def test_item_that_gives_the_build_nothing_is_not_called_good():
     assert useless["impact"] == []
     # A failed calculation is not the same as "no effect"
     unknown = _rate(_slot("Ring 1", explicits=lines, without=None))["Ring 1"]
-    assert unknown["impact"] is None and unknown["rating"] == "Good"
+    assert unknown["impact"] is None and unknown["rating"] == "Excellent"
 
 
 def test_uniques_empty_items_and_charms():
