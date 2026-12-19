@@ -3,14 +3,28 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2, Settings, X } from "lucide-react";
 import OverlaySettingsPanel from "./OverlaySettingsPanel";
-import { AppSettings, getAppSettings, setPriceCheckEnabled } from "@/lib/settings";
+import {
+  AppSettings,
+  getAppSettings,
+  setPriceCheckEnabled,
+} from "@/lib/settings";
+import { ModelOption } from "@/lib/api";
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  availableModels: ModelOption[];
+  selectedModel: string;
+  onSelectModel: (modelId: string) => void;
 }
 
-export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
+export default function SettingsModal({
+  isOpen,
+  onClose,
+  availableModels,
+  selectedModel,
+  onSelectModel,
+}: SettingsModalProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +80,32 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         </div>
 
         <div className="space-y-4 p-5">
+          {availableModels.length > 0 && (
+            <div className="rounded border border-[#3a1e20] bg-[#090607] p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-semibold text-[#f3e9dc]">AI model</div>
+                  <p className="mt-0.5 text-xs text-[#9c8985]">
+                    Model used for chat replies. Saved in this browser.
+                  </p>
+                </div>
+                <select
+                  value={selectedModel}
+                  onChange={(e) => onSelectModel(e.target.value)}
+                  aria-label="Select AI model"
+                  className="max-w-[220px] rounded border border-[#4a2023] bg-[#1b0e10] px-2.5 py-1.5 text-xs text-[#f3dca4] transition hover:border-[#8f2929] focus:border-[#dfba78] focus:outline-none"
+                >
+                  <option value="">Auto (default)</option>
+                  {availableModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           {!settings && !error && (
             <div className="flex items-center gap-2 text-xs text-[#9c8985]">
               <Loader2 className="h-4 w-4 animate-spin" />

@@ -37,6 +37,7 @@ import {
   ClientLogState,
   MobalyticsBuild,
   ModelMode,
+  ModelOption,
   ParsedPoEItem,
   SessionSummary,
   SourceCitation,
@@ -47,6 +48,7 @@ import {
   askAboutComparison,
   createSession,
   deleteSession,
+  fetchAvailableModels,
   getOverlayEventsUrl,
   getOverlayState,
   getSession,
@@ -339,6 +341,8 @@ export default function ChatInterface() {
   const [input, setInput] = useState("");
   const mode: ModelMode = "auto";
   const sourcesMode: SourcesMode = "full";
+  const [availableModels, setAvailableModels] = useState<ModelOption[]>([]);
+  const [selectedModel, setSelectedModel] = useState<string>("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [memoryModalOpen, setMemoryModalOpen] = useState(false);
@@ -1041,7 +1045,8 @@ export default function ChatInterface() {
         currentAttached,
         loadedBuildContext,
         currentImages,
-        assistantId
+        assistantId,
+        selectedModel || null
       );
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
@@ -1065,6 +1070,36 @@ export default function ChatInterface() {
       abortRef.current = null;
     }
   };
+
+  const handleSelectModel = (val: string) => {
+    setSelectedModel(val);
+    try {
+      if (val) {
+        localStorage.setItem("poe2_oracle_agy_model", val);
+      } else {
+        localStorage.removeItem("poe2_oracle_agy_model");
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    fetchAvailableModels()
+      .then((res) => {
+        if (!res.models || res.models.length === 0) return;
+        setAvailableModels(res.models);
+        try {
+          const saved = localStorage.getItem("poe2_oracle_agy_model") || "";
+          if (saved && res.models.some((m) => m.id === saved)) {
+            setSelectedModel(saved);
+          }
+        } catch {
+          // ignore storage errors
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleItemEquipped = (res: OverlayLocalChangeResponse) => {
     if (activeSessionIdRef.current === res.session_id) setLoadedBuild(res.loaded_build);
@@ -2364,7 +2399,13 @@ export default function ChatInterface() {
         askAIDisabled={isStreaming}
       />
 
-      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        availableModels={availableModels}
+        selectedModel={selectedModel}
+        onSelectModel={handleSelectModel}
+      />
 
       <BuildMemoryModal
         isOpen={memoryModalOpen}

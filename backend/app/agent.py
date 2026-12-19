@@ -112,6 +112,64 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
 """
 
 
+_AGY_MODELS_CACHE_TTL_S = 300.0
+_agy_models_cache: tuple[float, list[dict[str, str]]] | None = None
+
+
+def _parse_agy_models_output(text: str) -> list[dict[str, str]]:
+    models: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for raw_line in (text or "").splitlines():
+        if "\t" not in raw_line:
+            continue
+        model_id, label = raw_line.split("\t", 1)
+        model_id = model_id.strip()
+        label = label.strip() or model_id
+        if not model_id or model_id in seen:
+            continue
+        seen.add(model_id)
+        models.append({"id": model_id, "label": label})
+    return models
+
+
+def list_agy_models(agy_bin: str | None = None) -> list[dict[str, str]]:
+    """Return available `agy` models (cached 5m), falling back to configured models on error."""
+    global _agy_models_cache
+    now = time.monotonic()
+    if _agy_models_cache is not None and (now - _agy_models_cache[0]) < _AGY_MODELS_CACHE_TTL_S:
+        return list(_agy_models_cache[1])
+
+    settings = get_settings()
+    bin_name = agy_bin or settings.agy_bin
+    bin_path = shutil.which(bin_name)
+    if bin_path:
+        try:
+            proc = subprocess.run(
+                [bin_path, "models"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if proc.returncode == 0:
+                parsed = _parse_agy_models_output(proc.stdout)
+                if parsed:
+                    _agy_models_cache = (now, parsed)
+                    return list(parsed)
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.warning("Failed to list agy models: %s", exc)
+
+    configured = settings.cli_models_for("agy")
+    fallback: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for m in (configured.get("fast"), configured.get("auto"), configured.get("deep")):
+        if m and m not in seen:
+            seen.add(m)
+            fallback.append({"id": m, "label": m})
+    return fallback
+
+
 def select_model(
     user_message: str, mode: str, sources_mode: str = "wiki_only", provider: str | None = None
 ) -> tuple[str, str]:
@@ -174,7 +232,7 @@ def _format_duration(seconds: float) -> str:
 
 
 def _plan_cli_attempts(
-    user_message: str, mode: str, sources_mode: str
+    user_message: str, mode: str, sources_mode: str, model_override: str | None = None
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Order the CLIs to try: the main CLI_PROVIDER, then CLI_FALLBACK_PROVIDER.
 
@@ -187,9 +245,13 @@ def _plan_cli_attempts(
     fallback = settings.fallback_cli_provider()
     attempts: list[dict[str, Any]] = []
     notes: list[str] = []
+    override = (model_override or "").strip()
     for provider in [primary] + ([fallback] if fallback else []):
         cli_bin = settings.cli_bin_for(provider)
-        model, route_reason = select_model(user_message, mode, sources_mode=sources_mode, provider=provider)
+        if provider == primary and override:
+            model, route_reason = override, "Manual"
+        else:
+            model, route_reason = select_model(user_message, mode, sources_mode=sources_mode, provider=provider)
         attempts.append(
             {
                 "provider": provider,
@@ -3021,6 +3083,7 @@ async def stream_poe2_chat(
     api_base_url: str | None = None,
     compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
     game_state: dict[str, Any] | None = None,
+    model_override: str | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Answer one chat turn, saving the reply with the thinking steps shown above it."""
     # Filled as the events pass, so the reply saved at the end carries every step shown so far
@@ -3029,7 +3092,7 @@ async def stream_poe2_chat(
     async with contextlib.aclosing(
         _answer_chat_turn(
             history, mode, sources_mode, session_id, attached_elements, loaded_build,
-            images, api_base_url, compare_items, game_state, statuses=statuses,
+            images, api_base_url, compare_items, game_state, model_override=model_override, statuses=statuses,
         )
     ) as events:
         async for event in events:
@@ -3051,6 +3114,7 @@ async def _answer_chat_turn(
     compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
     game_state: dict[str, Any] | None = None,
     *,
+    model_override: str | None = None,
     statuses: list[str],
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
@@ -3075,7 +3139,7 @@ async def _answer_chat_turn(
         yield {"type": "error", "message": "Session not found. Start a new chat and try again."}
         return
 
-    attempts, attempt_notes = _plan_cli_attempts(latest_user_text, mode, sources_mode)
+    attempts, attempt_notes = _plan_cli_attempts(latest_user_text, mode, sources_mode, model_override=model_override)
     if not attempts:
         cli_bin = settings.active_cli_bin()
         yield {

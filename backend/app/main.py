@@ -7,6 +7,7 @@ import hashlib
 import functools
 import json
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator, ValidationError
 
-from app.agent import stream_poe2_chat
+from app.agent import list_agy_models, stream_poe2_chat
 from app.app_settings import router as app_settings_router
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
 from app.cache import cache
@@ -120,6 +121,19 @@ class ChatRequest(BaseModel):
     images: list[str] | None = Field(default=None, max_length=MAX_ATTACHED_IMAGES)
     # Chosen by the client, so its Stop button can end exactly this turn
     turn_id: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=120)
+
+    @field_validator("model")
+    @classmethod
+    def _validate_model(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        v = value.strip()
+        if not v:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", v):
+            raise ValueError("Invalid model name.")
+        return v
 
     @field_validator("images")
     @classmethod
@@ -260,6 +274,23 @@ async def health():
             "nodes": len(tree.nodes),
         },
         "models": settings.active_cli_models(),
+    }
+
+
+@app.get("/api/models")
+async def list_models_endpoint():
+    """Return selectable models for the active CLI provider."""
+    if settings.cli_provider == "agy":
+        models = await asyncio.to_thread(list_agy_models)
+        return {
+            "provider": "agy",
+            "default_model": settings.agy_auto_model,
+            "models": models,
+        }
+    return {
+        "provider": settings.cli_provider,
+        "default_model": settings.active_cli_models().get("auto", ""),
+        "models": [],
     }
 
 
@@ -674,6 +705,7 @@ async def chat_endpoint(req: ChatRequest, request: Request):
             api_base_url=api_base_url,
             compare_items=compare_items,
             game_state=overlay_hub.poll_client_log(),
+            model_override=req.model,
         ):
             yield event
 
