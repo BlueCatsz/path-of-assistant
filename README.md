@@ -40,6 +40,7 @@
 - **Pluggable Local CLI Runtime (`CLI_PROVIDER` — 10 CLIs supported):**
   - Choose your local CLI during setup: **Antigravity (`agy`)** *(recommended default)*, **Google Gemini CLI (`gemini`)**, **OpenAI Codex CLI (`codex`)**, **OpenCode CLI (`opencode`)**, **Cursor Agent CLI (`cursor`)**, **GitHub Copilot CLI (`copilot`)**, **Qwen Code CLI (`qwen`)**, **Sourcegraph Amp CLI (`amp`)**, **Block Goose CLI (`goose`)**, or **Claude Code CLI (`claude`)** *(⚠️ note: Anthropic's Consumer ToS prohibits routing Pro/Max OAuth subscriptions through third-party apps; use `claude` CLI at your own risk or with API auth)*.
   - **No AI subscription?** Antigravity works with a free Google account, and OpenCode can use free or local (Ollama) models. See [No AI subscription?](SETUP.md#no-ai-subscription) in `SETUP.md`.
+  - **Switch CLIs in the app:** Change the main CLI, the fallback CLI and the Antigravity model in **Settings**, without editing `backend/.env`. Settings also checks for new versions and installs them.
 - **MCP Server Mode (`backend/mcp_server.py` — [`mcp-setup.md`](mcp-setup.md)):**
   - Can also be installed as a standalone `stdio` MCP server for Antigravity, Claude Desktop, Claude Code, Cursor, Codex, or Gemini CLI (exposes all 14 deterministic PoE 2 tools; visual web UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are only available in the full Hybrid Workspace).
   - Browse tools, inspect quality score, or test online via [Glama MCP Server Listing](https://glama.ai/mcp/servers/ariftahab/path-of-assistant):
