@@ -15,6 +15,20 @@ function Test-ServerReady {
     }
 }
 
+# An in-app update leaves this file: the running server still has the old code, so stop it first.
+# "pip" means the Python packages changed too; they can only be replaced while the server is stopped.
+$UpdateFlag = Join-Path $BackendDir "data\update_pending.txt"
+if (Test-Path $UpdateFlag) {
+    if (Test-ServerReady) {
+        & (Join-Path $RootDir "stop_app.ps1") | Out-Null
+        for ($i = 0; ($i -lt 25) -and (Test-ServerReady); $i++) { Start-Sleep -Milliseconds 200 }
+    }
+    if ((Get-Content -Path $UpdateFlag -Raw).Trim() -eq "pip") {
+        & $PythonExe -m pip install -r (Join-Path $BackendDir "requirements.txt") | Out-Null
+        if ($LASTEXITCODE -eq 0) { Remove-Item -Path $UpdateFlag -Force }
+    }
+}
+
 if (-not (Test-ServerReady)) {
     Start-Process -FilePath $PythonExe `
         -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "$Port" `

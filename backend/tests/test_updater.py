@@ -65,9 +65,8 @@ def test_safe_extract_and_apply_zip_preserves_protected_files(tmp_path):
         }
     )
 
-    req_changed, fe_changed = updater._safe_extract_and_apply_zip(payload, tmp_path)
-    assert req_changed is False
-    assert fe_changed is True
+    changed = updater._safe_extract_and_apply_zip(payload, tmp_path)
+    assert changed == {"backend/app/main.py", "frontend/package.json"}
     assert (tmp_path / "backend" / "app" / "main.py").read_bytes() == b"# updated\n"
     assert (tmp_path / "backend" / ".env").read_text(encoding="utf-8") == "SECRET=keep\n"
     assert (tmp_path / "backend" / "data" / "sessions.db").read_bytes() == b"db-keep"
@@ -93,19 +92,103 @@ def test_safe_extract_rejects_traversal_and_symlinks(tmp_path):
         updater._safe_extract_and_apply_zip(buf.getvalue(), tmp_path)
 
 
-def test_apply_update_refuses_dirty_git_repo(tmp_path, monkeypatch):
-    (tmp_path / ".git").mkdir()
-    monkeypatch.setattr(updater.shutil, "which", lambda _name: "git")
-    monkeypatch.setattr(
-        updater,
-        "_run_cmd",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess(["git"], 0, stdout=" M README.md\n", stderr=""),
+def test_zip_update_is_undone_when_a_file_cannot_be_replaced(tmp_path, monkeypatch):
+    (tmp_path / "backend" / "app").mkdir(parents=True)
+    (tmp_path / "backend" / "app" / "main.py").write_bytes(b"old main")
+    (tmp_path / "frontend").mkdir()
+    (tmp_path / "frontend" / "package.json").write_bytes(b"old package")
+    payload = _build_zip(
+        {"backend/app/main.py": b"new", "backend/app/added.py": b"new", "frontend/package.json": b"new"}
+    )
+    real_replace = updater.os.replace
+
+    def locked(src, dst):
+        if str(dst).endswith("package.json"):
+            raise PermissionError("file in use")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(updater.os, "replace", locked)
+    with pytest.raises(RuntimeError, match="was undone"):
+        updater._safe_extract_and_apply_zip(payload, tmp_path)
+    files = {f.relative_to(tmp_path).as_posix(): f.read_bytes() for f in tmp_path.rglob("*") if f.is_file()}
+    assert files == {"backend/app/main.py": b"old main", "frontend/package.json": b"old package"}
+
+
+def test_zip_update_removes_frontend_sources_the_release_dropped(tmp_path):
+    (tmp_path / "frontend" / "src").mkdir(parents=True)
+    (tmp_path / "frontend" / "src" / "Old.tsx").write_bytes(b"old")
+    (tmp_path / "my-notes.txt").write_bytes(b"mine")
+    payload = _build_zip({"backend/app/main.py": b"x", "frontend/package.json": b"{}"})
+    assert "frontend/src/Old.tsx" in updater._safe_extract_and_apply_zip(payload, tmp_path)
+    assert not (tmp_path / "frontend" / "src" / "Old.tsx").exists()
+    assert (tmp_path / "my-notes.txt").exists()
+
+
+def _git(cwd, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=cwd, check=True, capture_output=True,
     )
 
-    ok, reason, warnings = updater._apply_git_update(tmp_path)
-    assert ok is False
-    assert "Local git changes" in reason
-    assert warnings == []
+
+@pytest.fixture
+def git_copy(tmp_path):
+    """A clone that is one commit behind its origin."""
+    origin, copy = tmp_path / "origin", tmp_path / "copy"
+    origin.mkdir()
+    _git(origin, "init", "-b", "main")
+    (origin / "a.txt").write_text("1", encoding="utf-8")
+    _git(origin, "add", ".")
+    _git(origin, "commit", "-m", "one")
+    _git(tmp_path, "clone", str(origin), str(copy))
+    (origin / "a.txt").write_text("2", encoding="utf-8")
+    _git(origin, "commit", "-am", "two")
+    return copy
+
+
+def test_git_update_pulls_main_and_ignores_untracked_files(git_copy):
+    (git_copy / "mine.txt").write_text("x", encoding="utf-8")
+    assert updater._apply_git_update(git_copy) == {"a.txt"}
+    assert (git_copy / "a.txt").read_text(encoding="utf-8") == "2"
+    with pytest.raises(RuntimeError, match="nothing new"):
+        updater._apply_git_update(git_copy)
+
+
+def test_git_update_refuses_local_changes_and_other_branches(git_copy):
+    (git_copy / "a.txt").write_text("edited", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="Local git changes"):
+        updater._apply_git_update(git_copy)
+    _git(git_copy, "checkout", "-b", "feature")
+    with pytest.raises(RuntimeError, match="'feature'"):
+        updater._apply_git_update(git_copy)
+
+
+def test_post_update_installs_new_npm_packages_before_building(tmp_path, monkeypatch):
+    (tmp_path / "frontend" / "node_modules").mkdir(parents=True)
+    ran = []
+    monkeypatch.setattr(updater.shutil, "which", lambda name: name)
+    monkeypatch.setattr(
+        updater, "_run_cmd",
+        lambda cmd, *_a, **_kw: ran.append(cmd[1]) or subprocess.CompletedProcess(cmd, 0, "", ""),
+    )
+    assert updater._post_update_steps(tmp_path, {"frontend/package-lock.json"}) == []
+    assert ran == ["ci", "run"]
+    ran.clear()
+    updater._post_update_steps(tmp_path, {"frontend/src/a.tsx"})
+    assert ran == ["run"]
+
+
+def test_windows_leaves_pip_to_the_launcher(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(updater, "_run_cmd", lambda *_a, **_kw: pytest.fail("pip must not run in the server"))
+    updater._post_update_steps(tmp_path, {"backend/requirements.txt"})
+    flag = tmp_path / updater.RESTART_FLAG
+    assert flag.read_text(encoding="utf-8") == "pip"
+    updater.clear_restart_flag(tmp_path)
+    assert flag.exists()
+    flag.write_text("restart", encoding="utf-8")
+    updater.clear_restart_flag(tmp_path)
+    assert not flag.exists()
 
 
 def test_update_route_blocks_cross_origin():
@@ -141,7 +224,7 @@ async def test_apply_update_zip_end_to_end(tmp_path, monkeypatch):
 
     monkeypatch.setattr(updater, "_fetch_latest_release", fake_fetch)
     monkeypatch.setattr(updater, "_download_zipball", fake_download)
-    monkeypatch.setattr(updater, "_post_update_steps", lambda *_args: [])
+    monkeypatch.setattr(updater.shutil, "which", lambda _name: None)
 
     result = await updater.apply_update("1.5.1", root=tmp_path)
     assert result["status"] == "updated"
@@ -149,3 +232,9 @@ async def test_apply_update_zip_end_to_end(tmp_path, monkeypatch):
     assert result["version"] == "1.5.2"
     assert result["restart_required"] is True
     assert (tmp_path / "backend" / "app" / "main.py").read_bytes() == b'version="1.5.2"\n'
+
+    # Until the restart, the old server must not offer or run the same update again
+    status = await updater.check_update_status("1.5.1", root=tmp_path)
+    assert status["state"] == "restart_pending" and status["latest"] == "1.5.2"
+    again = await updater.apply_update("1.5.1", root=tmp_path)
+    assert again["status"] == "failed" and "already installed" in again["message"]

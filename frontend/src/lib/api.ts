@@ -6,13 +6,7 @@ export interface ModelOption {
   label: string;
 }
 
-export interface AvailableModelsResponse {
-  provider: string;
-  default_model: string;
-  models: ModelOption[];
-}
-
-export async function fetchAvailableModels(): Promise<AvailableModelsResponse> {
+export async function fetchAvailableModels(): Promise<{ models: ModelOption[] }> {
   const res = await fetch(`${API_BASE}/api/models`);
   if (!res.ok) {
     throw new Error(`Failed to fetch models (${res.status})`);
@@ -407,8 +401,7 @@ export async function streamChat(
   attachedElements?: AttachedBuildElement[],
   loadedBuildContext?: Record<string, unknown> | null,
   images?: string[],
-  turnId?: string,
-  model?: string | null
+  turnId?: string
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/chat`, {
     method: "POST",
@@ -422,7 +415,6 @@ export async function streamChat(
       loaded_build: loadedBuildContext || null,
       images: images && images.length > 0 ? images : null,
       turn_id: turnId || null,
-      model: model || null,
     }),
     signal,
   });

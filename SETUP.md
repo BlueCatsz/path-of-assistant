@@ -196,6 +196,8 @@ TRADE_PRICE_CHECK_ENABLED=false
 ```
 *(Do NOT ask for or configure paid LLM API keys.)*
 
+The main CLI, the fallback CLI and the Antigravity model can also be changed later in the app's **Settings** dialog. A choice saved there wins over `CLI_PROVIDER` / `CLI_FALLBACK_PROVIDER` in `backend/.env`.
+
 ### Live Trade Price Check (Optional — off by default)
 The assistant can build `pathofexile.com/trade2` search links without any setting. The live price check (`trade-price` / `poe2_trade_price`) is separate and **opt-in**: it runs the search and reads the cheapest listings through the trade site's undocumented API (`api/trade2`). That use is not approved by Grinding Gear Games and is at the user's own risk.
 

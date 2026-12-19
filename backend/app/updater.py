@@ -58,9 +58,15 @@ PROTECTED_DATA_PREFIXES = (
     "app_settings.json",
     "trade_price_state.",
     "trade_data_cache.json",
+    "update_pending.txt",
 )
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?$")
+_APP_VERSION_RE = re.compile(r'^\s*version="([^"]+)"', re.MULTILINE)
+RESTART_MESSAGE = "Close this window and open Path of Assistant again to finish the update."
+# Left behind by an update until the server restarts; launch_app.ps1 reads it. Contains "pip" when
+# the Python packages must be installed while the server (which locks them on Windows) is stopped.
+RESTART_FLAG = "backend/data/update_pending.txt"
 _update_lock = asyncio.Lock()
 _status_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
@@ -98,6 +104,29 @@ def is_protected_path(rel_posix: str) -> bool:
 def _is_allowed_https_url(url: str) -> bool:
     parsed = urlsplit(url)
     return parsed.scheme == "https" and (parsed.hostname or "").lower() in ALLOWED_DOWNLOAD_HOSTS
+
+
+def version_on_disk(root: Path = PROJECT_ROOT) -> str | None:
+    """The version of the installed files, which is newer than the running one after an update."""
+    try:
+        match = _APP_VERSION_RE.search((root / "backend" / "app" / "main.py").read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    return match.group(1) if match else None
+
+
+def restart_pending(root: Path = PROJECT_ROOT) -> bool:
+    return (root / RESTART_FLAG).is_file()
+
+
+def clear_restart_flag(root: Path = PROJECT_ROOT) -> None:
+    """Called on server start: the update is live, unless the launcher still has packages to install."""
+    flag = root / RESTART_FLAG
+    try:
+        if flag.read_text(encoding="utf-8").strip() != "pip":
+            flag.unlink()
+    except OSError:
+        pass
 
 
 def _install_mode(root: Path) -> str:
@@ -152,6 +181,16 @@ async def check_update_status(
     force: bool = False,
     root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
+    if restart_pending(root):
+        return {
+            "state": "restart_pending",
+            "current": current_version,
+            "latest": version_on_disk(root),
+            "release_url": f"{GITHUB_REPO_URL}/releases",
+            "mode": _install_mode(root),
+            "message": RESTART_MESSAGE,
+        }
+
     now = time.monotonic()
     cached = _status_cache.get(current_version)
     if not force and cached and now - cached[0] < CACHE_TTL_SECONDS:
@@ -210,10 +249,70 @@ async def _download_zipball(url: str, current_version: str) -> bytes:
     raise RuntimeError("Too many redirects while downloading release.")
 
 
-def _safe_extract_and_apply_zip(zip_bytes: bytes, root: Path) -> tuple[bool, bool]:
-    """Validate and stage the zipball before copying non-protected files into ``root``."""
+def _same_content(a: Path, b: Path) -> bool:
+    """Compare two files, ignoring the line endings git may have converted."""
+    if not a.is_file() or not b.is_file():
+        return False
+    return a.read_bytes().replace(b"\r\n", b"\n") == b.read_bytes().replace(b"\r\n", b"\n")
+
+
+def _replace_files(stage: Path, backup: Path, root: Path) -> set[str]:
+    """Copy the staged files over ``root`` and return the changed paths; on any error put everything back."""
+    root = root.resolve()
+    staged = {f.relative_to(stage).as_posix() for f in stage.rglob("*") if f.is_file()}
+    # Pages and components a release dropped would still be compiled, and can break the build
+    src = root / "frontend" / "src"
+    dropped = {f.relative_to(root).as_posix() for f in src.rglob("*") if f.is_file()} - staged
+
+    changed: set[str] = set()
+    done: list[str] = []
+    try:
+        for rel in sorted(staged | dropped):
+            target = (root / rel).resolve()
+            if is_protected_path(rel) or not target.is_relative_to(root):
+                continue
+            if rel in staged and _same_content(stage / rel, target):
+                continue
+            if target.is_file():
+                saved = backup / rel
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, saved)
+            done.append(rel)
+            if rel in dropped:
+                target.unlink()
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp_target = target.with_name(target.name + ".poa_tmp")
+                shutil.copy2(stage / rel, tmp_target)
+                os.replace(tmp_target, target)
+            changed.add(rel)
+    except OSError as exc:
+        not_restored = []
+        for rel in reversed(done):
+            target = root / rel
+            try:
+                target.with_name(target.name + ".poa_tmp").unlink(missing_ok=True)
+                if rel not in changed:
+                    continue  # The step that failed never touched the original
+                if (backup / rel).is_file():
+                    shutil.copy2(backup / rel, target)
+                else:
+                    target.unlink(missing_ok=True)
+            except OSError:
+                not_restored.append(rel)
+        if not_restored:
+            raise RuntimeError(
+                f"Update failed ({exc}) and these files could not be restored: {', '.join(not_restored)}."
+            ) from exc
+        raise RuntimeError(f"Update failed and was undone: {exc}") from exc
+    return changed
+
+
+def _safe_extract_and_apply_zip(zip_bytes: bytes, root: Path) -> set[str]:
+    """Validate and stage the zipball, then replace the non-protected files; returns the changed paths."""
     with tempfile.TemporaryDirectory(prefix="poa_update_") as tmp:
-        stage = Path(tmp).resolve()
+        stage = Path(tmp).resolve() / "stage"
+        stage.mkdir()
         members: list[tuple[zipfile.ZipInfo, str]] = []
         total_uncompressed = 0
 
@@ -256,30 +355,7 @@ def _safe_extract_and_apply_zip(zip_bytes: bytes, root: Path) -> tuple[bool, boo
         ).is_file():
             raise RuntimeError("Downloaded archive does not look like Path of Assistant.")
 
-        req_rel = "backend/requirements.txt"
-        old_req = (root / req_rel).read_bytes().replace(b"\r\n", b"\n") if (root / req_rel).is_file() else b""
-        new_req = (stage / req_rel).read_bytes().replace(b"\r\n", b"\n") if (stage / req_rel).is_file() else b""
-        req_changed = new_req != old_req
-        frontend_changed = False
-
-        for staged_file in stage.rglob("*"):
-            if not staged_file.is_file():
-                continue
-            rel = staged_file.relative_to(stage).as_posix()
-            if is_protected_path(rel):
-                continue
-            target = (root / rel).resolve()
-            if not target.is_relative_to(root.resolve()):
-                continue
-            if rel.startswith("frontend/") and not frontend_changed:
-                if not target.is_file() or target.read_bytes() != staged_file.read_bytes():
-                    frontend_changed = True
-            target.parent.mkdir(parents=True, exist_ok=True)
-            tmp_target = target.with_name(target.name + ".poa_tmp")
-            shutil.copy2(staged_file, tmp_target)
-            os.replace(tmp_target, target)
-
-        return req_changed, frontend_changed
+        return _replace_files(stage, Path(tmp) / "backup", root)
 
 
 def _run_cmd(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, timeout: int = 300) -> subprocess.CompletedProcess[str]:
@@ -289,16 +365,22 @@ def _run_cmd(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, timeo
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         check=False,
     )
 
 
-def _post_update_steps(root: Path, req_changed: bool, frontend_changed: bool) -> list[str]:
+def _post_update_steps(root: Path, changed: set[str]) -> list[str]:
+    """Leave the restart flag, install changed dependencies and rebuild the UI; returns warnings."""
     warnings: list[str] = []
-    if req_changed:
-        req_file = root / "backend" / "requirements.txt"
-        if req_file.is_file():
+    pip_at_launch = False
+    if "backend/requirements.txt" in changed:
+        if sys.platform == "win32":
+            pip_at_launch = True
+        else:
+            req_file = root / "backend" / "requirements.txt"
             try:
                 res = _run_cmd([sys.executable, "-m", "pip", "install", "-r", str(req_file)], root / "backend")
                 if res.returncode != 0:
@@ -306,149 +388,109 @@ def _post_update_steps(root: Path, req_changed: bool, frontend_changed: bool) ->
             except (OSError, subprocess.SubprocessError):
                 warnings.append("Could not run pip install; update Python dependencies manually.")
 
-    if frontend_changed:
+    flag = root / RESTART_FLAG
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text("pip" if pip_at_launch else "restart", encoding="utf-8")
+
+    if any(rel.startswith("frontend/") for rel in changed):
         frontend_dir = root / "frontend"
+        manual = "run npm ci && npm run build inside frontend/ manually."
         npm_bin = shutil.which("npm")
         if not npm_bin:
-            warnings.append("npm not found; frontend/out was not rebuilt.")
-        elif not (frontend_dir / "node_modules").is_dir():
-            warnings.append("frontend/node_modules missing; run npm install && npm run build in frontend/.")
-        else:
+            warnings.append("npm not found; the app's interface was not rebuilt.")
+            return warnings
+        try:
+            if "frontend/package-lock.json" in changed or not (frontend_dir / "node_modules").is_dir():
+                if _run_cmd([npm_bin, "ci", "--no-audit", "--no-fund"], frontend_dir, timeout=600).returncode != 0:
+                    warnings.append(f"Frontend packages failed to install; {manual}")
+                    return warnings
             env = {**os.environ, "NEXT_PUBLIC_API_URL": ""}
-            try:
-                res = _run_cmd([npm_bin, "run", "build"], frontend_dir, env=env)
-                if res.returncode != 0:
-                    warnings.append("Frontend rebuild failed; run npm run build inside frontend/ manually.")
-            except (OSError, subprocess.SubprocessError):
-                warnings.append("Could not rebuild frontend; run npm run build inside frontend/ manually.")
+            if _run_cmd([npm_bin, "run", "build"], frontend_dir, env=env, timeout=600).returncode != 0:
+                warnings.append(f"Frontend rebuild failed; {manual}")
+        except (OSError, subprocess.SubprocessError):
+            warnings.append(f"Could not rebuild the frontend; {manual}")
 
     return warnings
 
 
-def _apply_git_update(root: Path) -> tuple[bool, str, list[str]]:
+def _apply_git_update(root: Path) -> set[str]:
+    """Fast-forward ``main`` and return the changed paths; raises RuntimeError with the reason if it cannot."""
     git_bin = shutil.which("git")
     if not git_bin:
-        return False, "git is not installed on PATH.", []
+        raise RuntimeError("git is not installed on PATH.")
 
-    status = _run_cmd([git_bin, "status", "--porcelain"], root, timeout=30)
-    if status.returncode != 0:
-        return False, "Could not inspect git status.", []
-    if status.stdout.strip():
-        return (
-            False,
-            "Local git changes detected. Commit or stash them before updating, or download from GitHub.",
-            [],
+    def git(*args: str, timeout: int = 30) -> str:
+        res = _run_cmd([git_bin, *args], root, timeout=timeout)
+        if res.returncode != 0:
+            detail = (res.stderr or res.stdout or "").strip().splitlines()
+            raise RuntimeError(detail[-1] if detail else f"git {args[0]} failed.")
+        return res.stdout.strip()
+
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    if branch != "main":
+        raise RuntimeError(f"This copy is on the git branch '{branch}'. Switch to main before updating.")
+    # Untracked files are fine: git itself refuses a pull that would overwrite one
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise RuntimeError(
+            "Local git changes detected. Commit or stash them before updating, or download from GitHub."
         )
-
-    req_file = root / "backend" / "requirements.txt"
-    old_req = req_file.read_bytes() if req_file.is_file() else b""
-
-    pull = _run_cmd([git_bin, "pull", "--ff-only"], root, timeout=120)
-    if pull.returncode != 0:
-        detail = (pull.stderr or pull.stdout or "").strip().splitlines()
-        reason = detail[-1] if detail else "git pull --ff-only failed."
-        return False, reason, []
-
-    new_req = req_file.read_bytes() if req_file.is_file() else b""
-    warnings = _post_update_steps(root, req_changed=(new_req != old_req), frontend_changed=True)
-    return True, "", warnings
+    before = git("rev-parse", "HEAD")
+    git("pull", "--ff-only", timeout=120)
+    changed = set(git("diff", "--name-only", before, "HEAD").splitlines())
+    if not changed:
+        raise RuntimeError("git found nothing new to pull. Check that this copy follows the main repository.")
+    return changed
 
 
 async def apply_update(current_version: str, root: Path = PROJECT_ROOT) -> dict[str, Any]:
-    if _update_lock.locked():
+    mode = _install_mode(root)
+
+    def result(status: str, message: str, **extra: Any) -> dict[str, Any]:
         return {
-            "status": "busy",
-            "method": _install_mode(root),
+            "status": status,
+            "method": mode,
             "previous_version": current_version,
             "version": current_version,
             "restart_required": False,
             "warnings": [],
             "release_url": f"{GITHUB_REPO_URL}/releases",
-            "message": "An update is already running.",
+            "message": message,
+            **extra,
         }
 
+    if _update_lock.locked():
+        return result("busy", "An update is already running.")
+
     async with _update_lock:
-        mode = _install_mode(root)
+        if restart_pending(root):
+            return result("failed", f"An update is already installed. {RESTART_MESSAGE}", restart_required=True)
         release, err = await _fetch_latest_release(current_version)
         if err or not release:
-            return {
-                "status": "failed",
-                "method": mode,
-                "previous_version": current_version,
-                "version": current_version,
-                "restart_required": False,
-                "warnings": [],
-                "release_url": f"{GITHUB_REPO_URL}/releases",
-                "message": err or "Could not check GitHub for updates.",
-            }
+            return result("failed", err or "Could not check GitHub for updates.")
 
-        latest = release["version"]
         release_url = release["html_url"]
-        if not is_newer_version(latest, current_version):
-            return {
-                "status": "up_to_date",
-                "method": mode,
-                "previous_version": current_version,
-                "version": current_version,
-                "restart_required": False,
-                "warnings": [],
-                "release_url": release_url,
-                "message": "Already up to date.",
-            }
+        if not is_newer_version(release["version"], current_version):
+            return result("up_to_date", "Already up to date.", release_url=release_url)
 
         try:
             if mode == "git":
-                ok, reason, warnings = await asyncio.to_thread(_apply_git_update, root)
-                if not ok:
-                    return {
-                        "status": "failed",
-                        "method": "git",
-                        "previous_version": current_version,
-                        "version": current_version,
-                        "restart_required": False,
-                        "warnings": [],
-                        "release_url": release_url,
-                        "message": reason,
-                    }
+                changed = await asyncio.to_thread(_apply_git_update, root)
+            elif not release["zipball_url"]:
+                raise RuntimeError("Release archive URL missing; download manually from GitHub.")
             else:
-                if not release["zipball_url"]:
-                    return {
-                        "status": "failed",
-                        "method": "zip",
-                        "previous_version": current_version,
-                        "version": current_version,
-                        "restart_required": False,
-                        "warnings": [],
-                        "release_url": release_url,
-                        "message": "Release archive URL missing; download manually from GitHub.",
-                    }
                 zip_bytes = await _download_zipball(release["zipball_url"], current_version)
-                req_changed, frontend_changed = await asyncio.to_thread(
-                    _safe_extract_and_apply_zip, zip_bytes, root
-                )
-                warnings = await asyncio.to_thread(
-                    _post_update_steps, root, req_changed, frontend_changed
-                )
+                changed = await asyncio.to_thread(_safe_extract_and_apply_zip, zip_bytes, root)
+            warnings = await asyncio.to_thread(_post_update_steps, root, changed)
         except Exception as exc:
-            return {
-                "status": "failed",
-                "method": mode,
-                "previous_version": current_version,
-                "version": current_version,
-                "restart_required": False,
-                "warnings": [],
-                "release_url": release_url,
-                "message": str(exc) or "Update failed.",
-            }
+            return result("failed", str(exc) or "Update failed.", release_url=release_url)
 
         _status_cache.clear()
-        return {
-            "status": "updated",
-            "method": mode,
-            "previous_version": current_version,
-            "version": latest,
-            "restart_required": True,
-            "warnings": warnings,
-            "release_url": release_url,
-            "message": f"Updated to v{latest}. Restart Path of Assistant to apply.",
-        }
+        version = version_on_disk(root) or release["version"]
+        return result(
+            "updated",
+            f"Updated to v{version}. {RESTART_MESSAGE}",
+            version=version,
+            restart_required=True,
+            warnings=warnings,
+            release_url=release_url,
+        )

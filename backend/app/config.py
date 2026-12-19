@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     agy_auto_model: str = "gemini-4-neon-medium"
     agy_deep_model: str = "gemini-4-neon-high"
     agy_timeout_seconds: int = 120
+    # One agy model for every chat turn, picked in the Settings dialog (blank = fast/auto/deep above)
+    agy_selected_model: str = ""
 
     # Google Gemini CLI configuration
     gemini_bin: str = "gemini"

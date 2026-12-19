@@ -232,7 +232,7 @@ def _format_duration(seconds: float) -> str:
 
 
 def _plan_cli_attempts(
-    user_message: str, mode: str, sources_mode: str, model_override: str | None = None
+    user_message: str, mode: str, sources_mode: str
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Order the CLIs to try: the main CLI_PROVIDER, then CLI_FALLBACK_PROVIDER.
 
@@ -245,11 +245,10 @@ def _plan_cli_attempts(
     fallback = settings.fallback_cli_provider()
     attempts: list[dict[str, Any]] = []
     notes: list[str] = []
-    override = (model_override or "").strip()
     for provider in [primary] + ([fallback] if fallback else []):
         cli_bin = settings.cli_bin_for(provider)
-        if provider == primary and override:
-            model, route_reason = override, "Manual"
+        if provider == "agy" and settings.agy_selected_model:
+            model, route_reason = settings.agy_selected_model, "Manual"
         else:
             model, route_reason = select_model(user_message, mode, sources_mode=sources_mode, provider=provider)
         attempts.append(
@@ -3083,7 +3082,6 @@ async def stream_poe2_chat(
     api_base_url: str | None = None,
     compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
     game_state: dict[str, Any] | None = None,
-    model_override: str | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Answer one chat turn, saving the reply with the thinking steps shown above it."""
     # Filled as the events pass, so the reply saved at the end carries every step shown so far
@@ -3092,7 +3090,7 @@ async def stream_poe2_chat(
     async with contextlib.aclosing(
         _answer_chat_turn(
             history, mode, sources_mode, session_id, attached_elements, loaded_build,
-            images, api_base_url, compare_items, game_state, model_override=model_override, statuses=statuses,
+            images, api_base_url, compare_items, game_state, statuses=statuses,
         )
     ) as events:
         async for event in events:
@@ -3114,7 +3112,6 @@ async def _answer_chat_turn(
     compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None = None,
     game_state: dict[str, Any] | None = None,
     *,
-    model_override: str | None = None,
     statuses: list[str],
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Run the configured local CLI (`agy`, `gemini`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
@@ -3139,7 +3136,7 @@ async def _answer_chat_turn(
         yield {"type": "error", "message": "Session not found. Start a new chat and try again."}
         return
 
-    attempts, attempt_notes = _plan_cli_attempts(latest_user_text, mode, sources_mode, model_override=model_override)
+    attempts, attempt_notes = _plan_cli_attempts(latest_user_text, mode, sources_mode)
     if not attempts:
         cli_bin = settings.active_cli_bin()
         yield {

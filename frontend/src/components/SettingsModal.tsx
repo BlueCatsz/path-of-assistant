@@ -23,10 +23,13 @@ import {
   checkForUpdates,
   getAppSettings,
   runAppUpdate,
+  setAgyModel,
+  setCliFallback,
+  setCliProvider,
   setOpenInAppWindow,
   setPriceCheckEnabled,
 } from "@/lib/settings";
-import { ModelOption } from "@/lib/api";
+import { ModelOption, fetchAvailableModels } from "@/lib/api";
 
 const EFFORT_ORDER: Record<string, number> = {
   low: 0,
@@ -106,21 +109,13 @@ const IDLE_UPDATE: UpdateStatus = {
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  availableModels: ModelOption[];
-  selectedModel: string;
-  onSelectModel: (modelId: string) => void;
 }
 
-export default function SettingsModal({
-  isOpen,
-  onClose,
-  availableModels,
-  selectedModel,
-  onSelectModel,
-}: SettingsModalProps) {
+export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [availableModels, setAvailableModels] = useState<ModelOption[]>([]);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const modelMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -169,11 +164,28 @@ export default function SettingsModal({
     };
   }, [isOpen]);
 
+  const cli = settings?.cli;
+  const usesAgy = cli?.provider === "agy" || cli?.fallback === "agy";
+  useEffect(() => {
+    if (!isOpen || !usesAgy) return;
+    let cancelled = false;
+    fetchAvailableModels()
+      .then((res) => {
+        if (!cancelled) setAvailableModels(res.models);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, usesAgy]);
+
   if (!isOpen) return null;
+
+  const selectedModel = cli?.agy_model ?? "";
 
   const price = settings?.trade_price_check;
   const selectedModelLabel =
-    availableModels.find((m) => m.id === selectedModel)?.label || "Auto (default)";
+    availableModels.find((m) => m.id === selectedModel)?.label || selectedModel || "Auto (default)";
   const providerGroups = groupModels(availableModels);
   const showGroupHeaders = providerGroups.length > 1;
   const currentVersion = updateStatus.current;
@@ -195,7 +207,7 @@ export default function SettingsModal({
       if (result.status === "updated" || result.status === "up_to_date") {
         setUpdateStatus((prev) => ({
           ...prev,
-          state: "up_to_date",
+          state: result.restart_required ? "restart_pending" : "up_to_date",
           latest: result.version,
           release_url: result.release_url,
           message: null,
@@ -217,12 +229,12 @@ export default function SettingsModal({
     }
   };
 
-  const handleToggle = async () => {
-    if (!price || price.locked || saving) return;
+  const save = async (change: () => Promise<AppSettings>) => {
+    if (saving) return;
     setSaving(true);
     setError(null);
     try {
-      setSettings(await setPriceCheckEnabled(!price.enabled));
+      setSettings(await change());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the setting.");
     } finally {
@@ -230,18 +242,18 @@ export default function SettingsModal({
     }
   };
 
-  const handleToggleAppWindow = async () => {
-    if (!settings || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      setSettings(await setOpenInAppWindow(!settings.open_in_app_window));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the setting.");
-    } finally {
-      setSaving(false);
-    }
+  const handleToggle = () => {
+    if (price && !price.locked) void save(() => setPriceCheckEnabled(!price.enabled));
   };
+
+  const handleToggleAppWindow = () => {
+    if (settings) void save(() => setOpenInAppWindow(!settings.open_in_app_window));
+  };
+
+  const handleSelectModel = (modelId: string) => void save(() => setAgyModel(modelId));
+
+  const cliSelectClass =
+    "w-[196px] shrink-0 rounded border border-[#4a2023] bg-[#160b0d] px-2.5 py-1.5 text-xs text-[#f3e9dc] transition hover:border-[#8f2929] focus:border-[#dfba78] focus:outline-none disabled:opacity-50";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
@@ -261,13 +273,73 @@ export default function SettingsModal({
         </div>
 
         <div className="space-y-4 p-5">
-          {availableModels.length > 0 && (
+          {cli && (
+            <div className="space-y-3 rounded border border-[#3a1e20] bg-[#090607] p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <label htmlFor="cli-provider" className="text-sm font-semibold text-[#f3e9dc]">
+                    AI CLI
+                  </label>
+                  <p className="mt-0.5 text-xs text-[#9c8985]">
+                    Answers the chat and the overlay. Applies from your next message.
+                  </p>
+                </div>
+                <select
+                  id="cli-provider"
+                  value={cli.provider}
+                  disabled={saving}
+                  onChange={(e) => void save(() => setCliProvider(e.target.value))}
+                  className={cliSelectClass}
+                >
+                  {cli.options.map((o) => (
+                    <option key={o.id} value={o.id} disabled={!o.installed}>
+                      {o.installed ? o.label : `${o.label} (not installed)`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <label htmlFor="cli-fallback" className="text-sm font-semibold text-[#f3e9dc]">
+                    Fallback CLI
+                  </label>
+                  <p className="mt-0.5 text-xs text-[#9c8985]">
+                    Takes over when the main one fails or runs out of quota.
+                  </p>
+                </div>
+                <select
+                  id="cli-fallback"
+                  value={cli.fallback}
+                  disabled={saving}
+                  onChange={(e) => void save(() => setCliFallback(e.target.value))}
+                  className={cliSelectClass}
+                >
+                  <option value="">None</option>
+                  {cli.options
+                    .filter((o) => o.id !== cli.provider)
+                    .map((o) => (
+                      <option key={o.id} value={o.id} disabled={!o.installed}>
+                        {o.installed ? o.label : `${o.label} (not installed)`}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {(cli.provider === "claude" || cli.fallback === "claude") && (
+                <p className="text-[11px] leading-relaxed text-[#e9cf94]">
+                  Anthropic&apos;s consumer terms do not allow Pro/Max subscriptions to be used
+                  through third-party apps. Use Claude Code with API auth, or at your own risk.
+                </p>
+              )}
+            </div>
+          )}
+
+          {usesAgy && availableModels.length > 0 && (
             <div className="rounded border border-[#3a1e20] bg-[#090607] p-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <div className="text-sm font-semibold text-[#f3e9dc]">AI model</div>
+                  <div className="text-sm font-semibold text-[#f3e9dc]">Antigravity model</div>
                   <p className="mt-0.5 text-xs text-[#9c8985]">
-                    Model used for chat replies. Saved in this browser.
+                    Used whenever agy answers, in the chat and the overlay.
                   </p>
                 </div>
                 <div ref={modelMenuRef} className="relative shrink-0">
@@ -301,7 +373,7 @@ export default function SettingsModal({
                         role="option"
                         aria-selected={selectedModel === ""}
                         onClick={() => {
-                          onSelectModel("");
+                          handleSelectModel("");
                           setModelMenuOpen(false);
                         }}
                         className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
@@ -335,7 +407,7 @@ export default function SettingsModal({
                                   role="option"
                                   aria-selected={active}
                                   onClick={() => {
-                                    onSelectModel(opt.id);
+                                    handleSelectModel(opt.id);
                                     setModelMenuOpen(false);
                                   }}
                                   className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
@@ -376,7 +448,7 @@ export default function SettingsModal({
                                         role="option"
                                         aria-selected={active}
                                         onClick={() => {
-                                          onSelectModel(opt.id);
+                                          handleSelectModel(opt.id);
                                           setModelMenuOpen(false);
                                         }}
                                         className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
@@ -530,6 +602,11 @@ export default function SettingsModal({
                   v{updateStatus.latest} available
                   <ExternalLink className="h-2.5 w-2.5" />
                 </a>
+              )}
+              {updateStatus.state === "restart_pending" && (
+                <span className="text-[#e9cf94]">
+                  {updateStatus.latest ? `v${updateStatus.latest} installed, ` : ""}restart to finish
+                </span>
               )}
               {updateStatus.state === "error" && updateStatus.message && (
                 <span className="text-[#8a7672]">{updateStatus.message}</span>

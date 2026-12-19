@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import app_settings
+from app.config import Settings
 from app.tools import trade_price
 
 
@@ -16,6 +17,10 @@ def client(monkeypatch, tmp_path):
     monkeypatch.delenv(trade_price.ENABLE_ENV, raising=False)
     monkeypatch.setattr(trade_price, "ENV_FILE", tmp_path / "no.env")
     monkeypatch.setattr(trade_price, "SETTINGS_FILE", tmp_path / "data" / "app_settings.json")
+    # Its own Settings, so a test's CLI choice does not leak into the other tests
+    cli = Settings(_env_file=None, cli_provider="agy", cli_fallback_provider="claude")
+    monkeypatch.setattr(app_settings, "get_settings", lambda: cli)
+    monkeypatch.setattr(app_settings.shutil, "which", lambda name: None if name == "goose" else name)
     app = FastAPI()
     app.include_router(app_settings.router)
     return TestClient(app)
@@ -88,3 +93,36 @@ def test_open_in_app_window_defaults_true_and_persists(client):
 
     on = client.put("/api/settings", json={"open_in_app_window": True}).json()
     assert on["open_in_app_window"] is True
+
+
+def test_cli_choice_applies_at_once_and_after_a_restart(client, monkeypatch):
+    cli = client.put("/api/settings", json={"cli_provider": "gemini", "cli_fallback_provider": "agy"}).json()["cli"]
+    assert (cli["provider"], cli["fallback"]) == ("gemini", "agy")
+    assert app_settings.get_settings().cli_provider == "gemini"
+
+    restarted = Settings(_env_file=None, cli_provider="agy", cli_fallback_provider="claude")
+    monkeypatch.setattr(app_settings, "get_settings", lambda: restarted)
+    app_settings.apply_saved_cli_choices()
+    assert (restarted.cli_provider, restarted.fallback_cli_provider()) == ("gemini", "agy")
+
+
+def test_choosing_the_fallback_as_main_swaps_them(client):
+    cli = client.put("/api/settings", json={"cli_provider": "claude"}).json()["cli"]
+    assert (cli["provider"], cli["fallback"]) == ("claude", "agy")
+
+
+def test_fallback_can_be_switched_off(client):
+    assert client.put("/api/settings", json={"cli_fallback_provider": ""}).json()["cli"]["fallback"] == ""
+
+
+def test_bad_cli_choices_are_refused_and_not_saved(client):
+    assert client.put("/api/settings", json={"cli_provider": "goose"}).status_code == 409  # not installed
+    assert client.put("/api/settings", json={"cli_fallback_provider": "agy"}).status_code == 409  # same as main
+    assert client.put("/api/settings", json={"cli_provider": "nope"}).status_code == 422
+    assert client.put("/api/settings", json={"agy_selected_model": "--flag"}).status_code == 422
+    assert not trade_price.SETTINGS_FILE.exists()
+
+
+def test_agy_model_is_saved_and_can_go_back_to_automatic(client):
+    assert client.put("/api/settings", json={"agy_selected_model": "m-1"}).json()["cli"]["agy_model"] == "m-1"
+    assert client.put("/api/settings", json={"agy_selected_model": ""}).json()["cli"]["agy_model"] == ""

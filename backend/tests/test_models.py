@@ -1,13 +1,12 @@
-"""Tests for /api/models and manual model override."""
+"""Tests for /api/models and the saved agy model."""
 
 import subprocess
 
-import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
 from app import agent
 from app import main as main_mod
+from app.config import Settings
 
 
 def test_parse_agy_models_output_dedupes_and_skips_noise():
@@ -40,32 +39,25 @@ def test_list_agy_models_uses_cli_output(monkeypatch):
     agent._agy_models_cache = None
 
 
-def test_chat_request_validates_model_name():
-    req = main_mod.ChatRequest(
-        messages=[{"role": "user", "content": "hi"}],
-        model="  gemini-2.5-pro  ",
-    )
-    assert req.model == "gemini-2.5-pro"
-
-    with pytest.raises(ValidationError):
-        main_mod.ChatRequest(
-            messages=[{"role": "user", "content": "hi"}],
-            model="--flag injection",
-        )
-
-
-def test_plan_cli_attempts_applies_override_to_primary_only(monkeypatch):
+def test_selected_model_applies_to_agy_only_as_main_or_fallback(monkeypatch):
     monkeypatch.setattr(agent.shutil, "which", lambda name: name)
-    attempts, _ = agent._plan_cli_attempts("hello", "auto", "full", model_override="custom-model")
-    assert attempts[0]["model"] == "custom-model"
-    assert attempts[0]["route_reason"] == "Manual"
+    for main, fallback in (("agy", "claude"), ("claude", "agy")):
+        chosen = Settings(
+            _env_file=None, cli_provider=main, cli_fallback_provider=fallback, agy_selected_model="custom-model"
+        )
+        monkeypatch.setattr(agent, "get_settings", lambda chosen=chosen: chosen)
+        attempts, _ = agent._plan_cli_attempts("hello", "auto", "full")
+        by_cli = {a["provider"]: a for a in attempts}
+        assert [a["provider"] for a in attempts] == [main, fallback]
+        assert by_cli["agy"]["model"] == "custom-model" and by_cli["agy"]["route_reason"] == "Manual"
+        assert by_cli["claude"]["model"] == "opus"
 
 
-def test_models_endpoint(monkeypatch):
-    monkeypatch.setattr(main_mod.settings, "cli_provider", "agy")
-    monkeypatch.setattr(
-        main_mod, "list_agy_models", lambda: [{"id": "model-a", "label": "Model A"}]
-    )
-    res = TestClient(main_mod.app).get("/api/models")
-    assert res.status_code == 200
-    assert res.json()["models"] == [{"id": "model-a", "label": "Model A"}]
+def test_models_endpoint_lists_models_only_while_agy_is_used(monkeypatch):
+    models = [{"id": "model-a", "label": "Model A"}]
+    monkeypatch.setattr(main_mod, "list_agy_models", lambda: models)
+    client = TestClient(main_mod.app)
+    for main, fallback, expected in (("agy", "", models), ("claude", "agy", models), ("claude", "", [])):
+        monkeypatch.setattr(main_mod.settings, "cli_provider", main)
+        monkeypatch.setattr(main_mod.settings, "cli_fallback_provider", fallback)
+        assert client.get("/api/models").json() == {"models": expected}

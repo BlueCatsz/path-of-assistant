@@ -11,7 +11,17 @@ export interface PriceCheckSetting {
   risk_note: string;
 }
 
+export interface CliSetting {
+  provider: string;
+  /** "" = no fallback */
+  fallback: string;
+  /** "" = chosen automatically */
+  agy_model: string;
+  options: { id: string; label: string; installed: boolean }[];
+}
+
 export interface AppSettings {
+  cli: CliSetting;
   trade_price_check: PriceCheckSetting;
   open_in_app_window: boolean;
 }
@@ -34,7 +44,7 @@ export async function getAppSettings(): Promise<AppSettings> {
 export const GITHUB_REPO_URL = "https://github.com/ariftahab/path-of-assistant";
 
 export interface UpdateStatus {
-  state: "idle" | "checking" | "up_to_date" | "update_available" | "error";
+  state: "idle" | "checking" | "up_to_date" | "update_available" | "restart_pending" | "error";
   current: string | null;
   latest: string | null;
   release_url: string;
@@ -75,22 +85,25 @@ export async function runAppUpdate(): Promise<UpdateResult> {
   return res.json();
 }
 
-export async function setPriceCheckEnabled(enabled: boolean): Promise<AppSettings> {
+async function saveSettings(patch: Record<string, unknown>): Promise<AppSettings> {
   const res = await fetch(`${API_BASE}/api/settings`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ trade_price_check_enabled: enabled }),
+    body: JSON.stringify(patch),
   });
   if (!res.ok) throw new Error(await readError(res, "Could not save the setting."));
   return res.json();
 }
 
-export async function setOpenInAppWindow(enabled: boolean): Promise<AppSettings> {
-  const res = await fetch(`${API_BASE}/api/settings`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ open_in_app_window: enabled }),
-  });
-  if (!res.ok) throw new Error(await readError(res, "Could not save the setting."));
-  return res.json();
-}
+export const setPriceCheckEnabled = (enabled: boolean) =>
+  saveSettings({ trade_price_check_enabled: enabled });
+
+export const setOpenInAppWindow = (enabled: boolean) =>
+  saveSettings({ open_in_app_window: enabled });
+
+export const setCliProvider = (provider: string) => saveSettings({ cli_provider: provider });
+
+export const setCliFallback = (provider: string) =>
+  saveSettings({ cli_fallback_provider: provider });
+
+export const setAgyModel = (model: string) => saveSettings({ agy_selected_model: model });
