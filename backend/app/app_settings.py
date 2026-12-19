@@ -27,6 +27,9 @@ PRICE_CHECK_RISK_NOTE = (
 )
 
 
+OPEN_IN_APP_WINDOW_KEY = "open_in_app_window"
+
+
 def _read(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -48,6 +51,8 @@ def save_setting(key: str, value: Any, path: Path | None = None) -> None:
 
 def current_settings() -> dict[str, Any]:
     status = trade_price.price_check_status()
+    saved = _read(trade_price.SETTINGS_FILE)
+    open_in_app_window = saved.get(OPEN_IN_APP_WINDOW_KEY)
     return {
         "trade_price_check": {
             "enabled": status["enabled"],
@@ -56,12 +61,14 @@ def current_settings() -> dict[str, Any]:
             "source": status["source"],
             "locked": status["source"] == "environment",
             "risk_note": PRICE_CHECK_RISK_NOTE,
-        }
+        },
+        "open_in_app_window": open_in_app_window if isinstance(open_in_app_window, bool) else True,
     }
 
 
 class SettingsPatch(BaseModel):
     trade_price_check_enabled: bool | None = None
+    open_in_app_window: bool | None = None
 
 
 @router.get("/api/settings")
@@ -82,6 +89,11 @@ async def update_settings_endpoint(patch: SettingsPatch) -> dict[str, Any]:
             )
         try:
             save_setting(trade_price.SETTING_KEY, patch.trade_price_check_enabled)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Could not save the setting: {exc}")
+    if patch.open_in_app_window is not None:
+        try:
+            save_setting(OPEN_IN_APP_WINDOW_KEY, patch.open_in_app_window)
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"Could not save the setting: {exc}")
     return current_settings()

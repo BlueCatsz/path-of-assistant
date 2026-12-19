@@ -3,7 +3,12 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2, Settings, X } from "lucide-react";
 import OverlaySettingsPanel from "./OverlaySettingsPanel";
-import { AppSettings, getAppSettings, setPriceCheckEnabled } from "@/lib/settings";
+import {
+  AppSettings,
+  getAppSettings,
+  setOpenInAppWindow,
+  setPriceCheckEnabled,
+} from "@/lib/settings";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -41,6 +46,19 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     setError(null);
     try {
       setSettings(await setPriceCheckEnabled(!price.enabled));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the setting.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleAppWindow = async () => {
+    if (!settings || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      setSettings(await setOpenInAppWindow(!settings.open_in_app_window));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the setting.");
     } finally {
@@ -118,6 +136,42 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   ? "Fixed by the TRADE_PRICE_CHECK_ENABLED environment variable this app was started with. Remove it to use this switch."
                   : `Currently ${price.enabled ? "on" : "off"}. Your choice is saved and stays until you change it.`}
               </p>
+            </div>
+          )}
+
+          {settings && (
+            <div className="rounded border border-[#3a1e20] bg-[#090607] p-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="text-sm font-semibold text-[#f3e9dc]">
+                    Open in standalone window
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#9c8985]">
+                    When on, the shortcut opens Chrome or Edge without tabs or an address bar. Turn
+                    off to open in your default browser. Applies next time you launch the app.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.open_in_app_window}
+                  aria-label="Open in standalone window"
+                  onClick={handleToggleAppWindow}
+                  disabled={saving}
+                  className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    settings.open_in_app_window
+                      ? "border-[#dfba78] bg-[#6e4a1f]"
+                      : "border-[#4a2225] bg-[#190e10]"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 rounded-full bg-[#f3dca4] transition-all ${
+                      settings.open_in_app_window ? "left-[22px]" : "left-0.5"
+                    }`}
+                    style={{ height: 18, width: 18 }}
+                  />
+                </button>
+              </div>
             </div>
           )}
 

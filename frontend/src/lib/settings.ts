@@ -13,6 +13,7 @@ export interface PriceCheckSetting {
 
 export interface AppSettings {
   trade_price_check: PriceCheckSetting;
+  open_in_app_window: boolean;
 }
 
 async function readError(res: Response, fallback: string): Promise<string> {
@@ -35,6 +36,16 @@ export async function setPriceCheckEnabled(enabled: boolean): Promise<AppSetting
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ trade_price_check_enabled: enabled }),
+  });
+  if (!res.ok) throw new Error(await readError(res, "Could not save the setting."));
+  return res.json();
+}
+
+export async function setOpenInAppWindow(enabled: boolean): Promise<AppSettings> {
+  const res = await fetch(`${API_BASE}/api/settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ open_in_app_window: enabled }),
   });
   if (!res.ok) throw new Error(await readError(res, "Could not save the setting."));
   return res.json();

@@ -75,3 +75,16 @@ def test_saving_keeps_other_keys_and_survives_a_corrupt_file(client):
 def test_an_empty_patch_changes_nothing(client):
     assert client.put("/api/settings", json={}).json()["trade_price_check"]["source"] == "default"
     assert not trade_price.SETTINGS_FILE.exists()
+
+
+def test_open_in_app_window_defaults_true_and_persists(client):
+    assert client.get("/api/settings").json()["open_in_app_window"] is True
+
+    off = client.put("/api/settings", json={"open_in_app_window": False}).json()
+    assert off["open_in_app_window"] is False
+    assert json.loads(trade_price.SETTINGS_FILE.read_text(encoding="utf-8")) == {
+        "open_in_app_window": False
+    }
+
+    on = client.put("/api/settings", json={"open_in_app_window": True}).json()
+    assert on["open_in_app_window"] is True
