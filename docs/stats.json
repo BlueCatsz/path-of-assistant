@@ -1,8 +1,8 @@
 {
-  "total_clones": 835,
-  "last_14d_clones": 835,
-  "last_14d_unique_cloners": 455,
-  "updated_at": "2026-12-18T13:04:02Z",
+  "total_clones": 1488,
+  "last_14d_clones": 1488,
+  "last_14d_unique_cloners": 717,
+  "updated_at": "2026-12-19T11:54:25Z",
   "daily": {
     "2026-12-14": {
       "count": 83,
@@ -19,6 +19,10 @@
     "2026-12-17": {
       "count": 471,
       "uniques": 284
+    },
+    "2026-12-18": {
+      "count": 653,
+      "uniques": 307
     }
   }
 }
