@@ -19,10 +19,21 @@ import { DRAG_MIME } from "./MobalyticsPanel";
 
 interface EquipmentPaperdollProps {
   items: MobalyticsItem[];
+  /** Weapons of weapon sets 2 and 3 */
+  swapItems?: MobalyticsItem[];
+  /** The weapon set PoB2 calculates with; missing in builds imported before it was read */
+  activeWeaponSet?: number;
   sessionId: string | null;
   variantIdx: number;
   onSelectElement: (el: AttachedBuildElement) => void;
 }
+
+/** Slot ids of weapon sets 1, 2 and 3: mainHand, mainHandSwap, mainHandSet3 */
+const WEAPON_SETS = [
+  { set: 1, suffix: "", label: "I" },
+  { set: 2, suffix: "Swap", label: "II" },
+  { set: 3, suffix: "Set3", label: "III" },
+];
 
 function makeItemElement(item: MobalyticsItem): AttachedBuildElement {
   return {
@@ -136,6 +147,8 @@ function SlotBox({
 
 export default function EquipmentPaperdoll({
   items,
+  swapItems,
+  activeWeaponSet,
   sessionId,
   variantIdx,
   onSelectElement,
@@ -151,11 +164,14 @@ export default function EquipmentPaperdoll({
   const [guide, setGuide] = useState<BuildGuide | null>(null);
   const [guideBusy, setGuideBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  // The weapon set the player picked; until then the one PoB2 uses, or the first with weapons
+  const [pickedSet, setPickedSet] = useState<number | null>(null);
   const closeAdvice = useCallback(() => setAdvised(null), []);
 
   useEffect(() => {
     let current = true;
     setAdvised(null);
+    setPickedSet(null);
     setGuide(null);
     if (sessionId) {
       getBuildGuide(sessionId, variantIdx)
@@ -212,9 +228,17 @@ export default function EquipmentPaperdoll({
   };
 
   const bySlot: Record<string, MobalyticsItem> = {};
-  for (const it of items) {
+  for (const it of [...items, ...(swapItems ?? [])]) {
     bySlot[it.slot] = it;
   }
+  const filledSets = WEAPON_SETS.filter(({ suffix }) => bySlot[`mainHand${suffix}`] || bySlot[`offHand${suffix}`]);
+  const shownSet =
+    WEAPON_SETS.find(({ set }) => set === pickedSet) ??
+    filledSets.find(({ set }) => set === activeWeaponSet) ??
+    filledSets[0] ??
+    WEAPON_SETS[0];
+  const weaponSetOf = (slot: string) => WEAPON_SETS.find(({ suffix }) => new RegExp(`^(main|off)Hand${suffix}$`).test(slot))?.set;
+  const advisedSet = advised ? weaponSetOf(advised.item.slot) : undefined;
 
   return (
     <RatingsContext.Provider value={ratings}>
@@ -305,11 +329,35 @@ export default function EquipmentPaperdoll({
       {/* Authentic PoE 2 Character Equipment Paperdoll */}
       <div className="w-full overflow-x-auto pb-1">
         <div ref={boardRef} className="relative mx-auto w-fit rounded-xl border border-[#2c1517] bg-[#0b080c]/90 p-5 shadow-[0_16px_50px_rgba(0,0,0,0.75)]">
+        {filledSets.some(({ set }) => set > 1) && (
+          <div className="mb-3 flex items-center gap-1.5 text-[11px] text-[#9c8985]" role="group" aria-label="Weapon set">
+            <span className="mr-0.5">Weapon set</span>
+            {WEAPON_SETS.filter((s) => s.set < 3 || filledSets.includes(s)).map(({ set, label }) => (
+              <button
+                key={set}
+                type="button"
+                aria-pressed={set === shownSet.set}
+                onClick={() => {
+                  setPickedSet(set);
+                  setAdvised(null);
+                }}
+                title={`Show weapon set ${set}${set === activeWeaponSet ? " (PoB2 calculates with this set)" : ""}`}
+                className={`min-w-7 rounded border px-2 py-0.5 font-semibold transition ${
+                  set === shownSet.set
+                    ? "border-[#dfba78] bg-[#1e130b] text-[#f3dca4]"
+                    : "border-[#33241a] hover:border-[#7a5828] hover:text-[#f3e9dc]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {/* Upper Gear Grid */}
         <div className="grid grid-cols-[104px_52px_118px_52px_104px] grid-rows-[92px_60px_88px_50px] gap-2">
           {/* Main Hand (col 1, rows 1-2) */}
           <SlotBox
-            item={bySlot.mainHand}
+            item={bySlot[`mainHand${shownSet.suffix}`]}
             label="Main Hand"
             className="col-start-1 row-start-1 row-span-2"
             onSelect={setAdvised}
@@ -327,7 +375,7 @@ export default function EquipmentPaperdoll({
 
           {/* Off Hand (col 5, rows 1-2) */}
           <SlotBox
-            item={bySlot.offHand}
+            item={bySlot[`offHand${shownSet.suffix}`]}
             label="Off Hand"
             className="col-start-5 row-start-1 row-span-2"
             onSelect={setAdvised}
@@ -462,6 +510,7 @@ export default function EquipmentPaperdoll({
           sessionId={sessionId}
           guide={guide?.slots[advised.item.slot]}
           swapGuide={guide?.slots[`${advised.item.slot}Swap`]}
+          inactiveSet={Boolean(activeWeaponSet && advisedSet && advisedSet !== activeWeaponSet)}
           onAsk={() => {
             onSelectElement(makeItemElement(advised.item));
             setAdvised(null);

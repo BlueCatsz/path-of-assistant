@@ -442,3 +442,39 @@ def test_agent_offers_the_tool_only_on_an_equip_statement(monkeypatch):
     assert "equip-compared --session abc-123 --api http://127.0.0.1:8765" in block
     assert "NEVER run it because you recommended the item" in block
     assert "slot_required" in block and block.isascii() is False  # carries the Turkish trigger words
+
+
+# -- weapon set 2 active in PoB2 ------------------------------------------------------------------
+def test_a_weapon_is_compared_with_and_equipped_into_the_active_weapon_set(env, monkeypatch):
+    xml = _build_xml({"Weapon 1": "First Bow", "Weapon 1 Swap": "Second Bow", "Ring 1": "Old Ring A"})
+    in_set_2 = lambda text: text.replace('<ItemSet id="1">', '<ItemSet id="1" weaponSet="2">')  # noqa: E731
+    build = pp.parse_pob_xml(in_set_2(xml), source_url="pob2-local://two-sets")
+    build["pob_xml_path"] = pp.cache_build_xml(in_set_2(xml))
+    sid = env.store.create_session(env_key=build["url"], loaded_build=build)["id"]
+
+    def compare_item(build_xml, item_text):  # the real engine only offers slots of the active set
+        result = env.engine.compare_item(build_xml, item_text)
+        return {**result, "slots": [{**s, "slot": s["slot"].replace("Weapon 1", "Weapon 1 Swap")} for s in result["slots"]]}
+
+    def equip_item(build_xml, item_text, slot):
+        result = env.engine.equip_item(build_xml, item_text, slot)
+        return {**result, "xml": in_set_2(result["xml"])}
+
+    monkeypatch.setattr(main_mod.pob_engine, "compare_item", compare_item)
+    monkeypatch.setattr(main_mod.pob_engine, "equip_item", equip_item)
+
+    card = _compare(env, sid)
+    assert card["matched_slot"] == "mainHand" and card["equipped"]["name"] == "Second Bow"
+    assert card["deltas"]["character"]["pob_slot"] == "Weapon 1 Swap"
+
+    r = _equip(env, sid, SAMPLE_BOW_NEW, "mainHand")
+    assert r.status_code == 200, r.text
+    assert r.json()["replaced"] == "Second Bow" and env.engine.equips[0][2] == "Weapon 1 Swap"
+    assert r.json()["comparison"]["equipped"]["name"] == "Storm Song"
+    changed = _build_of(env, sid)
+    assert _items(changed)["mainHand"] == "First Bow"  # the other set is left alone
+    assert [it["name"] for it in changed["variants"][0]["swap_items"]] == ["Storm Song"]
+    worn = [it["name"] for it in env.store.get_session(sid)["character_memory"]["equipped_items"]]
+    assert "Storm Song" in worn and "First Bow" not in worn
+    state = env.client.get(f"/api/overlay/state?session_id={sid}").json()
+    assert [it["name"] for it in state["build"]["swap_items"]] == ["Storm Song"]

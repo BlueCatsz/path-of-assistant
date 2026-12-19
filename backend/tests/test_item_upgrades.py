@@ -75,10 +75,14 @@ def test_wait_level_belongs_to_the_mod_it_names():
     assert advice["level"] == 36 and "+(200-220) to maximum Life" in advice["text"]
 
 
+def test_weapons_of_the_second_set_get_suggestions():
+    assert find_upgrades(_audit(20, slot="Weapon 1 Swap"), _fake_pob, "mainHandSwap")[0]["slot"] == "mainHandSwap"
+
+
 def test_slots_without_a_real_gain_are_left_out():
     assert find_upgrades(_audit(20, type="Charm"), _fake_pob) == []
     assert find_upgrades(_audit(20, mods={}), _fake_pob) == []
-    assert find_upgrades(_audit(20, slot="Weapon 1 Swap"), _fake_pob) == []
+    assert find_upgrades(_audit(20, slot="Incursion Arm"), _fake_pob) == []
     assert find_upgrades(_audit(20), lambda s, v: None) == []
     worse = {**BASE, "TotalEHP": 500}
     assert find_upgrades(_audit(20), lambda s, v: [worse] * len(v)) == []

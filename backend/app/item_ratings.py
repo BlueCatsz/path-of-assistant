@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.item_compare import _POB_TO_PAPERDOLL
+from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
 
 _NUMBER = r"\d+(?:\.\d+)?"
 RANGE = re.compile(rf"(-?)\((-?{_NUMBER})-(-?{_NUMBER})\)")
@@ -180,7 +180,7 @@ def rate_item(
     impact = removal_impact(base, entry.get("without"), dps_stat)
     rarity = str(entry.get("rarity") or "").upper()
     result: dict[str, Any] = {
-        "slot": _POB_TO_PAPERDOLL.get(str(entry.get("slot"))),
+        "slot": POB_TO_PAPERDOLL_ALL_SETS.get(str(entry.get("slot"))),
         "pob_slot": entry.get("slot"),
         "name": entry.get("name") or "",
         "rarity": rarity,

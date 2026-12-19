@@ -1045,7 +1045,7 @@ def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 
 
     passives = loaded_build.get("passives") if isinstance(loaded_build.get("passives"), dict) else {}
     gear = [it for it in (loaded_build.get("items") or []) if isinstance(it, dict)][:18]
-    gear += [it for it in (loaded_build.get("swap_items") or []) if isinstance(it, dict)][:2]
+    gear += [it for it in (loaded_build.get("swap_items") or []) if isinstance(it, dict)][:4]
     gear += [it for it in (passives.get("jewels") or []) if isinstance(it, dict)][:12]
     protected = _format_skills(loaded_build.get("skills") or []) + _format_passive_tree(passives)
     guide_notes = str(loaded_build.get("guide_notes") or "").strip()

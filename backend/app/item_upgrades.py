@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from app.item_compare import _POB_TO_PAPERDOLL
+from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
 from app.item_ratings import RANGE, SKIP_TYPES, best_first, mod_families, required_level
 
 TryMods = Callable[[str, list[list[str]]], "list[dict[str, Any] | None] | None"]
@@ -158,9 +158,9 @@ def find_upgrades(audit: dict[str, Any], try_mods: TryMods, only: str | None = N
     for entry in audit.get("slots") or []:
         slot, item_type = str(entry.get("slot")), str(entry.get("type") or "")
         all_mods = list(entry.get("mods") or [])
-        if only and _POB_TO_PAPERDOLL.get(slot) != only:
+        if only and POB_TO_PAPERDOLL_ALL_SETS.get(slot) != only:
             continue
-        if slot not in _POB_TO_PAPERDOLL or item_type in SKIP_TYPES or not all_mods:
+        if slot not in POB_TO_PAPERDOLL_ALL_SETS or item_type in SKIP_TYPES or not all_mods:
             continue
         target = _build_target(slot, _wearable_mods(all_mods, level, 1), base, dps_stat, try_mods)
         if not target:
@@ -179,7 +179,7 @@ def find_upgrades(audit: dict[str, Any], try_mods: TryMods, only: str | None = N
                 best_now = score(base, top_now[1], dps_stat)
                 later = (top_later[0], score(base, top_later[1], dps_stat))
         out.append({
-            "slot": _POB_TO_PAPERDOLL[slot],
+            "slot": POB_TO_PAPERDOLL_ALL_SETS[slot],
             "pob_slot": slot,
             "current": entry.get("name") or "",
             "gain": round(gain, 1),

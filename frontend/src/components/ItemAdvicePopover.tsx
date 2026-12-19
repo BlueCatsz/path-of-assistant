@@ -8,6 +8,10 @@ import { CARD_MARGIN, CARD_WIDTH, cardLeft } from "./ItemHoverCard";
 const SLOT_NOUNS: Record<string, string> = {
   mainHand: "weapon",
   offHand: "off-hand item",
+  mainHandSwap: "weapon",
+  offHandSwap: "off-hand item",
+  mainHandSet3: "weapon",
+  offHandSet3: "off-hand item",
   helmet: "helmet",
   body: "body armour",
   gloves: "gloves",
@@ -23,7 +27,7 @@ const HELD_ITEMS =
   /\b(crossbow|bow|quiver|quarterstaff|staff|wand|sceptre|mace|maul|hammer|spear|flail|shield|buckler|focus|talisman)\b/i;
 
 function nounFor(slot: string, item?: MobalyticsItem): string {
-  const held = slot === "mainHand" || slot === "offHand" ? item?.base_type?.match(HELD_ITEMS)?.[1] : undefined;
+  const held = /^(main|off)Hand/.test(slot) ? item?.base_type?.match(HELD_ITEMS)?.[1] : undefined;
   return held?.toLowerCase() ?? SLOT_NOUNS[slot] ?? "item";
 }
 
@@ -142,13 +146,15 @@ interface ItemAdvicePopoverProps {
   sessionId: string | null;
   guide?: GuideSlot;
   swapGuide?: GuideSlot;
+  /** A weapon of a set PoB2 is not calculating with */
+  inactiveSet?: boolean;
   onAsk: () => void;
   onClose: () => void;
 }
 
 /** Opens beside a clicked item. Advice is only looked up, and shown, when the player asks for it. */
 export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
-  const { item, box, board, sessionId, guide, swapGuide, onClose } = props;
+  const { item, box, board, sessionId, guide, swapGuide, inactiveSet, onClose } = props;
   const ref = useRef<HTMLDivElement | null>(null);
   const [top, setTop] = useState(box.top);
   const [asked, setAsked] = useState(false);
@@ -187,7 +193,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
   const suggest = async () => {
     setAsked(true);
     setError(null);
-    if (!calculated || !sessionId) return;
+    if (!calculated || inactiveSet || !sessionId) return;
     try {
       setUpgrade(await findItemUpgrade(sessionId, item.slot));
     } catch (err) {
@@ -238,6 +244,11 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
             <p className="text-[#f0a35c]">{error}</p>
           ) : !calculated ? (
             <p className="text-[#a5928c]">PoB2 cannot tell how much a flask or charm helps, so there is no suggestion for it.</p>
+          ) : inactiveSet ? (
+            <p className="text-[#a5928c]">
+              PoB2 only calculates the weapon set your main skill uses. Pick a main skill of this set in PoB2, save,
+              and press Refresh PoB2 to get a suggestion.
+            </p>
           ) : upgrade === undefined ? (
             <p className="flex items-center gap-2 text-[#a5928c]">
               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Trying mods in PoB2

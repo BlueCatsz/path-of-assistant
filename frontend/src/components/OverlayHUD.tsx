@@ -710,6 +710,7 @@ export default function OverlayHUD() {
           id: "active",
           title: state.build.title,
           items: state.build.items,
+          swap_items: state.build.swap_items,
           skills: state.build.skills,
           passives: {
             total_selected: state.build.keystones.length + state.build.notables.length,

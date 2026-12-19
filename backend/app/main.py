@@ -28,7 +28,14 @@ from app.app_settings import apply_saved_cli_choices, router as app_settings_rou
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
 from app.cache import cache
 from app.config import get_settings
-from app.item_compare import SLOT_LABELS, character_unavailable, compare_item_against_build, normalise_slot
+from app.item_compare import (
+    SLOT_LABELS,
+    active_weapon_slot,
+    character_unavailable,
+    compare_item_against_build,
+    items_in_use,
+    normalise_slot,
+)
 from app.item_parser import NOT_AN_ITEM_MESSAGE, looks_like_item_copy, parse_poe2_items, parse_single_item
 from app.item_ratings import rate_equipped_items
 from app.item_translate import (
@@ -501,7 +508,7 @@ def _character_memory_from_build(build: dict) -> dict:
                 "rarity": it.get("rarity") or "",
                 "mods": (it.get("modifiers") or [])[:6],
             }
-            for it in (v0.get("items") or [])
+            for it in items_in_use(v0)
         ],
         "passive_nodes": (
             [k["name"] for k in (passives.get("keystones") or [])]
@@ -791,6 +798,7 @@ async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
             "pob_config": lb.get("pob_config") or {},
             "guide_notes": lb.get("guide_notes") or "",
             "items": v0.get("items") or [],
+            "swap_items": v0.get("swap_items") or [],
             "skills": v0.get("skills") or [],
             "keystones": passives.get("keystones") or [],
             "notables": (passives.get("notables") or [])[:16],
@@ -1287,12 +1295,13 @@ def _with_pob_item_names(build: dict) -> dict:
     if not names or not build.get("variants"):
         return build
     v0 = dict(build["variants"][0] or {})
-    v0["items"] = [
-        {**it, "name": names[it["slot"]]["pob_name"]}
-        if it.get("slot") in names and it.get("name") == names[it["slot"]].get("name")
-        else it
-        for it in v0.get("items") or []
-    ]
+    for key in ("items", "swap_items"):
+        v0[key] = [
+            {**it, "name": names[it["slot"]]["pob_name"]}
+            if it.get("slot") in names and it.get("name") == names[it["slot"]].get("name")
+            else it
+            for it in v0.get(key) or []
+        ]
     return {**build, "variants": [v0, *build["variants"][1:]]}
 
 
@@ -1306,7 +1315,8 @@ def _apply_item_display_names(
     slots are kept while PoB2 still has that same item there.
     """
     names: dict[str, dict[str, str]] = {}
-    for it in (build.get("variants") or [{}])[0].get("items") or []:
+    v0 = (build.get("variants") or [{}])[0]
+    for it in [*(v0.get("items") or []), *(v0.get("swap_items") or [])]:
         it_slot = str(it.get("slot") or "")
         pob_name = str(it.get("name") or "")
         if it_slot == slot:
@@ -1370,6 +1380,10 @@ async def _equip_item_into_session(session_id: str, raw_text: str, slot: str) ->
                 "not_pob2_build",
                 "This session's build is not a PoB2 build, so an item cannot be equipped into it.",
             )
+        # A weapon goes into the weapon set PoB2 calculates with, the one it was compared against
+        build_slot, pob_slot = active_weapon_slot(
+            (loaded_build.get("variants") or [{}])[0] or {}, paperdoll_slot, pob_slot
+        )
         pob_text = await _pob_text_for_equip(raw_text)
         result = await asyncio.to_thread(pob_engine.equip_item, build_xml, pob_text, pob_slot)
         if not result or not result.get("xml"):
@@ -1389,13 +1403,13 @@ async def _equip_item_into_session(session_id: str, raw_text: str, slot: str) ->
         # PoB2 holds an ASCII form of a non-English name; the build shows the player's own spelling
         old_names = dict(loaded_build.get("local_item_names") or {})
         player_name = _player_item_name(raw_text)
-        _apply_item_display_names(new_build, old_names, paperdoll_slot, player_name)
+        _apply_item_display_names(new_build, old_names, build_slot, player_name)
         change = {
             "slot": paperdoll_slot,
             "slot_label": slot_label,
             "pob_slot": pob_slot,
             "item": player_name or str(result.get("item") or "Item"),
-            "replaced": (old_names.get(paperdoll_slot) or {}).get("name") or result.get("replaced") or None,
+            "replaced": (old_names.get(build_slot) or {}).get("name") or result.get("replaced") or None,
             "at": time.time(),
         }
         new_build["local_changes"] = previous_changes + [change]

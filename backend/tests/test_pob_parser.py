@@ -1,6 +1,8 @@
 import base64
 import zlib
 
+import pytest
+
 from app.agent import _format_compact_build
 from app.pob_parser import decode_pob_xml, parse_pob_xml
 
@@ -144,3 +146,55 @@ def test_missing_resistance_penalty_is_pob2_endgame_default():
     act_one = parse_pob_xml(build.format('<Config><Input name="resistancePenalty" number="0"/></Config>'))
     assert act_one["pob_config"]["resistance_penalty"] == 0
     assert parse_pob_xml(build.format(""))["pob_config"] == {}
+
+
+def test_weapons_of_every_set_are_read_with_the_active_set():
+    from app.pob_parser import parse_pob_xml
+
+    def variant(attrib: str) -> dict:
+        items = "".join(
+            f'<Item id="{i}">\nRarity: RARE\nBow {i}\nWarbow\nImplicits: 0\n</Item>' for i in (1, 2, 3)
+        )
+        slots = (
+            '<Slot name="Weapon 1" itemId="1"/><Slot name="Weapon 1 Swap" itemId="2"/>'
+            '<Slot name="Weapon 1 Set 3" itemId="3"/>'
+        )
+        xml = (
+            f'<PathOfBuilding2><Build/><Items activeItemSet="1">{items}<ItemSet id="1" {attrib}>{slots}</ItemSet>'
+            "</Items></PathOfBuilding2>"
+        )
+        return parse_pob_xml(xml)["variants"][0]
+
+    found = variant('weaponSet="3"')
+    assert [it["slot"] for it in found["items"]] == ["mainHand"]
+    assert [it["slot"] for it in found["swap_items"]] == ["mainHandSwap", "mainHandSet3"]
+    assert found["weapon_set"] == 3
+    assert variant('useSecondWeaponSet="true"')["weapon_set"] == 2
+    assert variant("")["weapon_set"] == 1
+
+
+@pytest.mark.parametrize(
+    ("selected", "main_skill", "nodes", "calculated"),
+    [
+        (1, 'set1="true" set2="true" set3="true"', "", 1),
+        (1, 'set1="false" set2="true" set3="false"', "", 2),  # the main skill is only used in set 2
+        (1, 'set1="false" set2="false" set3="true"', "50042", 3),  # Manifold Master: additional weapon set
+        (1, 'set1="false" set2="false" set3="true"', "", 1),  # this character has no third set
+        (2, 'set1="true" set2="false" set3="true"', "", 1),
+        (3, 'set1="true" set2="true" set3="true"', "", 3),
+        (3, 'set1="false" set2="true"', "", 2),  # saved before PoB2 had a third set
+        (2, 'set1="false" set2="false" set3="false"', "", 2),
+        (2, "", "", 2),
+    ],
+)
+def test_weapon_set_follows_the_main_skill_like_pob2(selected, main_skill, nodes, calculated):
+    from app.pob_parser import parse_pob_xml
+
+    xml = (
+        '<PathOfBuilding2><Build mainSocketGroup="2"/>'
+        f'<Items activeItemSet="1"><ItemSet id="1" weaponSet="{selected}"/></Items>'
+        '<Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="false"/>'
+        f'<Skill enabled="true" {main_skill}><Gem nameSpec="Spark"/></Skill></SkillSet></Skills>'
+        f'<Tree activeSpec="1"><Spec nodes="{nodes}"/></Tree></PathOfBuilding2>'
+    )
+    assert parse_pob_xml(xml)["variants"][0]["weapon_set"] == calculated

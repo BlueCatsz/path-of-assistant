@@ -121,13 +121,16 @@ def test_uniques_empty_items_and_charms():
         _slot("Boots", rarity="NORMAL", explicits={}, without={**BASE, "MovementSpeedMod": 1.0}),
         _slot("Charm 1", type="Charm", rarity="MAGIC", explicits=["+25 to maximum Life", "+8% to Fire Resistance"]),
         _slot("Weapon 1 Swap"),
+        _slot("Incursion Arm"),
     )
     assert items["Helmet"]["rating"] is None
     assert items["Helmet"]["impact"] == [{"label": "Life", "text": "-25"}]
     assert items["Boots"]["rating"] == "Very weak"
     assert items["Boots"]["impact"] == [{"label": "Move speed", "text": "-20%"}]
     assert items["Charm 1"]["rating"] == "Excellent"
-    assert "Weapon 1 Swap" not in items
+    # PoB2 only audits the active weapon set, which can be the second one
+    assert items["Weapon 1 Swap"]["slot"] == "mainHandSwap"
+    assert "Incursion Arm" not in items
 
 
 def test_endpoint_rates_the_session_build_and_explains_failures(monkeypatch):

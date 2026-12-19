@@ -433,6 +433,14 @@ _POB_TO_PAPERDOLL = {
     "Charm 2": "charm2",
     "Charm 3": "charm3",
 }
+# For ratings and upgrade suggestions, which work on whichever weapon set is active in PoB2
+POB_TO_PAPERDOLL_ALL_SETS = {
+    **_POB_TO_PAPERDOLL,
+    "Weapon 1 Swap": "mainHandSwap",
+    "Weapon 2 Swap": "offHandSwap",
+    "Weapon 1 Set 3": "mainHandSet3",
+    "Weapon 2 Set 3": "offHandSet3",
+}
 _CHARACTER_DPS_THRESHOLD_PCT = 2.0
 # Weapon DPS and character DPS pointing in opposite directions by at least this much get a note
 _DPS_DISAGREE_MIN_PCT = 5.0
@@ -482,6 +490,37 @@ def character_unavailable(
     return out
 
 
+# Weapon set -> (suffix of the build's slot ids, suffix of PoB2's slot names)
+_WEAPON_SET_SUFFIXES = {2: ("Swap", " Swap"), 3: ("Set3", " Set 3")}
+_WEAPON_SLOTS = ("mainHand", "offHand")
+
+
+def active_weapon_slot(variant: dict[str, Any], slot: str, pob_slot: str) -> tuple[str, str]:
+    """Where a hand slot really is: ``(slot id in the build, PoB2 slot name)`` in the active weapon set."""
+    suffixes = _WEAPON_SET_SUFFIXES.get(variant.get("weapon_set") or 1)
+    if not suffixes or slot not in _WEAPON_SLOTS:
+        return slot, pob_slot
+    return slot + suffixes[0], pob_slot + suffixes[1]
+
+
+def items_in_use(variant: dict[str, Any]) -> list[dict[str, Any]]:
+    """The equipped items with the weapons of the set PoB2 calculates with as mainHand / offHand."""
+    items = list(variant.get("items") or [])
+    suffixes = _WEAPON_SET_SUFFIXES.get(variant.get("weapon_set") or 1)
+    if not suffixes:
+        return items
+    hands = {slot + suffixes[0]: slot for slot in _WEAPON_SLOTS}
+    weapons = [
+        {**it, "slot": hands[it["slot"]]} for it in variant.get("swap_items") or [] if it.get("slot") in hands
+    ]
+    return weapons + [it for it in items if it.get("slot") not in _WEAPON_SLOTS]
+
+
+def _paperdoll_slot_in_use(pob_slot: Any) -> str | None:
+    """The paperdoll slot of a PoB2 slot. The engine only offers weapon slots of the active set."""
+    return _POB_TO_PAPERDOLL.get(re.sub(r"^(Weapon \d)(?: Swap| Set 3)$", r"\1", str(pob_slot)))
+
+
 def character_impact_from_pob(
     pob_calc: dict[str, Any] | None, matched_slot: str | None
 ) -> dict[str, Any] | None:
@@ -494,7 +533,7 @@ def character_impact_from_pob(
         return None
     slots = pob_calc.get("slots") or []
     chosen = next(
-        (s for s in slots if matched_slot and _POB_TO_PAPERDOLL.get(str(s.get("slot"))) == matched_slot),
+        (s for s in slots if matched_slot and _paperdoll_slot_in_use(s.get("slot")) == matched_slot),
         None,
     )
     if chosen is None:
@@ -514,7 +553,7 @@ def character_impact_from_pob(
     impact: dict[str, Any] = {
         "source": "PoB2",
         "pob_slot": chosen.get("slot"),
-        "slot": _POB_TO_PAPERDOLL.get(str(chosen.get("slot"))),
+        "slot": matched_slot,
         "dps_stat": dps_stat,
         "dps_label": "Full DPS" if dps_stat == "FullDPS" else "Combined DPS",
         "dps_before": round(dps_before, 1) if dps_before is not None else None,
@@ -611,7 +650,7 @@ def compare_item_against_build(
             )
     build_items: list[dict[str, Any]] = []
     if loaded_build and loaded_build.get("variants"):
-        build_items = list((loaded_build["variants"][0] or {}).get("items") or [])
+        build_items = items_in_use(loaded_build["variants"][0] or {})
 
     items_by_slot = {
         str(it.get("slot")): it for it in build_items if it.get("slot")

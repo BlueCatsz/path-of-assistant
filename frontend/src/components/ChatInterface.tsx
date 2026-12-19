@@ -1451,7 +1451,8 @@ export default function ChatInterface() {
                 }`}
               >
                 <Shield className="h-3.5 w-3.5" />
-                Equipment {activeVariant ? `(${activeVariant.items.length})` : ""}
+                Equipment{" "}
+                {activeVariant ? `(${activeVariant.items.length + (activeVariant.swap_items?.length ?? 0)})` : ""}
               </button>
               <button
                 onClick={() => setWorkspaceTab("skills")}
@@ -1698,6 +1699,8 @@ export default function ChatInterface() {
             ) : workspaceTab === "equipment" ? (
               <EquipmentPaperdoll
                 items={activeVariant.items}
+                swapItems={activeVariant.swap_items}
+                activeWeaponSet={activeVariant.weapon_set}
                 sessionId={activeSessionId}
                 variantIdx={activeVariantIdx}
                 onSelectElement={attachElement}

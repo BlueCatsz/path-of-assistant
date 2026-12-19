@@ -141,8 +141,10 @@ export interface MobalyticsVariant {
   id: string;
   title: string;
   items: MobalyticsItem[];
-  /** PoB2 imports: the weapons of weapon set 2. */
+  /** PoB2 imports: the weapons of weapon sets 2 and 3. */
   swap_items?: MobalyticsItem[];
+  /** PoB2 imports: the weapon set (1-3) PoB2 calculates with. */
+  weapon_set?: number;
   skills: MobalyticsSkill[];
   gem_requirements?: { str?: number; dex?: number; int?: number };
   passives: MobalyticsPassives;
@@ -603,6 +605,8 @@ export interface OverlayBuildSummary {
   pob_config?: PoBConfigSummary;
   guide_notes?: string;
   items: MobalyticsItem[];
+  /** Weapons of weapon sets 2 and 3 */
+  swap_items?: MobalyticsItem[];
   skills: MobalyticsSkill[];
   keystones: { id?: string; name: string; stats: string[] }[];
   notables: { id?: string; name: string; stats: string[] }[];

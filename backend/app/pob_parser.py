@@ -48,11 +48,43 @@ POB_SLOT_MAP: dict[str, str] = {
 }
 
 
-# Weapon set 2, as PoB2 names its slots -> (slot id, label)
+# Weapon sets 2 and 3, as PoB2 names their slots -> (slot id, label)
 POB_SWAP_SLOT_MAP: dict[str, tuple[str, str]] = {
     "Weapon 1 Swap": ("mainHandSwap", "Weapon Set 2 Main Hand"),
     "Weapon 2 Swap": ("offHandSwap", "Weapon Set 2 Off Hand"),
+    "Weapon 1 Set 3": ("mainHandSet3", "Weapon Set 3 Main Hand"),
+    "Weapon 2 Set 3": ("offHandSet3", "Weapon Set 3 Off Hand"),
 }
+
+
+def _active_weapon_set(attrib: dict[str, str]) -> int:
+    """The weapon set (1-3) selected in an item set; older saves only say whether it is the second."""
+    number = attrib.get("weaponSet", "")
+    if number in ("1", "2", "3"):
+        return int(number)
+    return 2 if attrib.get("useSecondWeaponSet") == "true" else 1
+
+
+def _calculated_weapon_set(
+    selected: int, skill_els: list[ET.Element], main_group: str | None, has_third_set: bool
+) -> int:
+    """The weapon set PoB2 calculates with: the selected one, unless the main skill is not used in it.
+
+    Mirrors PoB2's ``SkillsTab:GetSocketGroupWeaponSet``: a main skill limited to other sets makes
+    PoB2 calculate with the first set it allows. Only characters with an additional weapon set have
+    the third one; PoB2 puts a skill limited to a set the character lacks back into the selected set.
+    """
+    if not skill_els:
+        return selected
+    number = int(main_group) if (main_group or "").isdigit() else 1
+    attrib = skill_els[min(max(number, 1), len(skill_els)) - 1].attrib
+    allowed = {n: attrib.get(f"set{n}", "true") == "true" for n in (1, 2, 3)}
+    saved_before_third_set = "set3" not in attrib and not (allowed[1] and allowed[2])
+    if saved_before_third_set or not (has_third_set or selected == 3):
+        allowed[3] = False
+    if allowed.get(selected):
+        return selected
+    return next((n for n in (1, 2, 3) if allowed[n]), selected)
 
 
 ALLOWED_POB_HOSTS = {"pobb.in", "pastebin.com"}
@@ -460,6 +492,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
     equipped_items: list[dict[str, Any]] = []
     swap_items: list[dict[str, Any]] = []
+    weapon_set = 1
     if items_el is not None:
         active_set_id = items_el.attrib.get("activeItemSet")
         item_sets = items_el.findall("ItemSet")
@@ -472,6 +505,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
             target_set = item_sets[0]
 
         slot_parent = target_set if target_set is not None else items_el
+        weapon_set = _active_weapon_set(slot_parent.attrib)
         for slot_el in slot_parent.findall("Slot"):
             pob_slot = slot_el.attrib.get("name", "")
             iid = slot_el.attrib.get("itemId", "")
@@ -480,8 +514,8 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                 continue
             equipped_items.append(_build_item(items_by_id[iid], mapped_slot, SLOT_LABELS.get(mapped_slot, pob_slot)))
 
-        # The second weapon set is kept apart from ``items``: the paperdoll and the overlay's
-        # slot matching only know the active set's slots.
+        # The other weapon sets are kept apart from ``items``: the overlay's slot matching only
+        # knows the first set's slots.
         for slot_el in slot_parent.findall("Slot"):
             pob_slot = slot_el.attrib.get("name", "")
             iid = slot_el.attrib.get("itemId", "")
@@ -491,6 +525,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
     # 2. Parse Skills & Support Gems
     skills_out: list[dict[str, Any]] = []
+    main_skill_candidates: list[ET.Element] = []
     skills_el = root.find("Skills")
     if skills_el is not None:
         active_skill_set = skills_el.attrib.get("activeSkillSet")
@@ -504,6 +539,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
             target_ss = skill_sets[0]
 
         skill_parent = target_ss if target_ss is not None else skills_el
+        main_skill_candidates = skill_parent.findall("Skill")
         for sk_el in skill_parent.findall("Skill"):
             if sk_el.attrib.get("enabled", "true").lower() == "false":
                 continue
@@ -597,6 +633,13 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
         elif node.get("isNotable"):
             notables.append({"id": nid, "name": node["name"], "stats": node.get("stats", [])})
 
+    weapon_set = _calculated_weapon_set(
+        weapon_set,
+        main_skill_candidates,
+        build_el.attrib.get("mainSocketGroup") if build_el is not None else None,
+        any("additional Weapon Set" in stat for node in notables for stat in node["stats"]),
+    )
+
     # Notes
     notes_el = root.find("Notes")
     notes_text = (notes_el.text or "").strip()[:2000] if notes_el is not None else ""
@@ -635,6 +678,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                     "jewels": jewels,
                 },
                 "swap_items": swap_items,
+                "weapon_set": weapon_set,
             }
         ],
     }
@@ -682,7 +726,7 @@ async def _enrich_pob_icons(build: dict[str, Any]) -> None:
     if not build.get("variants"):
         return
     v0 = build["variants"][0]
-    items = v0.get("items") or []
+    items = [*(v0.get("items") or []), *(v0.get("swap_items") or [])]
     skills = v0.get("skills") or []
 
     item_lookup_names: set[str] = set()
@@ -1029,7 +1073,7 @@ async def rebuild_build_from_xml(xml_text: str, previous: dict[str, Any]) -> dic
     parsed["pob_xml_path"] = cache_build_xml(xml_text)
 
     old_v0 = (previous.get("variants") or [{}])[0] or {}
-    item_icons = {str(it.get("name")): it.get("icon_url") for it in old_v0.get("items") or [] if it.get("icon_url")}
+    item_icons = {str(it.get("name")): it.get("icon_url") for it in [*(old_v0.get("items") or []), *(old_v0.get("swap_items") or [])] if it.get("icon_url")}
     skill_icons: dict[str, dict[str, Any]] = {}
     for sk in old_v0.get("skills") or []:
         skill_icons[str(sk.get("name"))] = sk
@@ -1037,7 +1081,7 @@ async def rebuild_build_from_xml(xml_text: str, previous: dict[str, Any]) -> dic
             skill_icons.setdefault(str(sub.get("name")), sub)
     v0 = parsed["variants"][0]
     missing: list[dict[str, Any]] = []
-    for it in v0.get("items") or []:
+    for it in [*(v0.get("items") or []), *(v0.get("swap_items") or [])]:
         if item_icons.get(it["name"]):
             it["icon_url"] = item_icons[it["name"]]
         else:
