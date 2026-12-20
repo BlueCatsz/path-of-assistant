@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 
 from app.config import CliProvider, get_settings
+from app.local_llm import get_local_llm_status, unload_local_llm_models
 from app.tools import trade_price
 
 router = APIRouter()
@@ -155,6 +156,7 @@ def current_settings() -> dict[str, Any]:
             "active_models": settings.active_cli_models(),
             "base_url": settings.ollama_base_url if settings.cli_provider == "ollama" else "",
             "context_profile": settings.context_profile,
+            "local_llm": get_local_llm_status(settings.ollama_base_url, api_key=settings.ollama_api_key),
             "options": [
                 {"id": cli, "label": CLI_LABELS[cli], "installed": _cli_installed(cli)}
                 for cli in get_args(CliProvider)
@@ -188,6 +190,28 @@ class SettingsPatch(BaseModel):
     cli_model: CliModelChoice | None = None
 
 
+class UnloadLocalLlmRequest(BaseModel):
+    model: str | None = None
+
+
+@router.get("/api/local-llm/status")
+async def get_local_llm_status_endpoint() -> dict[str, Any]:
+    """Report whether any local Ollama model is currently loaded in GPU VRAM."""
+    settings = get_settings()
+    return get_local_llm_status(settings.ollama_base_url, api_key=settings.ollama_api_key)
+
+
+@router.post("/api/local-llm/unload")
+async def unload_local_llm_endpoint(req: UnloadLocalLlmRequest | None = None) -> dict[str, Any]:
+    """Immediately unload one or all loaded local Ollama models from GPU VRAM."""
+    settings = get_settings()
+    return unload_local_llm_models(
+        settings.ollama_base_url,
+        model=req.model if req else None,
+        api_key=settings.ollama_api_key,
+    )
+
+
 @router.get("/api/settings")
 async def get_settings_endpoint() -> dict[str, Any]:
     return current_settings()
@@ -195,6 +219,7 @@ async def get_settings_endpoint() -> dict[str, Any]:
 
 @router.put("/api/settings")
 async def update_settings_endpoint(patch: SettingsPatch) -> dict[str, Any]:
+    previous_provider = get_settings().cli_provider
     if patch.trade_price_check_enabled is not None:
         if trade_price.price_check_status()["source"] == "environment":
             raise HTTPException(
@@ -227,4 +252,8 @@ async def update_settings_endpoint(patch: SettingsPatch) -> dict[str, Any]:
             raise HTTPException(status_code=500, detail=f"Could not save the setting: {exc}")
         finally:
             apply_saved_cli_choices()
+        # Free GPU VRAM immediately when switching away from a local Ollama model.
+        settings = get_settings()
+        if previous_provider == "ollama" and settings.cli_provider != "ollama":
+            unload_local_llm_models(settings.ollama_base_url, api_key=settings.ollama_api_key)
     return current_settings()

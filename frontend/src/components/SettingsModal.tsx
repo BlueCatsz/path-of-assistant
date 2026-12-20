@@ -33,6 +33,7 @@ import {
   setCliProvider,
   setOpenInAppWindow,
   setPriceCheckEnabled,
+  unloadLocalLlm,
   waitForServerRestart,
 } from "@/lib/settings";
 import { UI_LANGUAGES, useI18n } from "@/lib/i18n";
@@ -59,6 +60,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [updating, setUpdating] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateResult | null>(null);
+  const [unloadingVram, setUnloadingVram] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -324,6 +326,49 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   onSelect={(model) => void save(() => setCliModel(id, model))}
                 />
               ))}
+              {cli.local_llm && (
+                <div className="flex items-center justify-between gap-3 border-t border-[#2b1718] pt-3 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-[#f3e9dc]">Local GPU memory: </span>
+                    {cli.local_llm.loaded_count > 0 ? (
+                      <span className="text-amber-300">
+                        Loaded ({cli.local_llm.loaded_models.map((m) => m.name).join(", ")} ·{" "}
+                        {cli.local_llm.vram_gb.toFixed(1)} GB VRAM)
+                      </span>
+                    ) : cli.local_llm.reachable ? (
+                      <span className="text-emerald-300">Unloaded (0 GB VRAM)</span>
+                    ) : (
+                      <span className="text-[#9c8985]">Ollama not running</span>
+                    )}
+                  </div>
+                  {cli.local_llm.loaded_count > 0 && (
+                    <button
+                      type="button"
+                      disabled={unloadingVram}
+                      onClick={async () => {
+                        setUnloadingVram(true);
+                        try {
+                          const res = await unloadLocalLlm();
+                          setSettings((prev) =>
+                            prev
+                              ? { ...prev, cli: { ...prev.cli, local_llm: res.status } }
+                              : prev
+                          );
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : "Could not unload local model."
+                          );
+                        } finally {
+                          setUnloadingVram(false);
+                        }
+                      }}
+                      className="shrink-0 rounded border border-amber-700/70 bg-amber-950/50 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:border-amber-500 disabled:opacity-50"
+                    >
+                      {unloadingVram ? "Unloading…" : "Unload VRAM"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

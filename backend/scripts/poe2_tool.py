@@ -45,6 +45,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app import pob_parser
+from app.item_upgrades import find_upgrades
 from app.passive_tree import get_passive_tree
 from app.pob_details import build_section
 from app.pob_engine import pob_engine
@@ -111,6 +113,16 @@ def main() -> None:
     p_pb = sub.add_parser("pob-build", help="The raw PoB2 file of a loaded build, part by part")
     p_pb.add_argument("--id", required=True)
     p_pb.add_argument("--section", default=None)
+
+    p_pu = sub.add_parser(
+        "pob-upgrades",
+        help="PoB2 what-if item upgrade finder with budget-capped official trade2 search links",
+    )
+    p_pu.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_pu.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, helmet)")
+    p_pu.add_argument("--max-price", type=float, default=None, help="Optional budget cap")
+    p_pu.add_argument("--currency", dest="price_currency", default="exalted", help="exalted (default), divine, chaos")
+    p_pu.add_argument("--limit", type=int, default=3, help="Max slots to return (1-10)")
 
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)
@@ -217,6 +229,39 @@ def main() -> None:
             pob_engine.shutdown()
     elif args.cmd == "pob-build":
         out = build_section(args.id, args.section)
+    elif args.cmd == "pob-upgrades":
+        import functools
+
+        bid = (args.id or "").strip().lower()
+        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
+        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
+            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
+        else:
+            try:
+                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
+                audit = pob_engine.audit_items(build_xml)
+                if not audit:
+                    out = {"error": "PoB2 could not audit the items of this build."}
+                else:
+                    found = find_upgrades(
+                        audit,
+                        functools.partial(pob_engine.try_mods, build_xml),
+                        args.slot,
+                    )
+                    upgrades = []
+                    for up in found[: max(1, min(args.limit, 10))]:
+                        spec = dict(up.pop("trade_spec"))
+                        if args.max_price is not None:
+                            spec["max_price"] = args.max_price
+                            spec["price_currency"] = args.price_currency or "exalted"
+                        link = asyncio.run(build_trade_search_link(spec))
+                        up["trade_url"] = None if link.get("unresolved") else link.get("url")
+                        if link.get("unresolved"):
+                            up["trade_unresolved"] = link.get("unresolved")
+                        upgrades.append(up)
+                    out = {"count": len(upgrades), "upgrades": upgrades}
+            finally:
+                pob_engine.shutdown()
     elif args.cmd == "tree-search":
         tree = get_passive_tree()
         if args.class_origin and args.class_origin.strip() and not tree.resolve_start_id(args.class_origin)[0]:

@@ -188,3 +188,116 @@ def test_setup_status_endpoint_warns_on_small_local_model(monkeypatch):
     assert "qwen2.5-coder:14b" in data["ai"]["warning"]
     assert data["pob2"]["builds_count"] == 0
     assert data["session"]["has_build"] is False
+
+
+def test_local_llm_vram_status_unload_and_auto_unload_on_switch(monkeypatch):
+    from app import local_llm
+
+    calls: list[tuple[str, str, dict | None]] = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def get(self, url: str):
+            calls.append(("GET", url, None))
+            return FakeResp(
+                200,
+                {
+                    "models": [
+                        {
+                            "name": "qwen2.5-coder:14b",
+                            "size": 9 * 1024**3,
+                            "size_vram": int(9.0 * 1024**3),
+                            "expires_at": "2026-12-20T20:00:00Z",
+                        }
+                    ]
+                },
+            )
+
+        def post(self, url: str, json: dict | None = None):
+            calls.append(("POST", url, json))
+            return FakeResp(200, {"done": True})
+
+    monkeypatch.setattr(local_llm.httpx, "Client", FakeClient)
+    status = local_llm.get_local_llm_status("http://127.0.0.1:11434/v1")
+    assert status["reachable"] is True
+    assert status["loaded_count"] == 1
+    assert status["vram_gb"] == 9.0
+    assert status["loaded_models"][0]["name"] == "qwen2.5-coder:14b"
+
+    unloaded = local_llm.unload_local_llm_models("http://127.0.0.1:11434/v1")
+    assert unloaded["unloaded"] == ["qwen2.5-coder:14b"]
+    assert ("POST", "http://127.0.0.1:11434/api/generate", {"model": "qwen2.5-coder:14b", "keep_alive": 0}) in calls
+
+    # Switching away from ollama in PUT /api/settings auto-unloads VRAM
+    app = FastAPI()
+    app.include_router(app_settings.router)
+    client = TestClient(app)
+    cfg = Settings(_env_file=None, cli_provider="ollama", ollama_base_url="http://127.0.0.1:11434/v1")
+    unload_calls: list[str] = []
+    monkeypatch.setattr(app_settings, "get_settings", lambda: cfg)
+    monkeypatch.setattr(app_settings, "save_setting", lambda k, v: setattr(cfg, k, v) if k == "cli_provider" else None)
+    monkeypatch.setattr(app_settings, "apply_saved_cli_choices", lambda: None)
+    monkeypatch.setattr(app_settings, "_cli_installed", lambda _c: True)
+    monkeypatch.setattr(app_settings, "get_local_llm_status", lambda *_a, **_k: {"reachable": True, "loaded_count": 0, "vram_bytes": 0, "vram_gb": 0.0, "loaded_models": []})
+    monkeypatch.setattr(app_settings, "unload_local_llm_models", lambda url, **_k: unload_calls.append(url) or {"unloaded": []})
+    resp = client.put("/api/settings", json={"cli_provider": "agy"})
+    assert resp.status_code == 200
+    assert unload_calls == ["http://127.0.0.1:11434/v1"]
+
+
+def test_item_upgrades_endpoint_applies_budget_and_drops_unresolved_links(monkeypatch):
+    from app import main as app_main
+
+    captured_specs: list[dict] = []
+
+    async def fake_link(spec: dict):
+        captured_specs.append(spec)
+        if spec.get("category") == "helmet":
+            return {"url": "https://www.pathofexile.com/trade2/search/poe2/x?q=1", "unresolved": []}
+        return {"url": "https://www.pathofexile.com/trade2/search/poe2/x?q=2", "unresolved": ["bad stat"]}
+
+    monkeypatch.setattr(app_main, "_session_build_xml", lambda _sid: "<PathOfBuilding2/>")
+
+    async def fake_audit(_xml):
+        return {"base": {}, "slots": [], "level": 92}
+
+    monkeypatch.setattr(app_main, "_audit_items", fake_audit)
+    monkeypatch.setattr(
+        app_main,
+        "find_upgrades",
+        lambda *_a, **_k: [
+            {"slot": "helmet", "gain": 12.0, "trade_spec": {"category": "helmet", "stats": []}},
+            {"slot": "boots", "gain": 8.0, "trade_spec": {"category": "boots", "stats": []}},
+        ],
+    )
+    monkeypatch.setattr(app_main, "build_trade_search_link", fake_link)
+
+    client = TestClient(app_main.app)
+    resp = client.post(
+        "/api/item-upgrades",
+        json={"session_id": "abc", "max_price": 50, "currency": "exalted", "limit": 2},
+    )
+    assert resp.status_code == 200
+    ups = resp.json()["upgrades"]
+    assert len(ups) == 2
+    assert ups[0]["trade_url"] == "https://www.pathofexile.com/trade2/search/poe2/x?q=1"
+    assert ups[1]["trade_url"] is None
+    assert ups[1]["trade_unresolved"] == ["bad stat"]
+    assert captured_specs[0]["max_price"] == 50
+    assert captured_specs[0]["price_currency"] == "exalted"

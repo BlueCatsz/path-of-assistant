@@ -212,6 +212,13 @@ class ItemUpgradeRequest(ItemRatingsRequest):
     slot: str = Field(..., min_length=1, max_length=40)
 
 
+class ItemUpgradesRequest(ItemRatingsRequest):
+    slot: str | None = Field(default=None, max_length=40)
+    max_price: float | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, max_length=32)
+    limit: int = Field(default=3, ge=1, le=10)
+
+
 class GuideUploadRequest(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=100)
     filename: str = Field(..., min_length=1, max_length=255)
@@ -500,6 +507,28 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
     # A search that lost a filter would show items that do not fit: better no link
     upgrade["trade_url"] = None if link.get("unresolved") else link.get("url")
     return {"upgrade": upgrade}
+
+
+@app.post("/api/item-upgrades")
+async def item_upgrades_endpoint(req: ItemUpgradesRequest):
+    """Top PoB2-verified slot upgrades with optional budget-capped official trade2 links."""
+    build_xml = _session_build_xml(req.session_id)
+    audit = await _audit_items(build_xml)
+    found = await asyncio.to_thread(
+        find_upgrades, audit, functools.partial(pob_engine.try_mods, build_xml), req.slot
+    )
+    upgrades = []
+    for up in found[: req.limit]:
+        spec = dict(up.pop("trade_spec"))
+        if req.max_price is not None:
+            spec["max_price"] = req.max_price
+            spec["price_currency"] = req.currency or "exalted"
+        link = await build_trade_search_link(spec)
+        up["trade_url"] = None if link.get("unresolved") else link.get("url")
+        if link.get("unresolved"):
+            up["trade_unresolved"] = link.get("unresolved")
+        upgrades.append(up)
+    return {"upgrades": upgrades}
 
 
 def _guide_session(session_id: str) -> dict[str, Any]:

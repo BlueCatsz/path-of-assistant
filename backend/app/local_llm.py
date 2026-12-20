@@ -138,6 +138,96 @@ def is_local_llm_reachable(base_url: str, timeout: float = 1.5, use_cache: bool 
     return ok
 
 
+def get_local_llm_status(
+    base_url: str,
+    api_key: str = "",
+    timeout: float = 2.0,
+) -> dict[str, Any]:
+    """Query Ollama's native ``/api/ps`` to report which local models are currently loaded in VRAM."""
+    root = _root_url(base_url)
+    headers = _auth_headers(api_key)
+    empty: dict[str, Any] = {
+        "reachable": False,
+        "loaded_count": 0,
+        "vram_bytes": 0,
+        "vram_gb": 0.0,
+        "loaded_models": [],
+    }
+    try:
+        with httpx.Client(timeout=timeout, headers=headers) as client:
+            resp = client.get(f"{root}/api/ps")
+            if resp.status_code != 200:
+                return empty
+            data = resp.json()
+    except (httpx.HTTPError, ValueError, OSError):
+        return empty
+    models = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(models, list):
+        return {**empty, "reachable": True}
+    loaded: list[dict[str, Any]] = []
+    total_vram = 0
+    for item in models:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or item.get("model") or "").strip()
+        if not name:
+            continue
+        vram_bytes = int(item.get("size_vram") or 0)
+        size_bytes = int(item.get("size") or 0)
+        total_vram += vram_bytes
+        loaded.append(
+            {
+                "name": name,
+                "size_bytes": size_bytes,
+                "size_vram_bytes": vram_bytes,
+                "vram_gb": round(vram_bytes / (1024**3), 2),
+                "expires_at": str(item.get("expires_at") or ""),
+            }
+        )
+    return {
+        "reachable": True,
+        "loaded_count": len(loaded),
+        "vram_bytes": total_vram,
+        "vram_gb": round(total_vram / (1024**3), 2),
+        "loaded_models": loaded,
+    }
+
+
+def unload_local_llm_models(
+    base_url: str,
+    model: str | None = None,
+    api_key: str = "",
+    timeout: float = 5.0,
+) -> dict[str, Any]:
+    """Ask Ollama to unload ``model`` (or every currently loaded model) from GPU VRAM immediately."""
+    root = _root_url(base_url)
+    headers = _auth_headers(api_key)
+    targets = [model.strip()] if model and model.strip() else [
+        m["name"] for m in get_local_llm_status(base_url, api_key=api_key, timeout=2.0)["loaded_models"]
+    ]
+    unloaded: list[str] = []
+    errors: list[str] = []
+    if targets:
+        try:
+            with httpx.Client(timeout=timeout, headers=headers) as client:
+                for name in targets:
+                    try:
+                        resp = client.post(
+                            f"{root}/api/generate",
+                            json={"model": name, "keep_alive": 0},
+                        )
+                        if resp.status_code == 200:
+                            unloaded.append(name)
+                        else:
+                            errors.append(f"{name}: HTTP {resp.status_code}")
+                    except httpx.HTTPError as exc:
+                        errors.append(f"{name}: {exc}")
+        except OSError as exc:
+            errors.append(str(exc))
+    status = get_local_llm_status(base_url, api_key=api_key, timeout=2.0)
+    return {"unloaded": unloaded, "errors": errors, "status": status}
+
+
 def _compact_json(payload: Any) -> str:
     """Serialize tool output without indentation noise, dropping empty fields at top level."""
     if isinstance(payload, dict):
@@ -321,6 +411,27 @@ def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict
         {
             "type": "function",
             "function": {
+                "name": "poe2_pob_upgrades",
+                "description": (
+                    "Run headless PoB2 what-if calculations to find the best item upgrades and build "
+                    "budget-capped pathofexile.com/trade2 links using official stat IDs."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "build_id": {"type": "string", "description": "PoB2 build id from build context."},
+                        "slot": {"type": "string", "description": "Optional paperdoll slot (e.g. leftRing, helmet)."},
+                        "max_price": {"type": "number", "description": "Optional budget cap."},
+                        "price_currency": {"type": "string", "description": "exalted (default), divine, chaos."},
+                        "limit": {"type": "integer", "description": "Max slots to return (default 3)."},
+                    },
+                    "required": ["build_id"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "poe2_trade_search_link",
                 "description": "Build a pathofexile.com/trade2 search URL with official stat IDs.",
                 "parameters": {
@@ -457,6 +568,44 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
                 ],
                 "keystones": [k.get("name") for k in ((variant.get("passives") or {}).get("keystones") or [])],
             }
+        if name == "poe2_pob_upgrades":
+            import functools
+            import re as _re
+
+            from app import pob_parser
+            from app.item_upgrades import find_upgrades
+            from app.pob_engine import pob_engine
+
+            bid = str(args.get("build_id") or "").strip().lower()
+            if not _re.fullmatch(r"[0-9a-f]{40}", bid):
+                return {"error": "Pass the 40-char 'PoB2 build id' from the build context."}
+            xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
+            if not xml_path.is_file():
+                return {"error": "That PoB2 build snapshot is not stored here."}
+            build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
+            audit = pob_engine.audit_items(build_xml)
+            if not audit:
+                return {"error": "PoB2 could not audit the items of this build."}
+            found = find_upgrades(
+                audit,
+                functools.partial(pob_engine.try_mods, build_xml),
+                args.get("slot") or None,
+            )
+            limit = max(1, min(int(args.get("limit") or 3), 10))
+            max_price = args.get("max_price")
+            currency = args.get("price_currency")
+            out = []
+            for up in found[:limit]:
+                spec = dict(up.pop("trade_spec"))
+                if max_price is not None:
+                    spec["max_price"] = max_price
+                    spec["price_currency"] = currency or "exalted"
+                link = await build_trade_search_link(spec)
+                up["trade_url"] = None if link.get("unresolved") else link.get("url")
+                if link.get("unresolved"):
+                    up["trade_unresolved"] = link.get("unresolved")
+                out.append(up)
+            return {"count": len(out), "upgrades": out}
         if name == "poe2_trade_search_link":
             return await build_trade_search_link(
                 league=args.get("league"),

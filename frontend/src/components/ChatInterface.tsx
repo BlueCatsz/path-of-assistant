@@ -1272,11 +1272,13 @@ export default function ChatInterface() {
   const activeFallbackLabel = activeCli?.fallback
     ? activeCli.options.find((o) => o.id === activeCli.fallback)?.label || activeCli.fallback
     : "None";
+  const localVramLoaded =
+    activeCli?.local_llm && activeCli.local_llm.loaded_count > 0 ? activeCli.local_llm : null;
   const modelPill = activeCli ? (
     <button
       type="button"
       onClick={() => setSettingsOpen(true)}
-      className={`inline-flex max-w-[230px] shrink-0 items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition ${
+      className={`inline-flex max-w-[290px] shrink-0 items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition ${
         isLocalModel
           ? "border-emerald-700/60 bg-emerald-950/50 text-emerald-200 hover:border-emerald-500"
           : "border-[#7a5a1e]/70 bg-[#1c1508] text-[#f3dca4] hover:border-[#dfba78]"
@@ -1284,6 +1286,11 @@ export default function ChatInterface() {
       title={[
         `Provider: ${activeProviderLabel} (${isLocalModel ? "Local / free" : "External CLI / subscription or API"})`,
         `Model: ${activeModelName}`,
+        localVramLoaded
+          ? `Local GPU VRAM loaded: ${localVramLoaded.loaded_models.map((m) => m.name).join(", ")} (${localVramLoaded.vram_gb.toFixed(1)} GB) — open Settings to unload`
+          : activeCli.local_llm?.reachable
+          ? "Local GPU VRAM: unloaded (0 GB)"
+          : "",
         activeCli.base_url ? `Endpoint: ${activeCli.base_url}` : "",
         activeCli.context_profile ? `Context profile: ${activeCli.context_profile}` : "",
         `Fallback: ${activeFallbackLabel}`,
@@ -1302,6 +1309,11 @@ export default function ChatInterface() {
         {isLocalModel ? "LOCAL" : "CLI"}
       </span>
       <span className="truncate font-mono opacity-90">{activeModelName}</span>
+      {!isLocalModel && localVramLoaded && (
+        <span className="shrink-0 rounded bg-amber-900/70 px-1 text-[10px] font-semibold text-amber-200">
+          VRAM {localVramLoaded.vram_gb.toFixed(1)}G
+        </span>
+      )}
     </button>
   ) : null;
 
@@ -2370,9 +2382,18 @@ export default function ChatInterface() {
               hasBuild={Boolean(loadedBuild)}
               localChanges={loadedBuild?.local_changes?.length ?? 0}
               undoing={undoingLocal}
+              isStreaming={isStreaming}
               onCompareItem={() => setItemModalOpen(true)}
               onUndo={handleUndoLocalChanges}
               onPrefill={prefillInput}
+              onSuggestUpgrades={({ amount, currency }) => {
+                const budgetLine = amount
+                  ? `Budget: ${amount} ${currency} (cap trade links with --max-price ${amount} --currency ${currency} and skip unrealistic upgrades).`
+                  : "Budget: not set (ask me my currency budget if needed before recommending expensive items).";
+                void sendMessage(
+                  `Suggest the highest-impact upgrades for my loaded build using the stats, gear, skills, passives, and guardrails already in context (do not repeat the full build). ${budgetLine} Run \`pob-upgrades\` with the PoB2 build id from context (\`--limit 3\`) for exact PoB2-verified slot upgrades + official trade2 links, then give the top 1-2 passive tree/skill/resistance fixes as a short ranked plan.`
+                );
+              }}
             />
             <div
               className={`rounded-lg border p-2 transition ${

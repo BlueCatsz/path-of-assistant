@@ -11,6 +11,22 @@ export interface PriceCheckSetting {
   risk_note: string;
 }
 
+export interface LocalLlmLoadedModel {
+  name: string;
+  size_bytes: number;
+  size_vram_bytes: number;
+  vram_gb: number;
+  expires_at: string;
+}
+
+export interface LocalLlmStatus {
+  reachable: boolean;
+  loaded_count: number;
+  vram_bytes: number;
+  vram_gb: number;
+  loaded_models: LocalLlmLoadedModel[];
+}
+
 export interface CliSetting {
   provider: string;
   /** "" = no fallback */
@@ -22,6 +38,7 @@ export interface CliSetting {
   active_models?: { fast: string; auto: string; deep: string };
   base_url?: string;
   context_profile?: string;
+  local_llm?: LocalLlmStatus;
   options: { id: string; label: string; installed: boolean }[];
 }
 
@@ -241,3 +258,21 @@ export const setCliFallback = (provider: string) =>
 
 export const setCliModel = (cli: string, model: string) =>
   saveSettings({ cli_model: { cli, model } });
+
+export async function getLocalLlmStatus(): Promise<LocalLlmStatus> {
+  const res = await fetch(`${API_BASE}/api/local-llm/status`);
+  if (!res.ok) throw new Error(await readError(res, "Could not check local GPU memory."));
+  return res.json();
+}
+
+export async function unloadLocalLlm(
+  model?: string
+): Promise<{ unloaded: string[]; errors: string[]; status: LocalLlmStatus }> {
+  const res = await fetch(`${API_BASE}/api/local-llm/unload`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(model ? { model } : {}),
+  });
+  if (!res.ok) throw new Error(await readError(res, "Could not unload local model."));
+  return res.json();
+}
