@@ -575,6 +575,11 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
             env_title=env_title,
             loaded_build=build,
         )
+        if updated_session is not None and existing["env_key"] != env_key:
+            # Guides are stored per build key: bring this session's along unless the new key has one
+            guide = session_store.get_guide(existing)
+            if guide and not session_store.get_guide(updated_session):
+                session_store.set_guide(updated_session, guide)
         if updated_session is not None and replaced_local_changes:
             await _local_changes_replaced(existing["id"], build)
 

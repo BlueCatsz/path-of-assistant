@@ -399,6 +399,31 @@ def test_sync_local_never_drops_local_changes_of_a_session_that_is_not_open(env,
     assert len(_build_of(env, sid_b)["local_changes"]) == 1
 
 
+def test_sync_local_keeps_the_guide_when_the_build_key_changes(env, monkeypatch):
+    _save_in_pob2(env, monkeypatch, "Monk 80", "Old Staff", character="abc")
+    session = _sync(env, None)["session"]
+    env.store.set_guide(session, {"name": "my guide"})
+    _save_in_pob2(env, monkeypatch, "Monk 90", "New Staff", character="abc")
+    synced = _sync(env, session["id"])["session"]
+    assert synced["env_key"] == "pob2-local://Monk 90"
+    assert env.store.get_guide(synced) == {"name": "my guide"}
+
+    # A guide the new key already has is kept
+    env.store.set_guide({"id": "x", "env_key": "pob2-local://Monk 95"}, {"name": "newer guide"})
+    _save_in_pob2(env, monkeypatch, "Monk 95", "New Staff", character="abc")
+    synced = _sync(env, session["id"])["session"]
+    assert env.store.get_guide(synced) == {"name": "newer guide"}
+
+
+def test_sync_local_does_not_give_the_guide_to_another_character(env, monkeypatch):
+    session = env.new_session(title="BuildA")
+    env.store.set_guide(session, {"name": "guide A"})
+    _save_in_pob2(env, monkeypatch, "BuildB", "Bow")
+    synced = _sync(env, session["id"])["session"]
+    assert synced["id"] != session["id"] and env.store.get_guide(synced) is None
+    assert env.store.get_guide(session) == {"name": "guide A"}
+
+
 # -- the chat tool --------------------------------------------------------------------------------
 def test_chat_tool_equips_the_last_compared_item(env):
     session = env.new_session()
