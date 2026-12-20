@@ -1403,8 +1403,8 @@ Use the provided native function tools directly (do NOT output shell commands or
 
 _COMPACT_TRADE_PRICE_DISABLED_LINE = (
     "   - `trade-price` is currently OFF (undocumented API, not approved by GGG). "
-    "Do NOT call it or guess prices; use `trade-link` instead and tell the user they can enable "
-    '"Live price check" in Settings if desired.'
+    "Do NOT call it, do NOT guess prices, and do NOT offer to turn it on; use `trade-link` instead "
+    'and mention the "Live price check" switch in Settings if asked.'
 )
 
 
@@ -2964,12 +2964,14 @@ async def _stream_cli_attempt(
             full_resp_text = ev.get("response") or ""
             state["response"] = full_resp_text
             state["usage"] = ev.get("usage") or {}
+            state["tool_calls"] = ev.get("tool_calls") or []
             if not ev.get("streamed_any_delta") and full_resp_text:
                 collected_tokens.append(full_resp_text)
                 yield {"type": "token", "text": full_resp_text}
         elif etype == "_turn_error":
             state["error"] = ev.get("message") or "Assistant CLI error."
             state["streamed"] = bool(state.get("streamed") or ev.get("streamed_any_delta"))
+            state["tool_calls"] = ev.get("tool_calls") or []
             return
 
 
@@ -3658,6 +3660,21 @@ async def _answer_chat_turn(
 
         active_guide = session_store.get_guide(active_session) if active_session else None
         current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode, build_guide=active_guide)
+        from app import debug_trace
+
+        trace_timer = debug_trace.make_timer()
+        trace_enabled = debug_trace.is_enabled()
+        trace_guardrails: list[dict[str, str]] = []
+        if trace_enabled and (loaded_build or active_guide):
+            from app.build_guardrails import evaluate_build_guardrails
+
+            trace_guardrails = evaluate_build_guardrails(loaded_build, active_guide).get("warnings") or []
+        trace_tool_calls: list[dict[str, Any]] = []
+        trace_prompt_chars = 0
+        trace_system_chars = 0
+        trace_build_chars = 0
+        trace_model = ""
+        trace_error = ""
         usage_out = {
             "input_tokens": 0,
             "output_tokens": 0,
@@ -3684,6 +3701,7 @@ async def _answer_chat_turn(
         for idx, attempt in enumerate(attempts):
             att_provider = attempt["provider"]
             att_model = attempt["model"]
+            trace_model = att_model or f"{att_provider} (default)"
             cli_timeout = settings.cli_timeout_for(att_provider)
             if idx > 0:
                 yield {
@@ -3719,12 +3737,21 @@ async def _answer_chat_turn(
                 if att_provider == "ollama"
                 else None
             )
+            if trace_enabled:
+                trace_system_chars = len(_build_system_prompt(sources_mode, att_provider))
+                trace_build_chars = len(_format_compact_build(loaded_build, build_guide=active_guide)) if loaded_build else 0
+                trace_prompt_chars = (
+                    sum(len(str(m.get("content") or "")) for m in ollama_messages)
+                    if ollama_messages is not None
+                    else len(prompt)
+                )
             async for ev in _stream_cli_attempt(
                 att_provider, attempt["bin_path"], att_model, prompt, cli_timeout,
                 att_conv_id if use_resume else None, saved_image_paths, collected_tokens, state,
                 messages=ollama_messages,
             ):
                 yield ev
+            trace_tool_calls = list(state.get("tool_calls") or [])
 
             if (
                 state.get("error")
@@ -3774,6 +3801,30 @@ async def _answer_chat_turn(
                 _mark_quota_cooldown(att_provider, att_model, error_message)
             is_last = idx == len(attempts) - 1
             if state.get("streamed") or is_last:
+                trace_error = error_message
+                if trace_enabled:
+                    debug_trace.record_turn(
+                        {
+                            "session_id": session_id or "",
+                            "provider": att_provider,
+                            "model": trace_model,
+                            "context_profile": settings.context_profile,
+                            "sources_mode": sources_mode,
+                            "used_fallback": idx > 0,
+                            "user_message": str(latest_user_text or ""),
+                            "system_prompt_chars": trace_system_chars,
+                            "build_context_chars": trace_build_chars,
+                            "prompt_chars": trace_prompt_chars,
+                            "est_tokens_chars_div_4": round(trace_prompt_chars / 4),
+                            "guardrails": trace_guardrails,
+                            "precomputed_count": len(precomputed_blocks),
+                            "tool_calls": trace_tool_calls,
+                            "usage": usage_out,
+                            "error": trace_error,
+                            "response": "".join(collected_tokens).strip(),
+                            "duration_ms": debug_trace.elapsed_ms(trace_timer),
+                        }
+                    )
                 yield {"type": "error", "message": error_message}
                 return
             next_provider = attempts[idx + 1]["provider"]
@@ -3802,6 +3853,29 @@ async def _answer_chat_turn(
 
     sources = _dedupe_sources(sources)
     final_answer = "".join(collected_tokens).strip()
+    if trace_enabled:
+        debug_trace.record_turn(
+            {
+                "session_id": session_id or "",
+                "provider": used_provider,
+                "model": trace_model,
+                "context_profile": settings.context_profile,
+                "sources_mode": sources_mode,
+                "used_fallback": used_provider != provider,
+                "user_message": str(latest_user_text or ""),
+                "system_prompt_chars": trace_system_chars,
+                "build_context_chars": trace_build_chars,
+                "prompt_chars": trace_prompt_chars,
+                "est_tokens_chars_div_4": round(trace_prompt_chars / 4),
+                "guardrails": trace_guardrails,
+                "precomputed_count": len(precomputed_blocks),
+                "tool_calls": trace_tool_calls,
+                "usage": usage_out,
+                "error": trace_error,
+                "response": final_answer,
+                "duration_ms": debug_trace.elapsed_ms(trace_timer),
+            }
+        )
     if session_id and active_session and final_answer:
         session_store.append_message(
             session_id,

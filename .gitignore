@@ -44,3 +44,4 @@ backend/data/server_port.txt
 backend/data/server.pid
 backend/data/trade_data_cache.json*
 backend/data/pob_gems.json
+backend/data/debug_turns.jsonl*

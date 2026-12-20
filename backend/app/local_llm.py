@@ -434,6 +434,51 @@ def _is_tools_unsupported_error(status_code: int, body: str) -> bool:
     return "tool" in lower and ("not support" in lower or "unsupported" in lower or "does not support" in lower)
 
 
+def _extract_text_tool_calls(text: str, allowed_names: set[str]) -> list[dict[str, Any]]:
+    """Parse fallback JSON tool calls emitted as plain text by some local models (e.g. Ollama qwen2.5-coder)."""
+    stripped = (text or "").strip()
+    if not stripped or not allowed_names:
+        return []
+    if stripped.startswith("```"):
+        lines = stripped.splitlines()
+        if len(lines) >= 3 and lines[-1].strip() == "```":
+            stripped = "\n".join(lines[1:-1]).strip()
+    if not (stripped.startswith("{") or stripped.startswith("[")):
+        return []
+    try:
+        parsed = json.loads(stripped)
+        items = parsed if isinstance(parsed, list) else [parsed]
+    except ValueError:
+        # Handle newline-delimited JSON tool calls inside one fenced block (e.g. Ollama qwen2.5-coder).
+        items = []
+        for line in stripped.splitlines():
+            ln = line.strip()
+            if not ln:
+                continue
+            try:
+                items.append(json.loads(ln))
+            except ValueError:
+                return []
+        if not items:
+            return []
+    calls: list[dict[str, Any]] = []
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            return []
+        name = item.get("name")
+        args = item.get("arguments", {})
+        if not isinstance(name, str) or name not in allowed_names or not isinstance(args, dict):
+            return []
+        calls.append(
+            {
+                "id": f"text_call_{idx}",
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+            }
+        )
+    return calls
+
+
 async def run_ollama_turn(
     base_url: str,
     *,
@@ -460,7 +505,9 @@ async def run_ollama_turn(
     )
 
     tools = get_local_llm_tools() if use_tools else []
+    allowed_tool_names = {t["function"]["name"] for t in tools}
     full_text_parts: list[str] = []
+    tool_records: list[dict[str, Any]] = []
     streamed_any = False
     usage_totals = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     timeout = httpx.Timeout(timeout_seconds, connect=10.0)
@@ -549,10 +596,16 @@ async def run_ollama_turn(
                     }
                     return
 
-                if not tool_calls_acc or round_idx >= MAX_TOOL_ROUNDS:
-                    break
-
                 ordered_calls = [tool_calls_acc[k] for k in sorted(tool_calls_acc)]
+                if not ordered_calls and tools and round_idx < MAX_TOOL_ROUNDS:
+                    text_calls = _extract_text_tool_calls("".join(round_text), allowed_tool_names)
+                    if text_calls:
+                        ordered_calls = text_calls
+                        # Remove the raw JSON tool-call text from the final assistant reply.
+                        del full_text_parts[len(full_text_parts) - len(round_text) :]
+                        round_text = []
+                if not ordered_calls or round_idx >= MAX_TOOL_ROUNDS:
+                    break
                 conversation.append(
                     {
                         "role": "assistant",
@@ -569,6 +622,9 @@ async def run_ollama_turn(
                         parsed_args = {}
                     yield {"type": "status", "tool": fn_name, "label": f"Running {fn_name}..."}
                     result = await dispatch_local_tool(fn_name, parsed_args)
+                    from app.debug_trace import make_tool_record
+
+                    tool_records.append(make_tool_record(fn_name, parsed_args, result))
                     conversation.append(
                         {
                             "role": "tool",
@@ -582,6 +638,7 @@ async def run_ollama_turn(
             "type": "_turn_error",
             "message": f"Could not reach local LLM at {normalize_base_url(base_url)}: {exc}",
             "streamed_any_delta": streamed_any,
+            "tool_calls": tool_records,
         }
         return
 
@@ -591,4 +648,5 @@ async def run_ollama_turn(
         "response": "".join(full_text_parts),
         "usage": usage_totals,
         "streamed_any_delta": streamed_any,
+        "tool_calls": tool_records,
     }

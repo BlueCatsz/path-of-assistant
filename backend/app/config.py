@@ -120,6 +120,8 @@ class Settings(BaseSettings):
     # Context budget profile: "full" keeps upstream verbose dumps; "compact" enables lossless
     # deduplication and on-demand indexing for local LLMs and token-conscious paid API use.
     context_profile: Literal["full", "compact"] = "full"
+    # Opt-in JSONL audit trace (backend/data/debug_turns.jsonl) for fact-checking inputs/outputs.
+    debug_trace_log: bool = False
 
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 

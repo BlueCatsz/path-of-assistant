@@ -17,3 +17,11 @@ def _no_real_pob2_engine(monkeypatch):
     monkeypatch.setattr(pob_engine, "audit_items", lambda build_xml: None)
     monkeypatch.setattr(pob_engine, "try_mods", lambda build_xml, slot, variants: None)
     monkeypatch.setattr(pob_engine, "equip_item", lambda build_xml, item_text, slot: None)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_debug_trace_log(monkeypatch, tmp_path):
+    """Prevent pytest runs from writing fake turns into backend/data/debug_turns.jsonl."""
+    from app import debug_trace
+
+    monkeypatch.setattr(debug_trace, "TRACE_LOG_PATH", tmp_path / "debug_turns.jsonl")

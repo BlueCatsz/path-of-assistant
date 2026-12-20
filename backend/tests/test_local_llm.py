@@ -361,3 +361,22 @@ def test_ollama_messages_preserve_kv_cache_prefix_order():
 
 def test_default_provider_remains_agy():
     assert Settings(_env_file=None).cli_provider == "agy"
+
+
+def test_extract_text_tool_calls_handles_ollama_qwen_formats():
+    allowed = {"poe2_tree_search", "poe2_wiki_search"}
+    single = '{"name": "poe2_tree_search", "arguments": {"query": "Acrobatics"}}'
+    assert [c["function"]["name"] for c in local_llm._extract_text_tool_calls(single, allowed)] == ["poe2_tree_search"]
+
+    fenced_multi = (
+        "```json\n"
+        '{"name": "poe2_tree_search", "arguments": {"query": "Acrobatics"}}\n'
+        '{"name": "poe2_wiki_search", "arguments": {"query": "Spirit"}}\n'
+        "```"
+    )
+    calls = local_llm._extract_text_tool_calls(fenced_multi, allowed)
+    assert [c["function"]["name"] for c in calls] == ["poe2_tree_search", "poe2_wiki_search"]
+
+    # Reject unknown tool names or normal prose
+    assert local_llm._extract_text_tool_calls('{"name": "rm_rf", "arguments": {}}', allowed) == []
+    assert local_llm._extract_text_tool_calls("Normal answer about PoE 2.", allowed) == []
