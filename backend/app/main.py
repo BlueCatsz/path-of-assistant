@@ -533,14 +533,14 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
     env_key = build["url"]
     env_title = build["title"]
 
-    # Update active session IN PLACE (preserving chat history!) if it belongs to this PoB2 env or is empty general
+    # Update the active session IN PLACE (preserving chat history!) only if it is this same PoB2
+    # build or an empty general session; a different character gets a new session below.
     updated_session = None
     replaced_local_changes = 0
     if req.session_id:
         existing = session_store.get_session(req.session_id, include_messages=True, include_build=False)
         if existing and (
             existing["env_key"] == env_key
-            or existing["env_key"].startswith("pob2")
             or (existing["env_key"] == "general" and len(existing.get("messages") or []) == 0)
         ):
             merged_mem = {**existing["character_memory"], **mem}
