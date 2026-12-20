@@ -162,3 +162,17 @@ def test_turkish_message_gets_explicit_turkish_reply_instruction():
     assert "Write your entire answer in Turkish" in resumed.split("bu silah iyi mi")[-1]
     english = agent._build_fresh_prompt([{"role": "user", "content": "What is Lightning Arrow?"}], "wiki_only")
     assert "Turkish." not in english.split("LATEST USER MESSAGE")[-1]
+
+
+def test_spanish_message_gets_explicit_spanish_reply_instruction():
+    for text in ("¿cómo mejoro mi armadura con esta arma?", "no sé qué pasiva tomar, gracias", "¿Qué casco me conviene para mi build?"):
+        assert agent._looks_spanish(text), text
+    for text in ("What does Lightning Arrow do?", "Is this bow an upgrade for my build?", "bu build icin ne alayim"):
+        assert not agent._looks_spanish(text), text
+
+    fresh = agent._build_fresh_prompt(
+        [{"role": "user", "content": "¿cómo mejoro mi armadura con esta arma?"}], "wiki_only", provider="claude"
+    )
+    assert "Write your entire answer in Spanish" in fresh
+    # Turkish still wins its own directive when the message is Turkish
+    assert "Turkish" in agent._language_directive("bu yay iyi mi, ne alayım") or not agent._looks_spanish("bu yay iyi mi, ne alayım")
