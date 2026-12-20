@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import ctypes.wintypes as wt
 import json
 import logging
 import os
@@ -28,6 +27,11 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 from typing import Any
+
+if sys.platform == "win32":
+    import ctypes.wintypes as wt
+else:
+    wt = None  # type: ignore[assignment]
 
 # Ensure `app.*` imports resolve when executed from repo root or backend/
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -65,7 +69,7 @@ WS_EX_TOPMOST = 0x00000008
 WS_EX_TOOLWINDOW = 0x00000080
 LWA_ALPHA = 0x00000002
 
-HWND_TOPMOST = wt.HWND(-1)
+HWND_TOPMOST = wt.HWND(-1) if wt is not None else -1
 SWP_NOMOVE = 0x0002
 SWP_NOSIZE = 0x0001
 SWP_NOACTIVATE = 0x0010
@@ -830,6 +834,10 @@ class OverlayController:
         webbrowser.open(self.base_url)
         return {"ok": True}
 
+    def open_support_url(self) -> dict[str, Any]:
+        webbrowser.open("https://buymeacoffee.com/ariftahab")
+        return {"ok": True}
+
     def close_overlay(self) -> dict[str, Any]:
         self._remember_user_position()
         self._stop_event.set()
@@ -1072,6 +1080,9 @@ class OverlayBridge:
 
     def open_full_workspace(self) -> dict[str, Any]:
         return self._c.open_full_workspace()
+
+    def open_support_url(self) -> dict[str, Any]:
+        return self._c.open_support_url()
 
     def get_hotkey(self) -> dict[str, Any]:
         return self._c.get_hotkey()

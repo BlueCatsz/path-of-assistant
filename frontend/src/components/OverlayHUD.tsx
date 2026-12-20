@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Clipboard,
+  Coffee,
   Eye,
   EyeOff,
   GripVertical,
@@ -45,6 +46,7 @@ import {
   updateOverlayConfig,
 } from "@/lib/api";
 import { DrawerHotkey, hotkeyFromEvent } from "@/lib/hotkey";
+import { SUPPORT_URL } from "@/lib/settings";
 import ComparisonCard from "./ComparisonCard";
 import { useKeptScroll } from "@/lib/useKeptScroll";
 import MarkdownRenderer from "./MarkdownRenderer";
@@ -67,6 +69,7 @@ interface PyWebViewBridge {
   set_auto_compare?: (enabled: boolean) => Promise<unknown>;
   set_auto_hide?: (enabled: boolean) => Promise<unknown>;
   compare_clipboard_now?: () => Promise<{ ok: boolean; reason?: string }>;
+  open_support_url?: () => Promise<unknown>;
   get_hotkey?: () => Promise<HotkeyResult>;
   set_hotkey?: (vk: number, mods: number, label: string) => Promise<HotkeyResult>;
   reset_hotkey?: () => Promise<HotkeyResult>;
@@ -1653,9 +1656,26 @@ export default function OverlayHUD() {
       )}
 
       {/* Footer */}
-      <div className="flex items-center justify-between border-t border-[#241416] bg-[#0e0708] px-3 py-1.5 font-mono text-[10px] text-[#7f6d68]">
-        <span>{drawerKey} Toggle Drawer · Ctrl+C Auto Compare · Esc Mini</span>
-        <span>Borderless ToS-Safe</span>
+      <div className="flex items-center justify-between gap-2 border-t border-[#2e1a1c] bg-[#100809] px-3 py-2">
+        <span className="truncate font-mono text-[10px] text-[#8a7671]">
+          {drawerKey} Drawer · Ctrl+C Compare · Esc Mini
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            const bridge = getBridge();
+            if (bridge?.open_support_url) {
+              void bridge.open_support_url();
+            } else {
+              window.open(SUPPORT_URL, "_blank", "noopener,noreferrer");
+            }
+          }}
+          title="Support Path of Assistant (Buy me a coffee)"
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#b58a42]/80 bg-gradient-to-b from-[#24170c] to-[#150d07] px-3 py-1 text-xs font-semibold text-[#f2d291] shadow-[0_0_12px_rgba(223,186,120,0.12)] transition hover:border-[#ebd094] hover:text-[#fff0c9]"
+        >
+          <Coffee className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
+          <span>Support</span>
+        </button>
       </div>
     </div>
   );

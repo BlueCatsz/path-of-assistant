@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
+  Coffee,
   ExternalLink,
   FolderKanban,
   ImagePlus,
@@ -68,6 +69,7 @@ import ChatItemComparison from "./ChatItemComparison";
 import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
 import SettingsModal from "./SettingsModal";
+import { SUPPORT_URL, checkForUpdates } from "@/lib/settings";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
@@ -274,9 +276,10 @@ function formatPastedItemStatBadge(parsed?: ParsedPoEItem): string | null {
   return null;
 }
 
-const MIN_CHAT_WIDTH = 340;
-const ABSOLUTE_MAX_CHAT_WIDTH = 720;
-const MIN_BUILD_STAGE_WIDTH = 480;
+const MIN_CHAT_WIDTH = 380;
+const DEFAULT_CHAT_WIDTH = 430;
+const ABSOLUTE_MAX_CHAT_WIDTH = 620;
+const MIN_BUILD_STAGE_WIDTH = 560;
 const SIDEBAR_WIDTH = 240;
 const RESIZE_HANDLE_WIDTH = 6;
 
@@ -323,6 +326,20 @@ export default function ChatInterface() {
   const [overlayLaunching, setOverlayLaunching] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updateBadge, setUpdateBadge] = useState<"update" | "restart" | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    checkForUpdates().then((status) => {
+      if (cancelled) return;
+      if (status.state === "update_available") setUpdateBadge("update");
+      else if (status.state === "restart_pending") setUpdateBadge("restart");
+      else setUpdateBadge(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsOpen]);
   const [clientLog, setClientLog] = useState<ClientLogState | null>(null);
   const [showLocalChanges, setShowLocalChanges] = useState(false);
   const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
@@ -330,7 +347,7 @@ export default function ChatInterface() {
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
 
   // Resizable Right Chat Panel State (clamped so Build Stage never collapses)
-  const [chatWidth, setChatWidth] = useState(420);
+  const [chatWidth, setChatWidth] = useState(DEFAULT_CHAT_WIDTH);
   const [isResizing, setIsResizing] = useState(false);
 
   // Chat State
@@ -1341,26 +1358,28 @@ export default function ChatInterface() {
       {buildStageOpen && (
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Bar + Build Import */}
-          <header className="[container-type:inline-size] border-b border-[#2a1618] bg-[#090607]/90 px-4 py-2.5 backdrop-blur-md">
-            <div className="flex flex-wrap items-center gap-2">
+          <header className="[container-type:inline-size] shrink-0 border-b border-[#2a1618] bg-[#090607]/90 px-3 py-2 backdrop-blur-md">
+            <div className="flex flex-nowrap items-center gap-1.5">
               <button
                 onClick={() => setSidebarOpen((v) => !v)}
-                className="rounded border border-[#3a1e20] bg-[#130a0b] p-1.5 text-[#d1c5be] transition hover:border-[#7a2a2e]"
+                className="shrink-0 rounded border border-[#3a1e20] bg-[#130a0b] p-1.5 text-[#d1c5be] transition hover:border-[#7a2a2e]"
                 title="Toggle environments sidebar"
               >
                 <PanelLeft className="h-4 w-4" />
               </button>
 
-              <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2c2c] bg-[#1b0b0c] font-display text-xs font-bold text-[#dfba78]">
-                  II
-                </div>
-                <span className="hidden font-display text-sm font-semibold text-[#f3e9dc] [@container(min-width:820px)]:inline">
-                  PoE 2 Assistant
+              <div className="flex shrink-0 items-center gap-2">
+                <img
+                  src="/logo.png"
+                  alt="Path of Assistant"
+                  className="h-7 w-7 shrink-0 rounded-sm border border-[#7a5828]/80 object-cover"
+                />
+                <span className="hidden whitespace-nowrap font-display text-sm font-semibold tracking-wide text-[#f3e9dc] [@container(min-width:860px)]:inline">
+                  Path of Assistant
                 </span>
               </div>
 
-              <form onSubmit={handleLoadMobalytics} className="flex min-w-[130px] flex-1 items-center gap-2">
+              <form onSubmit={handleLoadMobalytics} className="flex min-w-[90px] flex-1 items-center gap-1.5">
                 <div className="relative flex-1">
                   <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#806866]" />
                   <input
@@ -1415,11 +1434,20 @@ export default function ChatInterface() {
 
               <button
                 onClick={() => setSettingsOpen(true)}
-                className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
-                title="Settings (price check, game log, overlay)"
+                className="relative inline-flex items-center gap-1.5 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                title={
+                  updateBadge === "update"
+                    ? "New version available — open Settings to update"
+                    : updateBadge === "restart"
+                    ? "Restart Path of Assistant to finish updating"
+                    : "Settings (CLI, updates, price check, overlay)"
+                }
                 aria-label="Settings"
               >
                 <Settings className="h-3.5 w-3.5" />
+                {updateBadge && (
+                  <span className="h-2 w-2 rounded-full bg-[#e8c682] shadow-[0_0_8px_#e8c682]" />
+                )}
               </button>
 
               <button
@@ -1439,12 +1467,12 @@ export default function ChatInterface() {
             )}
           </header>
 
-          {/* Workspace View Tabs (Equipment / Skills / Passive Tree) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a1618] bg-[#0c0709]/85 px-4 py-2">
-            <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+          {/* Workspace View Tabs (Equipment / Skills / Passive Tree) — locked single row so resizing chat never jumps */}
+          <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-[#2a1618] bg-[#0c0709]/85 px-4 py-1.5 [scrollbar-width:none]">
+            <div className="flex shrink-0 flex-nowrap items-center gap-1.5 whitespace-nowrap">
               <button
                 onClick={() => setWorkspaceTab("equipment")}
-                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
                   workspaceTab === "equipment"
                     ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
                     : "text-[#9c8985] hover:text-[#f3e9dc]"
@@ -1456,7 +1484,7 @@ export default function ChatInterface() {
               </button>
               <button
                 onClick={() => setWorkspaceTab("skills")}
-                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
                   workspaceTab === "skills"
                     ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
                     : "text-[#9c8985] hover:text-[#f3e9dc]"
@@ -1467,7 +1495,7 @@ export default function ChatInterface() {
               </button>
               <button
                 onClick={() => setWorkspaceTab("tree")}
-                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
                   workspaceTab === "tree"
                     ? "border border-[#7a5828] bg-[#1e130b] text-[#f3dca4]"
                     : "text-[#9c8985] hover:text-[#f3e9dc]"
@@ -1479,15 +1507,15 @@ export default function ChatInterface() {
               {zoneChip}
             </div>
 
-            {loadedBuild && (
-              <div className="flex flex-wrap items-center gap-2">
+            {loadedBuild && (loadedBuild.variants.length > 1 || loadedBuild.url.startsWith("http")) && (
+              <div className="flex shrink-0 flex-nowrap items-center gap-2">
                 {loadedBuild.variants.length > 1 && (
-                  <div className="flex items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1">
                     {loadedBuild.variants.map((v, idx) => (
                       <button
                         key={v.id}
                         onClick={() => setActiveVariantIdx(idx)}
-                        className={`rounded border px-2 py-1 text-[11px] transition ${
+                        className={`shrink-0 whitespace-nowrap rounded border px-2 py-1 text-[11px] transition ${
                           idx === activeVariantIdx
                             ? "border-[#e2b66d] bg-[#24170c] font-semibold text-[#f3dca4]"
                             : "border-[#2c1517] bg-[#11090a] text-[#9c8284] hover:text-[#dfd8cf]"
@@ -1503,9 +1531,9 @@ export default function ChatInterface() {
                     href={loadedBuild.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded border border-[#3a1c1e] bg-[#140a0b] px-2 py-1 text-[11px] text-[#e2b66d] hover:border-[#8f2929]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-[#3a1c1e] bg-[#140a0b] px-2 py-1 text-[11px] text-[#e2b66d] hover:border-[#8f2929]"
                   >
-                    <span className="max-w-[150px] truncate">{loadedBuild.title}</span>
+                    <span className="max-w-[140px] truncate">{loadedBuild.title}</span>
                     <ExternalLink className="h-3 w-3 shrink-0" />
                   </a>
                 )}
@@ -1513,163 +1541,8 @@ export default function ChatInterface() {
             )}
           </div>
 
-          {/* PoB2 Authoritative Calculated Stats Strip */}
-          {loadedBuild?.pob_stats && (loadedBuild.pob_stats.offence || loadedBuild.pob_stats.defence || loadedBuild.pob_stats.resistances) && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[#2a1618] bg-[#0e0809]/95 px-4 py-2 text-[11px]">
-              {loadedBuild.pob_stats.offence?.dps != null && (
-                <div className="flex items-center gap-1.5" title={`Source: ${loadedBuild.pob_stats.offence.dps_source || "PoB2"}`}>
-                  <span className="text-[#9c8985]">DPS</span>
-                  <span className="font-semibold text-[#f3cf88]">
-                    {Math.round(loadedBuild.pob_stats.offence.dps).toLocaleString()}
-                  </span>
-                </div>
-              )}
-              {loadedBuild.pob_stats.defence?.life != null && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[#9c8985]">Life</span>
-                  <span className="font-semibold text-[#ef8a8a]">
-                    {Math.round(loadedBuild.pob_stats.defence.life).toLocaleString()}
-                  </span>
-                </div>
-              )}
-              {loadedBuild.pob_stats.defence?.energy_shield != null && loadedBuild.pob_stats.defence.energy_shield > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[#9c8985]">ES</span>
-                  <span className="font-semibold text-[#8fc7f8]">
-                    {Math.round(loadedBuild.pob_stats.defence.energy_shield).toLocaleString()}
-                  </span>
-                </div>
-              )}
-              {loadedBuild.pob_stats.defence?.spirit != null && loadedBuild.pob_stats.defence.spirit > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[#9c8985]">Spirit</span>
-                  <span className="font-semibold text-[#d8b8ff]">
-                    {Math.round(loadedBuild.pob_stats.defence.spirit)}
-                  </span>
-                </div>
-              )}
-              {loadedBuild.pob_stats.defence?.ehp != null && loadedBuild.pob_stats.defence.ehp > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[#9c8985]">EHP</span>
-                  <span className="font-semibold text-[#e6dfd7]">
-                    {Math.round(loadedBuild.pob_stats.defence.ehp).toLocaleString()}
-                  </span>
-                </div>
-              )}
-              {loadedBuild.pob_stats.resistances && (
-                <div className="flex items-center gap-2 border-l border-[#2c191b] pl-3">
-                  {(
-                    [
-                      ["F", loadedBuild.pob_stats.resistances.fire, loadedBuild.pob_stats.resistances.fire_overcap, "text-[#f28c6b]"],
-                      ["C", loadedBuild.pob_stats.resistances.cold, loadedBuild.pob_stats.resistances.cold_overcap, "text-[#7cc7f7]"],
-                      ["L", loadedBuild.pob_stats.resistances.lightning, loadedBuild.pob_stats.resistances.lightning_overcap, "text-[#f5db73]"],
-                      ["Ch", loadedBuild.pob_stats.resistances.chaos, loadedBuild.pob_stats.resistances.chaos_overcap, "text-[#d28cf5]"],
-                    ] as const
-                  )
-                    .filter(([, val]) => val != null)
-                    .map(([lbl, val, oc, cls]) => (
-                      <span
-                        key={lbl}
-                        className="inline-flex items-center gap-0.5"
-                        title={oc != null && oc > 0 ? `Overcap: +${oc}%` : undefined}
-                      >
-                        <span className={cls}>{lbl}</span>
-                        <span className={lbl !== "Ch" && (val as number) < 75 ? "font-semibold text-[#ff6b6b]" : "font-medium text-[#e6dfd7]"}>
-                          {val}%
-                        </span>
-                      </span>
-                    ))}
-                </div>
-              )}
-              {(loadedBuild.local_changes?.length ?? 0) > 0 && (
-                <span
-                  className="rounded border border-[#7a5a1e] bg-[#1c1508] px-1.5 py-0.5 text-[10px] font-semibold text-[#e9cf94]"
-                  title={
-                    "Equipped here, not saved in PoB2:\n" +
-                    (loadedBuild.local_changes ?? [])
-                      .map((c) => `${c.slot_label}: ${c.item}${c.replaced ? ` (replaced ${c.replaced})` : ""}`)
-                      .join("\n") +
-                    "\nUndo all restores the imported build; Refresh PoB2 replaces them with your PoB2 save."
-                  }
-                >
-                  <button
-                    type="button"
-                    onClick={() => setShowLocalChanges((v) => !v)}
-                    aria-expanded={showLocalChanges}
-                    className="hover:text-[#f6ead9]"
-                  >
-                    Local changes ({loadedBuild.local_changes?.length})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={undoingLocal}
-                    onClick={handleUndoLocalChanges}
-                    className="ml-1.5 border-l border-[#7a5a1e] pl-1.5 text-[#dfba78] hover:text-[#f6ead9] disabled:opacity-50"
-                  >
-                    {undoingLocal ? "Undoing..." : "Undo all"}
-                  </button>
-                </span>
-              )}
-              {resourceWarnings(loadedBuild.pob_stats).map((warning) => (
-                <span
-                  key={warning.text}
-                  title={warning.detail}
-                  className="cursor-help rounded border border-[#7a4a1e] bg-[#1c1008] px-1.5 py-0.5 text-[10px] font-semibold text-[#f0a35c]"
-                >
-                  {warning.text}
-                </span>
-              ))}
-              {loadedBuild.pob_config && (loadedBuild.pob_config.resistance_penalty != null || loadedBuild.pob_config.enemy_is_boss) && (
-                <div className="ml-auto flex items-center gap-1.5 text-[10px] text-[#9c8985]">
-                  {loadedBuild.pob_config.resistance_penalty != null && (
-                    <span
-                      className="rounded border border-[#321b1d] bg-[#160b0c] px-1.5 py-0.5"
-                      title={
-                        "Elemental resistance penalty set in PoB2's Config tab.\n" +
-                        "If resistances differ from the game, set it to your current act there, save, and press Refresh PoB2."
-                      }
-                    >
-                      Res penalty: {loadedBuild.pob_config.resistance_penalty}%
-                    </span>
-                  )}
-                  {loadedBuild.pob_config.enemy_is_boss && (
-                    <span className="rounded border border-[#321b1d] bg-[#160b0c] px-1.5 py-0.5">
-                      {loadedBuild.pob_config.enemy_is_boss}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {showLocalChanges && (loadedBuild?.local_changes?.length ?? 0) > 0 && (
-            <ul className="space-y-0.5 border-b border-[#4a3720] bg-[#17100a] px-4 py-2 text-[11px] text-[#d6c9bf]">
-              {loadedBuild?.local_changes?.map((c, i) => (
-                <li key={`${c.slot}-${c.at}-${i}`}>
-                  <span className="text-[#c9a86a]">{c.slot_label}:</span> {c.item}
-                  {c.replaced ? <span className="text-[#8f7c77]"> (was {c.replaced})</span> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {(activeVariant?.passives?.keystones?.length ?? 0) > 0 && (
-            <div className="flex flex-wrap items-center gap-1 border-b border-[#2a1618] bg-[#0e0809]/95 px-4 py-1.5 text-[10.5px]">
-              <span className="mr-1 text-[#9c8985]">Keystones</span>
-              {activeVariant?.passives?.keystones?.map((k) => (
-                <span
-                  key={k.name}
-                  title={(k.stats || []).join("\n")}
-                  className="rounded border border-[#5c3d24] bg-[#1c130d] px-1.5 py-0.5 text-[#ecc681]"
-                >
-                  {k.name}
-                </span>
-              ))}
-            </div>
-          )}
-
           {/* Görsel Build Sahnesi */}
-          <div className="flex-1 overflow-y-auto px-4 py-3">
+          <div className="flex-1 overflow-y-auto px-4 py-2">
             {workspaceTab === "tree" ? (
               <PassiveTreeCanvas
                 selectedIds={activeVariant?.passives?.selected_ids || []}
@@ -1696,23 +1569,242 @@ export default function ChatInterface() {
                   Open PoE 2 Passive Tree
                 </button>
               </div>
-            ) : workspaceTab === "equipment" ? (
-              <EquipmentPaperdoll
-                items={activeVariant.items}
-                swapItems={activeVariant.swap_items}
-                activeWeaponSet={activeVariant.weapon_set}
-                sessionId={activeSessionId}
-                variantIdx={activeVariantIdx}
-                onSelectElement={attachElement}
-              />
             ) : (
-              <SkillsGrid
-                sessionId={activeSessionId}
-                variantIdx={activeVariantIdx}
-                skills={activeVariant.skills}
-                gemRequirements={activeVariant.gem_requirements}
-                onSelectElement={attachElement}
-              />
+              <div className="mx-auto flex w-full max-w-[600px] flex-col">
+                {/* 3-Card PoE Character Summary Grid (poe.ninja / pobb.in style — zero wrapping/jumping) */}
+                {loadedBuild.pob_stats &&
+                  (loadedBuild.pob_stats.offence ||
+                    loadedBuild.pob_stats.defence ||
+                    loadedBuild.pob_stats.resistances) && (() => {
+                    const warnings = resourceWarnings(loadedBuild.pob_stats);
+                    const hasLocal = (loadedBuild.local_changes?.length ?? 0) > 0;
+                    const resPen = loadedBuild.pob_config?.resistance_penalty;
+                    const boss = loadedBuild.pob_config?.enemy_is_boss;
+                    const keystones = activeVariant.passives?.keystones ?? [];
+                    return (
+                      <div className="mb-1.5 space-y-1.5">
+                        <div className="grid grid-cols-3 gap-2">
+                          {/* Card 1: Offence */}
+                          <div className="rounded-lg border border-[#2f1a1c] bg-[#0e0809]/95 px-2.5 py-1.5">
+                            <div className="flex items-center justify-between gap-1 text-[9.5px] font-medium uppercase tracking-wider text-[#8c7873]">
+                              <span>Offence</span>
+                              {boss ? (
+                                <span className="truncate rounded bg-[#1a0f11] px-1 py-px text-[9px] normal-case tracking-normal text-[#b59f99]">
+                                  {boss}
+                                </span>
+                              ) : loadedBuild.pob_stats.defence?.spirit != null &&
+                                loadedBuild.pob_stats.defence.spirit > 0 ? (
+                                <span className="shrink-0 font-mono text-[10px] normal-case tracking-normal text-[#9c8985]">
+                                  Sp <strong className="font-semibold text-[#d8b8ff]">{Math.round(loadedBuild.pob_stats.defence.spirit)}</strong>
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="mt-1 flex items-baseline justify-between gap-1.5">
+                              <div className="flex items-baseline gap-1">
+                                {loadedBuild.pob_stats.offence?.dps != null ? (
+                                  <span
+                                    className="font-mono text-sm font-semibold leading-tight text-[#f3cf88]"
+                                    title={`Source: ${loadedBuild.pob_stats.offence.dps_source || "PoB2"}`}
+                                  >
+                                    {Math.round(loadedBuild.pob_stats.offence.dps).toLocaleString()}
+                                  </span>
+                                ) : (
+                                  <span className="font-mono text-xs text-[#6f5d59]">—</span>
+                                )}
+                                <span className="text-[9.5px] text-[#8c7873]">DPS</span>
+                              </div>
+                              {boss &&
+                                loadedBuild.pob_stats.defence?.spirit != null &&
+                                loadedBuild.pob_stats.defence.spirit > 0 && (
+                                  <span className="shrink-0 font-mono text-[10.5px] text-[#9c8985]" title="Spirit">
+                                    Sp <strong className="font-semibold text-[#d8b8ff]">{Math.round(loadedBuild.pob_stats.defence.spirit)}</strong>
+                                  </span>
+                                )}
+                            </div>
+                          </div>
+
+                          {/* Card 2: Defence */}
+                          <div className="rounded-lg border border-[#2f1a1c] bg-[#0e0809]/95 px-2.5 py-1.5">
+                            <div className="flex items-center justify-between gap-1 text-[9.5px] font-medium uppercase tracking-wider text-[#8c7873]">
+                              <span>Defence</span>
+                              {loadedBuild.pob_stats.defence?.ehp != null &&
+                                loadedBuild.pob_stats.defence.ehp > 0 && (
+                                  <span className="shrink-0 font-mono text-[10px] normal-case tracking-normal text-[#9c8985]" title="Effective Hit Pool">
+                                    EHP <strong className="font-semibold text-[#e6dfd7]">{Math.round(loadedBuild.pob_stats.defence.ehp).toLocaleString()}</strong>
+                                  </span>
+                                )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-xs leading-tight">
+                              {loadedBuild.pob_stats.defence?.life != null && (
+                                <span title="Maximum Life">
+                                  <span className="font-sans text-[9.5px] text-[#8c7873]">Life </span>
+                                  <span className="font-semibold text-[#ef8a8a]">
+                                    {Math.round(loadedBuild.pob_stats.defence.life).toLocaleString()}
+                                  </span>
+                                </span>
+                              )}
+                              {loadedBuild.pob_stats.defence?.energy_shield != null &&
+                                loadedBuild.pob_stats.defence.energy_shield > 0 && (
+                                  <span title="Energy Shield">
+                                    <span className="font-sans text-[9.5px] text-[#8c7873]">ES </span>
+                                    <span className="font-semibold text-[#8fc7f8]">
+                                      {Math.round(loadedBuild.pob_stats.defence.energy_shield).toLocaleString()}
+                                    </span>
+                                  </span>
+                                )}
+                            </div>
+                          </div>
+
+                          {/* Card 3: Resistances */}
+                          <div className="rounded-lg border border-[#2f1a1c] bg-[#0e0809]/95 px-2.5 py-1.5">
+                            <div className="flex items-center justify-between gap-1 text-[9.5px] font-medium uppercase tracking-wider text-[#8c7873]">
+                              <span>Resistances</span>
+                              {resPen != null && (
+                                <span
+                                  className="shrink-0 rounded bg-[#180d0f] px-1 py-px font-mono text-[9px] normal-case tracking-normal text-[#a5918c]"
+                                  title={
+                                    "Elemental resistance penalty set in PoB2's Config tab.\n" +
+                                    "If resistances differ from the game, set it to your current act there, save, and press Refresh PoB2."
+                                  }
+                                >
+                                  {resPen}%
+                                </span>
+                              )}
+                            </div>
+                            {loadedBuild.pob_stats.resistances ? (
+                              <div className="mt-1 flex items-baseline justify-between gap-1 font-mono text-[11px] leading-tight">
+                                {(
+                                  [
+                                    ["F", loadedBuild.pob_stats.resistances.fire, loadedBuild.pob_stats.resistances.fire_overcap, "text-[#f28c6b]"],
+                                    ["C", loadedBuild.pob_stats.resistances.cold, loadedBuild.pob_stats.resistances.cold_overcap, "text-[#7cc7f7]"],
+                                    ["L", loadedBuild.pob_stats.resistances.lightning, loadedBuild.pob_stats.resistances.lightning_overcap, "text-[#f5db73]"],
+                                    ["Ch", loadedBuild.pob_stats.resistances.chaos, loadedBuild.pob_stats.resistances.chaos_overcap, "text-[#d28cf5]"],
+                                  ] as const
+                                )
+                                  .filter(([, val]) => val != null)
+                                  .map(([lbl, val, oc, cls]) => (
+                                    <span
+                                      key={lbl}
+                                      className="whitespace-nowrap"
+                                      title={oc != null && oc > 0 ? `Overcap: +${oc}%` : undefined}
+                                    >
+                                      <span className={`text-[9.5px] ${cls}`}>{lbl}</span>{" "}
+                                      <span
+                                        className={
+                                          lbl !== "Ch" && (val as number) < 75
+                                            ? "font-semibold text-[#ff6b6b]"
+                                            : "font-medium text-[#e6dfd7]"
+                                        }
+                                      >
+                                        {val}
+                                      </span>
+                                    </span>
+                                  ))}
+                              </div>
+                            ) : (
+                              <div className="mt-1 font-mono text-xs text-[#6f5d59]">—</div>
+                            )}
+                          </div>
+                        </div>
+
+                        {(hasLocal || warnings.length > 0 || keystones.length > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                            {hasLocal && (
+                              <span
+                                className="rounded border border-[#7a5a1e] bg-[#1c1508] px-2 py-0.5 font-semibold text-[#e9cf94]"
+                                title={
+                                  "Equipped here, not saved in PoB2:\n" +
+                                  (loadedBuild.local_changes ?? [])
+                                    .map((c) => `${c.slot_label}: ${c.item}${c.replaced ? ` (replaced ${c.replaced})` : ""}`)
+                                    .join("\n") +
+                                  "\nUndo all restores the imported build; Refresh PoB2 replaces them with your PoB2 save."
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setShowLocalChanges((v) => !v)}
+                                  aria-expanded={showLocalChanges}
+                                  className="hover:text-[#f6ead9]"
+                                >
+                                  Local changes ({loadedBuild.local_changes?.length})
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={undoingLocal}
+                                  onClick={handleUndoLocalChanges}
+                                  className="ml-1.5 border-l border-[#7a5a1e] pl-1.5 text-[#dfba78] hover:text-[#f6ead9] disabled:opacity-50"
+                                >
+                                  {undoingLocal ? "Undoing..." : "Undo all"}
+                                </button>
+                              </span>
+                            )}
+                            {warnings.map((warning) => (
+                              <span
+                                key={warning.text}
+                                title={warning.detail}
+                                className="cursor-help rounded border border-[#7a4a1e]/80 bg-[#1c1008] px-2 py-0.5 font-medium text-[#f0a35c]"
+                              >
+                                {warning.text}
+                              </span>
+                            ))}
+                            {keystones.map((k) => (
+                              <span
+                                key={k.name}
+                                title={(k.stats || []).join("\n")}
+                                className="rounded border border-[#4c3220] bg-[#160f0b] px-2 py-0.5 text-[#dfba78]"
+                              >
+                                {k.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {showLocalChanges && hasLocal && (
+                          <ul className="space-y-0.5 rounded border border-[#4a3720] bg-[#17100a] px-3 py-2 text-[11px] text-[#d6c9bf]">
+                            {loadedBuild.local_changes?.map((c, i) => (
+                              <li key={`${c.slot}-${c.at}-${i}`}>
+                                <span className="text-[#c9a86a]">{c.slot_label}:</span> {c.item}
+                                {c.replaced ? <span className="text-[#8f7c77]"> (was {c.replaced})</span> : null}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                {workspaceTab === "equipment" ? (
+                  <EquipmentPaperdoll
+                    items={activeVariant.items}
+                    swapItems={activeVariant.swap_items}
+                    activeWeaponSet={activeVariant.weapon_set}
+                    sessionId={activeSessionId}
+                    variantIdx={activeVariantIdx}
+                    onSelectElement={attachElement}
+                  />
+                ) : (
+                  <SkillsGrid
+                    sessionId={activeSessionId}
+                    variantIdx={activeVariantIdx}
+                    skills={activeVariant.skills}
+                    gemRequirements={activeVariant.gem_requirements}
+                    onSelectElement={attachElement}
+                  />
+                )}
+
+                <div className="mt-1.5 flex justify-center pb-1">
+                  <a
+                    href={SUPPORT_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-[#b58a42]/80 bg-gradient-to-b from-[#24170c] to-[#150d07] px-4 py-1.5 text-xs font-semibold text-[#f2d291] shadow-[0_0_18px_rgba(223,186,120,0.14)] transition hover:border-[#ebd094] hover:from-[#2f1e0f] hover:to-[#1d120a] hover:text-[#fff0c9] hover:shadow-[0_0_24px_rgba(223,186,120,0.26)]"
+                    title="Support Path of Assistant (Buy me a coffee)"
+                  >
+                    <Coffee className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
+                    <span>Support Path of Assistant</span>
+                  </a>
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -1754,13 +1846,15 @@ export default function ChatInterface() {
                   >
                     <PanelLeft className="h-4 w-4" />
                   </button>
-                  <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#8f2c2c] bg-[#1b0b0c] font-display text-xs font-bold text-[#dfba78]">
-                    II
-                  </div>
+                  <img
+                    src="/logo.png"
+                    alt="Path of Assistant"
+                    className="h-7 w-7 rounded-sm border border-[#7a5828]/80 object-cover"
+                  />
                 </>
               )}
-              <span className="font-display text-sm font-semibold text-[#f3e9dc]">
-                {buildStageOpen ? "Assistant" : "PoE 2 Assistant"}
+              <span className="font-display text-sm font-semibold tracking-wide text-[#f3e9dc]">
+                {buildStageOpen ? "Assistant" : "Path of Assistant"}
               </span>
               <span className="truncate rounded border border-[#2c1719] bg-[#140b0c] px-2 py-0.5 text-[11px] text-[#9c8985]">
                 {activeEnvTitle}
@@ -1838,13 +1932,32 @@ export default function ChatInterface() {
                       {memSummary ? `Memory: ${memSummary}` : "Memory"}
                     </span>
                   </button>
+                  <a
+                    href={SUPPORT_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#b58a42]/80 bg-gradient-to-b from-[#24170c] to-[#150d07] px-3 py-1 text-xs font-semibold text-[#f2d291] transition hover:border-[#ebd094] hover:text-[#fff0c9]"
+                    title="Support Path of Assistant (Buy me a coffee)"
+                  >
+                    <Coffee className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
+                    <span>Support</span>
+                  </a>
                   <button
                     onClick={() => setSettingsOpen(true)}
-                    className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2 py-1 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
-                    title="Settings (price check, game log, overlay)"
+                    className="relative inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2 py-1 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                    title={
+                      updateBadge === "update"
+                        ? "New version available — open Settings to update"
+                        : updateBadge === "restart"
+                        ? "Restart Path of Assistant to finish updating"
+                        : "Settings (CLI, updates, price check, overlay)"
+                    }
                     aria-label="Settings"
                   >
                     <Settings className="h-3.5 w-3.5" />
+                    {updateBadge && (
+                      <span className="h-2 w-2 rounded-full bg-[#e8c682] shadow-[0_0_8px_#e8c682]" />
+                    )}
                   </button>
                 </>
               )}
@@ -1852,7 +1965,7 @@ export default function ChatInterface() {
               {buildStageOpen && (
                 <button
                   onClick={() =>
-                    setChatWidth(isWideChat ? 400 : computeMaxChatWidth(sidebarOpen))
+                    setChatWidth(isWideChat ? DEFAULT_CHAT_WIDTH : computeMaxChatWidth(sidebarOpen))
                   }
                   className="rounded border border-[#3a1e20] bg-[#130a0b] p-1 text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#dfba78]"
                   title={isWideChat ? "Collapse chat width" : "Expand chat width"}
@@ -1887,19 +2000,32 @@ export default function ChatInterface() {
               </div>
             )}
             {messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-sm border border-[#7a5828]/80 bg-[#140b0c] font-display text-lg font-bold text-[#dfba78] shadow-[0_0_28px_rgba(154,44,44,0.22)]">
-                  II
-                </div>
+              <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
+                <img
+                  src="/logo.png"
+                  alt="Path of Assistant"
+                  className="mb-4 h-14 w-14 rounded-md border border-[#7a5828]/80 object-cover shadow-[0_0_30px_rgba(223,186,120,0.2)]"
+                />
                 <h2 className="font-display text-2xl font-semibold tracking-wide text-[#f6ead9]">
-                  PoE 2 Assistant
+                  Path of Assistant
                 </h2>
-                <p className="mt-2.5 max-w-md text-sm leading-relaxed text-[#a3928c]">
+                <p className="mt-2.5 max-w-md text-sm leading-relaxed text-[#a89892]">
                   Ask in any language about builds, gear upgrades, skills, or passive routing — or
-                  import a PoB2 / Mobalytics build above.
+                  import your Path of Building 2 / Mobalytics build above.
                 </p>
 
                 <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+                  {!loadedBuild && (
+                    <button
+                      type="button"
+                      onClick={handleSyncLocalPoB}
+                      disabled={mobaLoading}
+                      className="inline-flex items-center gap-2 rounded-md border border-[#7a5828] bg-[#21140b] px-4 py-2 text-xs font-semibold text-[#f3dca4] transition hover:border-[#dfba78] hover:bg-[#2a1a0e] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
+                      Refresh PoB2
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setItemModalOpen(true)}
