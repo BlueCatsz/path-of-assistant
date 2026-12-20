@@ -1,185 +1,265 @@
-# Path of Assistant (PoE 2 Assistant)
+<div align="center">
 
-> ⭐ **Enjoying it? [Star the repo](https://github.com/ariftahab/path-of-assistant)** so other exiles can find it. ☕ **Want to support it? [Buy me a coffee](https://buymeacoffee.com/ariftahab).**
+<img src="assets/poe2-oracle.png" alt="Path of Assistant logo" width="84" />
 
-**Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/) · **Download:** [`PathOfAssistant-Setup.exe` (Windows)](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe) · [`PathOfAssistant-linux.tar.gz` (Linux)](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz)
+# Path of Assistant
 
-**Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) plus deterministic PoE 2 engines.
+**Local-first Path of Exile 2 build workspace, Path of Building 2 companion & AI mechanics advisor.**
+100% ToS-safe · Zero paid LLM API keys · Powered by 9 local AI CLIs + deterministic PoE 2 engines.
 
-## Quick Setup — Windows One-Click Installer
+<p>
+  <a href="https://github.com/ariftahab/path-of-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/ariftahab/path-of-assistant?style=flat-square&color=9a2c2c&labelColor=161113&label=release" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ariftahab/path-of-assistant?style=flat-square&color=c8a464&labelColor=161113" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2b2326?style=flat-square&labelColor=161113" alt="Platforms" />
+  <a href="https://pathofassistant.ariftahab.dev/"><img src="https://img.shields.io/badge/website-pathofassistant.ariftahab.dev-2b2326?style=flat-square&labelColor=161113" alt="Website" /></a>
+  <a href="https://buymeacoffee.com/ariftahab"><img src="https://img.shields.io/badge/support-Buy%20Me%20a%20Coffee-c8a464?style=flat-square&labelColor=161113" alt="Buy Me a Coffee" /></a>
+</p>
 
-> **⬇ [Download `PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)** *(Windows 10/11 — no terminal, Git, Node.js, admin rights, or paid API keys)*
+<p>
+  <a href="https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe"><strong>⬇ Download for Windows</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#linux">Linux (<code>.tar.gz</code> &amp; one-line install)</a>
+  &nbsp;·&nbsp;
+  <a href="https://pathofassistant.ariftahab.dev/">Website</a>
+  &nbsp;·&nbsp;
+  <a href="https://www.youtube.com/watch?v=Gkoc9WLpJpE">1-Min Demo</a>
+  &nbsp;·&nbsp;
+  <a href="mcp-setup.md">MCP Server</a>
+</p>
+
+<br />
+
+<a href="https://pathofassistant.ariftahab.dev/#workspace">
+  <img src="docs/assets/screen-equipment.png" alt="Path of Assistant workspace showing Equipment Paperdoll with rune sockets, 3-card PoB2 summary, and AI build chat" width="920" />
+</a>
+
+<sub><em>Equipment Paperdoll with visual rune sockets, live 3-card PoB2 summary (Offence / Defence / Resistances with Act penalties), and grounded AI build chat.</em></sub>
+
+</div>
+
+---
+
+## Quick Install
+
+### Windows — One-Click Installer *(Recommended)*
+
+> **⬇ [Download `PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)** — *Windows 10/11 · No terminal, Git, Node.js, admin rights, or paid API keys.*
 
 1. **Download and double-click `PathOfAssistant-Setup.exe`.**
-   *(Because this open-source app is unsigned, Windows may show **"Windows protected your PC"** — click **More info → Run anyway**.)*
+   *(Because this open-source app is unsigned, Windows SmartScreen may show **"Windows protected your PC"** — click **More info → Run anyway**.)*
 2. **Sign in with your free Google account** when your browser opens (Setup installs Python and the free Antigravity CLI automatically if missing).
-3. **Done.** Path of Assistant opens automatically and adds a Desktop icon. Updates install inside the app (**Settings → Update**).
+3. **Done.** Launches automatically, adds a Desktop shortcut, and updates inside the app (**Settings → Update**).
 
-[![Watch the 20-second install guide for Path of Assistant](assets/install-thumbnail.jpg)](https://pathofassistant.ariftahab.dev/#setup)
+### Linux
 
-> **▶ [Watch the 20-second install guide](https://pathofassistant.ariftahab.dev/#setup)** — download one file, double-click, sign in with Google, ask.
-
-## Quick Setup — Linux One-Command Installer
-
-> **⬇ [Download `PathOfAssistant-linux.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz)** *(No Node.js, Git, root/sudo, or paid API keys required — just Python 3.11+)*
+<sub>No Node.js, Git, or <code>sudo</code> required (Python 3.11+). Installs to <code>~/.local/share/PathOfAssistant</code> and is safe to re-run — never overwrites <code>backend/.env</code> or <code>backend/data/</code>.</sub>
 
 ```bash
 curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-linux.sh | bash
 ```
 
-1. Installs to `~/.local/share/PathOfAssistant` (safe to re-run — never overwrites `backend/.env` or `backend/data/`).
-2. Creates a Python venv, installs the free Antigravity CLI (`agy`) if missing, opens Google sign-in, and adds a **Path of Assistant** Applications menu icon plus `path-of-assistant` / `path-of-assistant-stop` commands.
-3. **Optional (for PoB2 Item Ratings, Upgrades & exact item-swap DPS on Linux):** Install LuaJIT so Path of Assistant can run your installed Path of Building 2 (Rusty Path of Building / Flatpak / Wine) headless:
-   - Debian / Ubuntu: `sudo apt install libluajit-5.1-2`
-   - Arch / CachyOS / SteamOS: `sudo pacman -S luajit`
-   - Fedora / Bazzite: `sudo dnf install luajit`
-4. Prefer manual extract? Download `PathOfAssistant-linux.tar.gz`, extract it, and run `./installer/setup.sh`.
+Prefer manual extract? Download **[`PathOfAssistant-linux.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz)**, extract it, and run `./installer/setup.sh`.
 
-> *Using macOS, MCP Server only, or another local CLI (`codex`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, `goose`, `claude`)? See [Advanced / Source Setup](#advanced-ai-coding-agent-or-source-setup-windows-macos-linux) below or [`SETUP.md`](SETUP.md).*
+<details>
+<summary>Optional on Linux: enable PoB2 Item Ratings, Upgrades &amp; exact character DPS swaps (<code>libluajit-5.1</code>)</summary>
 
----
+Path of Assistant can run your installed Path of Building 2 (**Rusty Path of Building**, **Flatpak**, **Wine**, or `POB2_INSTALL_DIR`) headless on Linux using system LuaJIT:
 
-## Live Demos
+| Distribution | Command |
+| :--- | :--- |
+| **Debian / Ubuntu / Mint** | `sudo apt install libluajit-5.1-2` |
+| **Arch / CachyOS / SteamOS** | `sudo pacman -S luajit` |
+| **Fedora / Bazzite** | `sudo dnf install luajit` |
 
-[![Watch the 1-Minute Path of Assistant Live Demo](assets/demo-thumbnail.jpg)](https://www.youtube.com/watch?v=Gkoc9WLpJpE)
+</details>
 
-> **▶ [Watch the 1-minute live demo on YouTube](https://www.youtube.com/watch?v=Gkoc9WLpJpE)** (or on [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/#workspace)) — 1-click PoB2 import, live Act resistance analysis, support gem optimization, Passive Skill Tree routing, and `Ctrl+C` item DPS comparison.
-
-[![Watch the 36-second In-Game Overlay demo for Path of Exile 2](assets/overlay-demo-thumbnail.jpg)](https://www.youtube.com/watch?v=wi0swacoKSk)
-
-> **▶ [New in v1.2.0: In-Game Overlay](#in-game-overlay-windows) (36s on [YouTube](https://www.youtube.com/watch?v=wi0swacoKSk))**: `Ctrl+C` any item in PoE 2 for an instant DPS verdict against your PoB2 gear, then one click on "Should I equip this?". Toggle it with one key, no Alt+Tab.
-
----
-
-## Features
-
-- **In-Game Overlay for PoE 2 (Windows) — [details below](#in-game-overlay-windows):**
-  - A small HUD on top of the game: `Ctrl+C` any item to see exactly how it changes your **character DPS** (calculated by your own Path of Building 2), then one click on **"Should I equip this?"** for an AI answer based on your PoB2 build. Toggle the drawer with `"` (rebindable), so you never Alt+Tab.
-- **Visual Build Workspace (Collapsible, Chat-First):**
-  - **Equipment Paperdoll:** Full PoE 2 gear grid with real `poe2wiki.net` / `.avif` item artwork.
-  - **3-Column Skills & Support Gems Grid:** Drag-and-drop any skill, support gem, item, or passive node straight into chat to ask about synergies or upgrades.
-  - **Item Ratings, Upgrades & Build Guides:** Rate your gear, click an item for the mods that help your build most (calculated in PoB2) with a trade link, and add a `.build` file or Mobalytics `.zip` to see what your guide wants.
-  - **Interactive Passive Tree Canvas:** Full PoE 2 v1.0 Passive Skill Tree (5,422 nodes) with pan/zoom and highlighted allocated nodes.
-- **Path of Building 2 (PoB2) Full Character Import:**
-  - Import from a PoB2 share code, `pobb.in` link, or **1-click local PoB2 XML refresh** directly from your PC.
-  - Reads PoB2's authoritative datamined `<PlayerStat>` and `<Config>` values directly (DPS, Life, ES, Spirit, EHP, and resistances **including your active PoB2 Configuration Act penalty & overcap**) — displayed in a live character stats bar and injected into the AI context so the assistant never manually re-sums or guesses your numbers.
-  - Automatically enriches items, skills, and support gems with real `poe2wiki.net` artwork and syncs your character into Build Memory.
-- **Visual Mobalytics Build Inspector:**
-  - Paste any `mobalytics.gg/poe-2/builds/...` URL to extract items, skills, passives, and guide notes.
-- **Build Environments & Persistent Memory (SQLite):**
-  - Organize separate builds/characters into isolated environments with persistent chat history, stateful `agy` CLI conversation resume, smart context budgeting, and pinned Build Memory (`backend/data/sessions.db`).
-- **Deterministic Local PoE 2 Tools (`backend/scripts/poe2_tool.py`):**
-  - **Passive Tree Graph Engine:** Exact BFS shortest-path point cost and summed route stats across all 5,422 nodes.
-  - **`Ctrl+C` Item DPS & Resistance Parser:** Deterministic pDPS, eDPS, Total DPS, Crit, and Resistance calculations before the LLM analyzes your gear.
-  - **`poe2wiki.net` MediaWiki + Cargo API:** Live structured item & skill database queries with 12-hour caching.
-  - **Trade Search Links:** Ready-to-open `pathofexile.com/trade2` searches with filters already applied (category, unique/base, pDPS/defences, level and price caps, mods resolved to official trade stat IDs). Names and mod lines from the Turkish client (`Yüzük`, `Maksimum cana +60`) are translated with the game's own text.
-  - **Trade Price Check (opt-in, off by default):** The cheapest listing and the median asking price among the ~20 cheapest listings of the same search, with a note when that figure rests on few listings, a partial read or mixed currencies. **It uses the trade site's undocumented API (`api/trade2`). That use is not approved by Grinding Gear Games and is at your own risk**, so it stays off until you switch on **Live price check** in the app's **Settings** dialog (gear button in the header; the choice is saved and the risk is stated next to the switch). Without the app, add `TRADE_PRICE_CHECK_ENABLED=true` to `backend/.env` or to the environment of the MCP server. While it is off nothing is sent and the assistant tells you so; trade search links work either way. When it is on, every result repeats this notice. It never waits on GGG's rate limit: it uses at most half of each limit (the rest stays free for your own searches in the browser) and at most 4 new checks per minute, and beyond that it sends nothing and says "try again in N seconds/minutes". Every check (the chat, the CLI, the MCP server) shares one request count in `backend/data/trade_price_state.json`, plus what the trade API last reported for your IP. If a filter cannot be matched exactly, the league is unknown or there is no filter at all, it sends nothing rather than price a different search.
-- **Pluggable Local CLI Runtime (`CLI_PROVIDER` — 9 CLIs supported):**
-  - Choose your local CLI during setup: **Antigravity (`agy`)** *(recommended default)*, **OpenAI Codex CLI (`codex`)**, **OpenCode CLI (`opencode`)**, **Cursor Agent CLI (`cursor`)**, **GitHub Copilot CLI (`copilot`)**, **Qwen Code CLI (`qwen`)**, **Sourcegraph Amp CLI (`amp`)**, **Block Goose CLI (`goose`)**, or **Claude Code CLI (`claude`)** *(⚠️ note: Anthropic's Consumer ToS prohibits routing Pro/Max OAuth subscriptions through third-party apps; use `claude` CLI at your own risk or with API auth)*.
-  - **No AI subscription?** Antigravity works with a free Google account, and OpenCode can use free or local (Ollama) models. See [No AI subscription?](SETUP.md#no-ai-subscription) in `SETUP.md`.
-  - **Switch CLIs in the app:** Change the main CLI, the fallback CLI and the Antigravity model in **Settings**, without editing `backend/.env`. Settings also checks for new versions and installs them.
-- **MCP Server Mode (`backend/mcp_server.py` — [`mcp-setup.md`](mcp-setup.md)):**
-  - Can also be installed as a standalone `stdio` MCP server for Antigravity, Claude Desktop, Claude Code, Cursor, or Codex (exposes all 17 deterministic PoE 2 tools; visual web UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are only available in the full Hybrid Workspace).
-  - Browse tools, inspect quality score, or test online via [Glama MCP Server Listing](https://glama.ai/mcp/servers/ariftahab/path-of-assistant):
-
-  [![Path of Assistant MCP server](https://glama.ai/mcp/servers/ariftahab/path-of-assistant/badges/score.svg)](https://glama.ai/mcp/servers/ariftahab/path-of-assistant)
-- **Multi-Agent Ready for Setup & Development (Antigravity, Claude Code, Codex, Cursor, OpenCode):**
-  - Includes [`SETUP.md`](SETUP.md) (your agent asks whether you want the Full Hybrid Workspace, MCP Server only, or both, and which local CLI to use), [`mcp-setup.md`](mcp-setup.md), [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md), and cross-agent skills in [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) and [`.claude/skills/poe2-oracle/SKILL.md`](.claude/skills/poe2-oracle/SKILL.md).
-
----
-
-## In-Game Overlay (Windows)
-
-> **▶ [Watch the 36-second overlay demo on YouTube](https://www.youtube.com/watch?v=wi0swacoKSk)**: open the overlay, `Ctrl+C` an item, ask "Should I equip this?", and toggle it with one key.
-
-A frameless, always-on-top window that sits over Path of Exile 2 and talks to the same local server as the workspace.
-
-| Step | What you do | What happens |
-| --- | --- | --- |
-| 1 | Click **Overlay** in the app (or run `launch_overlay.vbs`) | A mini HUD appears at the top of the screen, showing your zone and build DPS. |
-| 2 | `Ctrl+C` an item in game | The **Item Compare** popup opens instantly with an upgrade, sidegrade or downgrade verdict and your **character DPS before → after** (plus Life, ES and EHP), calculated by your installed Path of Building 2. |
-| 3 | Click **Ask AI Strategist: Should I Equip This?** | The **Quick AI** tab answers using your real PoB2 stats, resistances and skills. You can also type any question there. |
-| 4 | Press `"` (the key left of `1` on a Turkish Q layout, `` ` `` on US) | The drawer opens or collapses back to the mini HUD. No Alt+Tab. |
-
-- **Rebind the drawer key:** open the drawer → **Build & HUD** tab → **Overlay Controls** → **Drawer key**, click it and press any key (Ctrl/Alt/Shift combos work). Esc cancels; **Reset** brings back `"`. The key is only captured while PoE 2 or the overlay is in front, so it types normally in every other app.
-- **Character DPS from your own PoB2:** the overlay runs your installed Path of Building 2's calc engine in the background (no window, no updates, nothing written to your PoB2 folder) and equips the copied item in the matching slot, exactly like PoB2's own item tooltip. The verdict follows that character DPS change, so a weapon your main skill can't use shows up as a downgrade. Without PoB2 installed, it falls back to comparing the item's own weapon DPS. **Any game language:** PoB2 only reads English items. A copy from the Turkish client is translated instantly with the game's own text (`data/item_text_turkish.json`, built from the game files by `scripts/update_item_translations.py`), so the character DPS shows at once. An item with a line that table doesn't know (or another language) shows its weapon DPS right away and is translated by your AI CLI in the background; the character DPS then appears on the same card a few seconds later. A translation is only used if every number matches the original and, for weapons, the base type reproduces the damage the item shows; lines PoB2 still can't read are listed on the card. If an older import has since been re-saved in PoB2, press **Refresh PoB2** once to enable it. A custom install folder can be set with `POB2_INSTALL_DIR` in `backend/.env`.
-- **"Equipped" keeps your build current:** after you equip an item in game, press **Equipped** on the comparison card (or tell the chat assistant "I equipped it" / "taktım"; for rings it asks which one). The session's build is updated with PoB2's own calculation, so you do not have to re-import and re-save in PoB2. These are **local changes**: your PoB2 save file is never written, a **Local changes (N)** badge shows what was applied, **Undo all** restores the imported build, and **Refresh PoB2** replaces them with your PoB2 save after asking.
-- **Honest about what it shows and reads:** when there is no PoB2 character result, the card says why (no PoB2 install, this session has no PoB2 snapshot, the item could not be read, and so on) and labels the weapon-only number as a fallback. The clipboard is read only while the PoE 2 window is in front; items copied elsewhere go through the paste box.
-- **Settings that stick:** Auto-Compare on `Ctrl+C`, Auto-Hide outside PoE 2, opacity and a click-through lock. The overlay also remembers where you drag it (second monitors included) and reopens there.
-- **Zone & level:** read from PoE 2's `logs/Client.txt` (auto-detected for Steam and standalone installs, or set the path in **Build & HUD**, or `POE2_CLIENT_TXT` in `backend/.env`).
-- **ToS-safe by design:** it never reads game memory, injects anything, modifies game files or sends input to the game. It only reads the item text you copy and the game's own log file.
-- **Requirements:** Windows 10/11, PoE 2 in **Windowed Fullscreen** or **Windowed** mode (an always-on-top window cannot show over exclusive Fullscreen), and the Microsoft Edge WebView2 runtime (preinstalled on Windows 11). `pywebview` is installed with `backend/requirements.txt`.
-- **On macOS/Linux** the overlay page still works in a browser at `http://127.0.0.1:8765/overlay` (manual item paste and Quick AI), without the on-top window, hotkey or clipboard watcher.
-
----
-
-## Advanced: AI Coding Agent or Source Setup (Windows, macOS, Linux)
-
-Prefer to run from git, use another local CLI (`codex`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, `goose`, `claude`), or install on macOS/Linux?
+<details>
+<summary>macOS, MCP Server only, other local CLIs, or AI coding agent setup</summary>
 
 Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, or **OpenCode** and tell it:
 
 > *"Read `SETUP.md` and set up the entire project for me."*
 
-Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, or Linux). With an agent it takes about 8 minutes, mostly waiting.
+Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, Linux) or [`mcp-setup.md`](mcp-setup.md) for standalone MCP Server mode.
 
-*(On Windows, the [one-click installer above](#quick-setup--windows-one-click-installer) installs to `%LOCALAPPDATA%\PathOfAssistant` without admin rights and is safe to re-run — your `backend/.env` and `backend/data/` are never overwritten.)*
+</details>
 
 ---
 
-## Project Structure
+## See It in Action
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://www.youtube.com/watch?v=Gkoc9WLpJpE">
+        <img src="assets/demo-thumbnail.jpg" alt="1-Minute Path of Assistant Live Demo" width="100%" />
+      </a>
+      <br />
+      <strong><a href="https://www.youtube.com/watch?v=Gkoc9WLpJpE">▶ 1-Minute Workspace Demo</a></strong><br />
+      <sub>1-click PoB2 sync, Act resistances, support gems, passive tree routing &amp; <code>Ctrl+C</code> DPS.</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://www.youtube.com/watch?v=wi0swacoKSk">
+        <img src="assets/overlay-demo-thumbnail.jpg" alt="36-Second In-Game Overlay Demo" width="100%" />
+      </a>
+      <br />
+      <strong><a href="https://www.youtube.com/watch?v=wi0swacoKSk">▶ 36-Second In-Game Overlay Demo</a></strong><br />
+      <sub><code>Ctrl+C</code> any item in PoE 2 for instant PoB2 character DPS verdict &amp; one-click AI advice.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screen-skills.png" alt="Skills and Support Gems Grid" width="100%" />
+      <br />
+      <strong>Skills &amp; Support Gems Grid</strong><br />
+      <sub>Drag any skill, support gem, item, or passive straight into chat.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screen-tree.png" alt="Interactive 5,422-Node Passive Skill Tree" width="100%" />
+      <br />
+      <strong>Interactive 5,422-Node Passive Tree</strong><br />
+      <sub>Pan/zoom canvas with exact BFS shortest-path point cost &amp; summed route stats.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <sub>Need help installing on Windows? <a href="https://pathofassistant.ariftahab.dev/#setup">▶ Watch the 20-second install guide</a>.</sub>
+</p>
+
+---
+
+## What's Inside
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Path of Building 2 Full Sync</strong><br />
+      Import via share code, <code>pobb.in</code>, or <strong>1-click local PoB2 XML refresh</strong>. Reads PoB2's authoritative <code>&lt;PlayerStat&gt;</code> &amp; <code>&lt;Config&gt;</code> (DPS, Life, ES, Spirit, EHP, Act resistance penalties &amp; overcap) directly — the AI never guesses your stats.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Item Ratings, Upgrades &amp; Build Guides</strong><br />
+      Rate equipped gear with PoB2's own mod tiers and removal audit, click any slot to test which mods boost your build most inside PoB2 (with a ready trade link), and load a <code>.build</code> or Mobalytics <code>.zip</code> guide to track wanted stats &amp; skills.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Visual Workspace &amp; Mobalytics Inspector</strong><br />
+      Equipment Paperdoll with visual rune sockets &amp; real <code>poe2wiki.net</code> artwork, 3-column Skills Grid, 5,422-node Passive Tree canvas, Mobalytics build inspector, and isolated SQLite Build Environments with persistent memory.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Deterministic Local PoE 2 Engines</strong><br />
+      Exact BFS passive tree pathing, deterministic <code>Ctrl+C</code> pDPS / eDPS / Crit / Resistance &amp; rune parser, live <code>poe2wiki.net</code> MediaWiki + Cargo API (12h cache), and <code>pathofexile.com/trade2</code> search link builder with official stat IDs &amp; Turkish game-text translation.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>9 Local AI CLIs — Zero Paid API Keys</strong><br />
+      Works with <code>agy</code> (free Google account), <code>codex</code>, <code>opencode</code> (free or local Ollama), <code>cursor</code>, <code>copilot</code>, <code>qwen</code>, <code>amp</code>, <code>goose</code>, and <code>claude</code>. Switch main/fallback CLIs &amp; models anytime in <strong>Settings</strong>.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Standalone MCP Server (17 Tools)</strong><br />
+      Run <code>backend/mcp_server.py</code> over <code>stdio</code> inside Antigravity, Claude Desktop/Code, Cursor, or Codex (<a href="mcp-setup.md"><code>mcp-setup.md</code></a>). Visual workspace panels remain exclusive to the full Hybrid Workspace.
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/ariftahab/path-of-assistant">
+    <img src="https://glama.ai/mcp/servers/ariftahab/path-of-assistant/badges/score.svg" alt="Path of Assistant MCP server on Glama" />
+  </a>
+</p>
+
+> [!NOTE]
+> **Trade Price Check (Opt-In, Off by Default):** Building `pathofexile.com/trade2` search links always works with zero configuration. Live price checking (`trade-price` / `poe2_trade_price`) is separate and **disabled by default** because it queries the trade site's undocumented `api/trade2` endpoints, which are **not approved by Grinding Gear Games and are used at your own risk**. Turn it on explicitly in **Settings → Live price check** (or `TRADE_PRICE_CHECK_ENABLED=true` for CLI/MCP). When enabled, every result repeats this notice, stays within half of GGG's rate-limit headers (max 4 new checks/min shared across chat, CLI, and MCP), and refuses vague or unfiltered searches rather than pricing the wrong query.
+
+> [!CAUTION]
+> **Claude Code CLI (`claude`) Note:** Anthropic's Consumer Terms of Service prohibit routing consumer Claude Pro/Max OAuth subscriptions through third-party apps. Choose `claude` only if you accept that risk or authenticate via `ANTHROPIC_API_KEY`. For a zero-cost setup without a paid AI subscription, see [No AI subscription?](SETUP.md#no-ai-subscription).
+
+---
+
+## In-Game Overlay (Windows)
+
+A frameless, always-on-top HUD over Path of Exile 2 powered by the same local server — no Alt+Tab.
+
+| Step | Action | Result |
+| :---: | :--- | :--- |
+| **1** | Click **Overlay** in the app *(or run `launch_overlay.vbs`)* | Mini HUD appears at the top of the screen with your current zone and build DPS. |
+| **2** | Press **`Ctrl+C`** on any item in game | **Item Compare** opens with an upgrade / sidegrade / downgrade verdict and exact **character DPS before → after** (plus Life, ES, EHP &amp; uncapped resists) calculated by your installed PoB2. |
+| **3** | Click **Ask AI Strategist: Should I Equip This?** | **Quick AI** answers using your real PoB2 stats, resistances, and skills. |
+| **4** | Press **`"`** *(left of `1` on TR-Q, `` ` `` on US — rebindable)* | Toggles the drawer cleanly back to the mini HUD. |
+
+<details>
+<summary>Overlay details: headless PoB2 calcs, non-English items, "Equipped" local changes, ToS safety &amp; Linux/macOS</summary>
+
+- **Exact PoB2 character DPS:** Runs your installed PoB2 calc engine silently in the background (no window, no auto-updates, nothing written to your PoB2 folder). When PoB2 cannot calculate a result, the card clearly explains why and labels weapon-only DPS as a fallback. Set a custom path via `POB2_INSTALL_DIR` in `backend/.env`.
+- **Any game language:** Turkish client copies translate instantly offline via the game's own text (`data/item_text_turkish.json`); unknown lines or other languages show weapon DPS right away and update with verified AI-translated PoB2 character DPS a few seconds later (accepted only when every number and weapon base damage matches).
+- **"Equipped" keeps your build current:** Click **Equipped** on a comparison card (or tell chat *"I equipped it"* / *"taktım"*) to update the session build via PoB2 without touching your PoB2 save file. Revert anytime with **Undo all** or **Refresh PoB2**.
+- **Rebindable key &amp; sticky preferences:** Rebind the drawer toggle in **Build &amp; HUD → Overlay Controls** (captured only while PoE 2 or the overlay is focused). Saves position across monitors, opacity, Auto-Compare, Auto-Hide, and click-through lock. Zone &amp; level come from read-only tailing of `logs/Client.txt`.
+- **100% ToS-safe by design:** Never reads game memory, injects DLLs, modifies game files, or sends inputs to the game. Requires Windows 10/11, Edge WebView2 (preinstalled on Windows 11), and PoE 2 in **Windowed Fullscreen** or **Windowed** mode.
+- **macOS / Linux:** The overlay UI works in any browser at `http://127.0.0.1:8765/overlay` (manual paste + Quick AI), without the always-on-top native window, global hotkey, or clipboard watcher.
+
+</details>
+
+---
+
+## Architecture
+
+<details>
+<summary><strong>Project Structure</strong></summary>
 
 ```text
 path-of-assistant/
 ├── backend/
-│   ├── overlay_app.py            # Windows in-game overlay (WebView2 window, drawer hotkey, Ctrl+C watcher)
+│   ├── overlay_app.py            # Windows in-game overlay (WebView2, drawer hotkey, Ctrl+C watcher)
 │   ├── app/
-│   │   ├── agent.py              # Local CLI streaming agent (agy/codex/claude/opencode) + tool orchestration
-│   │   ├── main.py               # FastAPI server + static frontend host
-│   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine
-│   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS parser
-│   │   ├── item_compare.py       # Overlay: compare a copied item against equipped PoB2 gear
-│   │   ├── pob_engine/           # Runs your installed PoB2's calc engine headless (exact item-swap DPS)
-│   │   ├── item_translate.py     # Overlay: verified translation of non-English Ctrl+C items for PoB2
-│   │   ├── item_text_table.py    # Overlay: Turkish -> English item text from the game's own data
-│   │   ├── client_log.py         # Overlay: read-only PoE 2 Client.txt tailer (zone, level)
-│   │   ├── overlay_state.py      # Overlay: live events (SSE) & saved HUD preferences
-│   │   ├── pob_parser.py         # Path of Building 2 (code / pobb.in / local XML + PlayerStat & Config)
+│   │   ├── agent.py              # 9-CLI streaming agent + deterministic PoE 2 precomputation
+│   │   ├── main.py               # FastAPI API + static frontend host
+│   │   ├── app_settings.py       # Persistent Settings dialog (CLIs, models, price check, window mode)
+│   │   ├── updater.py            # In-app updater (git pull --ff-only or release archive with rollback)
+│   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine (5,422 nodes)
+│   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS, rune & resistance parser
+│   │   ├── item_compare.py       # Overlay & workspace item comparison against equipped PoB2 gear
+│   │   ├── item_ratings.py       # Equipped gear mod-tier & PoB2 removal audit ratings
+│   │   ├── item_upgrades.py      # PoB2-tested best upgrade mods per slot + trade links
+│   │   ├── build_guide.py        # .build & Mobalytics .zip build guide checklist parser
+│   │   ├── pob_engine/           # Headless PoB2 calc worker (Windows lua51.dll & Linux libluajit-5.1)
+│   │   ├── item_translate.py     # Verified translation of non-English Ctrl+C items for PoB2
+│   │   ├── item_text_table.py    # Offline Turkish -> English game-text translation table
+│   │   ├── client_log.py         # Read-only PoE 2 Client.txt tailer (zone, level)
+│   │   ├── overlay_state.py      # Live SSE event hub & HUD preferences
+│   │   ├── pob_parser.py         # PoB2 share code / pobb.in / local XML + PlayerStat & Config
 │   │   ├── mobalytics_parser.py  # Visual Mobalytics build extractor
-│   │   ├── sessions.py           # SQLite Build Environments & chat history
-│   │   └── tools/                # poe2wiki.net MediaWiki + Cargo API tools, trade2 search link builder
+│   │   ├── sessions.py           # SQLite Build Environments & persistent chat memory
+│   │   └── tools/                # poe2wiki.net MediaWiki/Cargo, trade2 links & opt-in price check
 │   ├── data/tree.json            # PoE 2 v1.0 Passive Skill Tree (5,422 nodes)
 │   ├── mcp_server.py             # Standalone MCP stdio server (17 PoE 2 tools)
-│   ├── scripts/
-│   │   ├── poe2_tool.py          # CLI wrapper for all deterministic PoE 2 tools
-│   │   └── update_tree.py        # Refresh tree.json for future PoE 2 patches
-│   └── tests/                    # Pytest test suite
-├── frontend/                     # Next.js + Tailwind visual workspace & chat UI
-├── .agents/skills/poe2-oracle/   # Cross-agent skill (Antigravity / Codex / Cursor)
-├── .claude/skills/poe2-oracle/   # Claude Code skill mirror
-├── AGENTS.md                     # Universal agent instructions
-├── CLAUDE.md                     # Claude Code instructions
-├── SETUP.md                      # Step-by-step agent & human setup guide
-├── mcp-setup.md                  # MCP Server setup guide & feature comparison
+│   ├── scripts/                  # poe2_tool.py CLI & data refresh scripts
+│   └── tests/                    # Pytest test suite (590+ tests)
+├── frontend/                     # Next.js + Tailwind visual workspace & overlay UI
+├── installer/                    # Windows Inno Setup (.exe) & Linux setup/install scripts (.tar.gz)
 ├── launch_app.ps1 / .vbs / .sh   # Desktop app launchers (Windows & Linux)
-├── launch_overlay.ps1 / .vbs     # Start the Windows in-game overlay on its own
+├── launch_overlay.ps1 / .vbs     # Standalone Windows in-game overlay launcher
 ├── stop_app.ps1 / .sh            # Stop background server (Windows & Linux)
-└── installer/                    # Windows Inno Setup & Linux install/setup scripts
+├── .agents/ & .claude/           # Cross-agent PoE 2 Oracle skills
+├── AGENTS.md / CLAUDE.md         # Multi-agent development instructions
+├── SETUP.md                      # Step-by-step human & AI coding agent setup guide
+└── mcp-setup.md                  # Standalone MCP Server setup guide
 ```
+
+</details>
 
 ---
 
-## Credits & Acknowledgements
+## Credits & Support
 
-- **[Path of Building Community (PoE 2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2):** Passive Skill Tree data (`tree.json` via `scripts/update_tree.py`) and Path of Building 2 XML / share-code build import & local sync support.
-- **[PoE 2 Wiki (poe2wiki.net)](https://www.poe2wiki.net):** Community-maintained MediaWiki & Cargo API for structured item/skill data and real in-game item & gem artwork.
-- **[pobb.in](https://pobb.in) & [Mobalytics](https://mobalytics.gg/poe-2):** Supported build link sources for importing builds into the visual workspace.
-- **Disclaimer:** This is an independent, fan-made open-source project and is not affiliated with, endorsed, or sponsored by **Grinding Gear Games**. Path of Exile 2 is a trademark of Grinding Gear Games.
+- **[Path of Building Community (PoE 2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)** — Passive Skill Tree data (`tree.json`), PoB2 XML/share-code format, and headless calculation engine.
+- **[PoE 2 Wiki (`poe2wiki.net`)](https://www.poe2wiki.net)** — Community-maintained MediaWiki & Cargo API and item/gem artwork.
+- **[pobb.in](https://pobb.in)** & **[Mobalytics](https://mobalytics.gg/poe-2)** — Supported build link sources.
 
-## Support
-
-Path of Assistant is free and open source, and it stays that way. If it helps your build, you can [buy me a coffee](https://buymeacoffee.com/ariftahab).
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
+<p align="center">
+  <br />
+  If Path of Assistant helps your build, consider <a href="https://github.com/ariftahab/path-of-assistant"><strong>starring the repo</strong></a> or <a href="https://buymeacoffee.com/ariftahab"><strong>buying me a coffee</strong></a> ☕
+  <br />
+  <sub>Independent fan-made open-source project under the <a href="LICENSE">MIT License</a>. Not affiliated with or endorsed by Grinding Gear Games. Path of Exile 2 is a trademark of Grinding Gear Games.</sub>
+</p>
