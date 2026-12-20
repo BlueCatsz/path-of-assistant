@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator, Validat
 from app.agent import stream_poe2_chat
 from app.app_settings import apply_saved_cli_choices, router as app_settings_router
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
+from app.build_guardrails import evaluate_build_guardrails
 from app.cache import cache
 from app.cli_models import list_cli_models
 from app.config import CliProvider, get_settings
@@ -514,6 +515,17 @@ async def get_build_guide_endpoint(session_id: str = Query(..., max_length=100),
     session = _guide_session(session_id)
     guide = session_store.get_guide(session)
     return {"guide": guide_view(guide, session.get("loaded_build"), variant) if guide else None}
+
+
+@app.get("/api/build-guide/guardrails")
+async def get_build_guide_guardrails_endpoint(
+    session_id: str = Query(..., max_length=100),
+    variant: int = Query(0, ge=0),
+):
+    """Deterministic resistance, resource, unique, skill, and slot-gap guardrails for this build."""
+    session = _guide_session(session_id)
+    guide = session_store.get_guide(session)
+    return evaluate_build_guardrails(session.get("loaded_build"), guide, variant)
 
 
 @app.post("/api/build-guide")
