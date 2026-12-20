@@ -1009,7 +1009,12 @@ def _format_pob_details(loaded_build: dict[str, Any]) -> str:
     return build_details(xml_text, loaded_build.get("pob_skill_details"), path.stem)
 
 
-def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 30000) -> str:
+def _format_compact_build(
+    loaded_build: dict[str, Any] | None,
+    max_chars: int = 30000,
+    *,
+    build_guide: dict[str, Any] | None = None,
+) -> str:
     """The loaded build as the chat model reads it.
 
     Over ``max_chars`` the guide notes and then the gear mod lists are shortened (each item says how
@@ -1018,6 +1023,7 @@ def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 
     """
     if not loaded_build:
         return ""
+    raw_build = loaded_build
     loaded_build = _fill_from_snapshot(_flatten_loaded_build(loaded_build))
 
     head: list[str] = ["## LOADED BUILD CONTEXT"]
@@ -1049,6 +1055,16 @@ def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 
         class_name=loaded_build.get("class_name") or "",
         ascendancy=loaded_build.get("ascendancy") or "",
     )
+    from app.build_guardrails import evaluate_build_guardrails, format_guardrails_for_prompt
+
+    guardrails_block = format_guardrails_for_prompt(
+        evaluate_build_guardrails(
+            loaded_build if build_guide is None else {**raw_build, "pob_stats": loaded_build.get("pob_stats") or raw_build.get("pob_stats")},
+            build_guide,
+        )
+    )
+    if guardrails_block:
+        protected = [*protected, "\n" + guardrails_block]
     guide_notes = str(loaded_build.get("guide_notes") or "").strip()
     details = _format_pob_details(loaded_build)
     if "### Notes written in PoB2" in details:
@@ -1074,11 +1090,13 @@ def _compute_context_hash(
     character_memory: dict[str, Any] | None,
     loaded_build: dict[str, Any] | None,
     sources_mode: str,
+    build_guide: dict[str, Any] | None = None,
 ) -> str:
     payload = {
         "sources_mode": sources_mode,
         "memory": _format_character_memory(character_memory),
-        "build": _format_compact_build(loaded_build),
+        "build": _format_compact_build(loaded_build, build_guide=build_guide),
+        "guide_stage": (build_guide.get("name"), build_guide.get("stage")) if isinstance(build_guide, dict) else None,
     }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
@@ -1369,6 +1387,7 @@ def _build_fresh_prompt(
     loaded_build: dict[str, Any] | None = None,
     precomputed_blocks: list[str] | None = None,
     provider: str = "agy",
+    build_guide: dict[str, Any] | None = None,
 ) -> str:
     """Build a full initial/fallback prompt with priority budgeting. Never truncates system prompt or latest user message."""
     latest_user_text = str(history[-1].get("content") or "")
@@ -1378,7 +1397,7 @@ def _build_fresh_prompt(
     if mem_block:
         parts.append(mem_block)
 
-    build_block = _format_compact_build(loaded_build)
+    build_block = _format_compact_build(loaded_build, build_guide=build_guide)
     if build_block:
         parts.append(build_block)
 
@@ -1405,6 +1424,7 @@ def _build_resumed_prompt(
     character_memory: dict[str, Any] | None = None,
     loaded_build: dict[str, Any] | None = None,
     precomputed_blocks: list[str] | None = None,
+    build_guide: dict[str, Any] | None = None,
 ) -> str:
     """Build a lightweight follow-up prompt for a resumed CLI conversation.
 
@@ -1418,7 +1438,7 @@ def _build_resumed_prompt(
         mem_block = _format_character_memory(character_memory)
         if mem_block:
             delta_sections.append(mem_block)
-        build_block = _format_compact_build(loaded_build)
+        build_block = _format_compact_build(loaded_build, build_guide=build_guide)
         if build_block:
             delta_sections.append(build_block)
         if delta_sections:
@@ -3511,7 +3531,8 @@ async def _answer_chat_turn(
             ),
         }
 
-        current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode)
+        active_guide = session_store.get_guide(active_session) if active_session else None
+        current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode, build_guide=active_guide)
         usage_out = {
             "input_tokens": 0,
             "output_tokens": 0,
@@ -3532,6 +3553,7 @@ async def _answer_chat_turn(
                 loaded_build=loaded_build,
                 precomputed_blocks=precomputed_blocks,
                 provider=for_provider,
+                build_guide=active_guide,
             )
 
         for idx, attempt in enumerate(attempts):
@@ -3554,6 +3576,7 @@ async def _answer_chat_turn(
                     character_memory=char_mem,
                     loaded_build=loaded_build,
                     precomputed_blocks=precomputed_blocks,
+                    build_guide=active_guide,
                 )
             else:
                 prompt = _fresh_prompt(att_provider)
