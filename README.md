@@ -1,5 +1,7 @@
 # Path of Assistant (PoE 2 Assistant)
 
+> ⭐ **Enjoying it? [Star the repo](https://github.com/ariftahab/path-of-assistant)** so other exiles can find it. ☕ **Want to support it? [Buy me a coffee](https://buymeacoffee.com/ariftahab).**
+
 **Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/)
 
 **Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) plus deterministic PoE 2 engines.
