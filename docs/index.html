@@ -360,51 +360,40 @@
 
     .side-rail {
       position: fixed;
-      left: 18px;
+      left: 16px;
       top: calc(50% + 33px); /* centred below the 67px top bar */
       transform: translateY(-50%);
       z-index: 35;
-      width: 148px;
+      width: 104px;
       display: flex;
       flex-direction: column;
       gap: 2px;
-      padding: 10px 8px;
-      border-radius: 10px;
-      background: rgba(15, 8, 9, 0.86);
-      backdrop-filter: blur(12px);
-      border: 1px solid var(--border-subtle);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-    }
-
-    .side-rail-label {
-      padding: 2px 10px 7px;
-      margin-bottom: 4px;
-      border-bottom: 1px solid var(--border-subtle);
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--gold-dim);
+      padding: 6px;
+      border-radius: 8px;
+      background: rgba(15, 8, 9, 0.68);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(43, 23, 25, 0.75);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
     }
 
     .side-rail a {
       position: relative;
       display: flex;
       align-items: center;
-      gap: 9px;
-      padding: 7px 10px;
-      border-radius: 6px;
-      font-size: 13px;
+      gap: 7px;
+      padding: 5px 8px;
+      border-radius: 5px;
+      font-size: 12px;
       font-weight: 500;
-      color: var(--ink-muted);
+      white-space: nowrap;
+      color: var(--ink-faint);
       transition: background-color 140ms ease, color 140ms ease;
     }
 
     .side-rail a::before {
       content: "";
-      width: 6px;
-      height: 6px;
+      width: 5px;
+      height: 5px;
       border-radius: 999px;
       background: var(--border-brass);
       flex-shrink: 0;
@@ -421,7 +410,7 @@
     }
 
     .side-rail a.active {
-      background: rgba(158, 42, 43, 0.18);
+      background: rgba(158, 42, 43, 0.16);
       color: var(--gold);
     }
 
@@ -470,6 +459,19 @@
     .btn-secondary:hover {
       border-color: var(--gold);
       background: #201113;
+    }
+
+    .btn-support {
+      background: linear-gradient(180deg, #e8c682, #cfa252);
+      border-color: #f0d49c;
+      color: #1c0f0a;
+      font-weight: 700;
+    }
+
+    .btn-support:hover {
+      background: linear-gradient(180deg, #f0d396, #d9ae5e);
+      border-color: #f6e0b3;
+      color: #1c0f0a;
     }
 
     .btn-compact {
@@ -1521,10 +1523,10 @@
       color: var(--gold);
     }
 
-    @media (max-width: 1520px) and (min-width: 1024px) {
+    @media (max-width: 1420px) and (min-width: 1024px) {
       main,
       footer {
-        padding-left: 176px;
+        padding-left: 132px;
       }
     }
 
@@ -1626,60 +1628,15 @@
       .lightbox-close { position: fixed; top: 14px; right: 14px; z-index: 105; }
     }
 
+    @media (max-width: 520px) {
+      .topbar .btn-support-label { display: none; }
+    }
+
     @media (max-width: 359px) {
       .cli-grid { grid-template-columns: 1fr; }
       .stage-tabs { grid-template-columns: 1fr; }
     }
 
-    /* Floating support button */
-    .support-fab {
-      position: fixed;
-      right: 20px;
-      bottom: 20px;
-      z-index: 35; /* below the top bar and the lightbox */
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      padding: 12px 18px;
-      border-radius: 999px;
-      border: 1px solid #f0d49c;
-      background: var(--gold);
-      color: #1c0f0a;
-      font-size: 14px;
-      font-weight: 700;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
-      transition: background-color 140ms ease;
-    }
-
-    .support-fab:hover {
-      background: #ecca8d;
-      color: #1c0f0a;
-    }
-
-    .support-fab:focus-visible {
-      outline: 2px solid var(--ink);
-      outline-offset: 3px;
-    }
-
-    .support-fab svg {
-      width: 18px;
-      height: 18px;
-      flex-shrink: 0;
-    }
-
-    @media (max-width: 640px) {
-      .support-fab {
-        right: 14px;
-        bottom: 14px;
-        padding: 10px 15px;
-        font-size: 13px;
-      }
-
-      /* Room to scroll the last footer line clear of the button */
-      footer {
-        padding-bottom: 84px;
-      }
-    }
   </style>
 </head>
 <body>
@@ -1712,6 +1669,21 @@
           </svg>
         </a>
         <a
+          class="btn btn-support btn-compact"
+          href="https://buymeacoffee.com/ariftahab"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Support Path of Assistant (Buy me a coffee)"
+          title="Support Path of Assistant (Buy me a coffee)"
+        >
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9Z"/>
+            <path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/>
+            <path d="M8 3v2.5M12.5 3v2.5"/>
+          </svg>
+          <span class="btn-support-label">Support</span>
+        </a>
+        <a
           class="btn btn-primary btn-compact"
           href="https://github.com/ariftahab/path-of-assistant"
           target="_blank"
@@ -1742,34 +1714,14 @@
   </nav>
 
   <nav class="side-rail" aria-label="Page sections">
-    <span class="side-rail-label">Sections</span>
-    <a href="#workspace" class="active">Workspace</a>
-    <a href="#overlay">In-Game Overlay</a>
-    <a href="#pob2">PoB2 Engine</a>
-    <a href="#runtimes">Local CLIs</a>
-    <a href="#mcp">MCP Server</a>
-    <a href="#releases">Releases</a>
+    <a href="#overview" class="active">Overview</a>
+    <a href="#overlay">Features</a>
     <a href="#setup">Setup</a>
     <a href="#faq">FAQ</a>
-    <a href="#feedback">Feedback</a>
-    <span class="side-rail-label" style="margin-top:12px;">Tools &amp; Pages</span>
-    <a href="dps-calculator/">Item DPS Calc</a>
-    <a href="pob2-ai/">PoB2 AI Guide</a>
-    <a href="mcp/">MCP Server Page</a>
-    <a href="https://buymeacoffee.com/ariftahab" target="_blank" rel="noopener noreferrer">Support</a>
   </nav>
 
-  <a class="support-fab" href="https://buymeacoffee.com/ariftahab" target="_blank" rel="noopener noreferrer">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9Z"/>
-      <path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/>
-      <path d="M8 3v2.5M12.5 3v2.5"/>
-    </svg>
-    Support
-  </a>
-
   <main>
-    <section class="hero">
+    <section class="hero" id="overview">
       <div class="container">
         <h1>Path of Assistant — Free PoE 2 AI Build Analyzer, PoB2 Companion &amp; MCP Server</h1>
         <p class="hero-sub">
