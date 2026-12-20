@@ -132,8 +132,21 @@ def main() -> None:
     p_fb.add_argument("--total-budget", type=float, required=True, help="Total currency budget (capped ~40%% per slot)")
     p_fb.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
     p_fb.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, amulet)")
+    p_fb.add_argument("--weights", default=None, help="PoB2 stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
     p_fb.add_argument("--max-per-item", type=float, default=None, help="Optional explicit per-slot cap")
     p_fb.add_argument("--max-candidates", type=int, default=8, help="Max live listings to compare in PoB2 (1-10)")
+
+    p_tq = sub.add_parser(
+        "pob-trade-query",
+        help="Run PoB2's real TradeQueryGenerator headlessly to build an exact weighted trade2 URL with minWeight cutoff",
+    )
+    p_tq.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_tq.add_argument("--slot", required=True, help="Slot name (e.g. 'Weapon 1', Helmet, 'Body Armour', Amulet, 'Ring 1')")
+    p_tq.add_argument("--weights", default="TotalDPS:1.0", help="Stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
+    p_tq.add_argument("--max-price", type=float, default=None, help="Optional max price filter")
+    p_tq.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
+    p_tq.add_argument("--max-level", type=int, default=None, help="Optional max required character level")
+    p_tq.add_argument("--include-offline", action="store_true", help="Include non-instant-buyout listings")
 
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)
@@ -294,10 +307,37 @@ def main() -> None:
                         total_budget=args.total_budget,
                         currency=args.currency,
                         slot=args.slot,
+                        weights=args.weights,
                         max_per_item=args.max_per_item,
                         max_candidates=args.max_candidates,
                     )
                 )
+            finally:
+                pob_engine.shutdown()
+    elif args.cmd == "pob-trade-query":
+        from app.live_upgrades import generate_pob_trade_link
+
+        bid = (args.id or "").strip().lower()
+        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
+        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
+            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
+        else:
+            try:
+                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
+                res = asyncio.run(
+                    generate_pob_trade_link(
+                        build_xml,
+                        args.slot,
+                        weights=args.weights,
+                        max_price=args.max_price,
+                        currency=args.currency,
+                        max_level=args.max_level,
+                        instant_buyout_only=not args.include_offline,
+                    )
+                )
+                # Omit raw 33-filter query blob from CLI stdout to save LLM tokens
+                res.pop("query", None)
+                out = res
             finally:
                 pob_engine.shutdown()
     elif args.cmd == "tree-search":

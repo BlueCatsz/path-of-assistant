@@ -21,10 +21,169 @@ from urllib.parse import quote
 
 import httpx
 
+from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
 from app.item_upgrades import RESIST_CAP, find_upgrades, score
 from app.pob_engine import pob_engine
 from app.tools import trade_price
-from app.tools.trade import HEADERS, TRADE_SEARCH_URL, build_trade_query, load_trade_data
+from app.tools.trade import HEADERS, TRADE_SEARCH_URL, build_trade_query, encode_pob_trade_url, load_trade_data
+
+_PAPERDOLL_TO_POB = {v.lower(): k for k, v in POB_TO_PAPERDOLL_ALL_SETS.items()}
+_SLOT_ALIASES = {
+    "weapon1": "Weapon 1",
+    "weapon 1": "Weapon 1",
+    "mainhand": "Weapon 1",
+    "main hand": "Weapon 1",
+    "crossbow": "Weapon 1",
+    "bow": "Weapon 1",
+    "weapon2": "Weapon 2",
+    "offhand": "Weapon 2",
+    "helmet": "Helmet",
+    "helm": "Helmet",
+    "body": "Body Armour",
+    "chest": "Body Armour",
+    "bodyarmour": "Body Armour",
+    "body armour": "Body Armour",
+    "gloves": "Gloves",
+    "boots": "Boots",
+    "amulet": "Amulet",
+    "ring1": "Ring 1",
+    "leftring": "Ring 1",
+    "ring 1": "Ring 1",
+    "ring2": "Ring 2",
+    "rightring": "Ring 2",
+    "ring 2": "Ring 2",
+    "belt": "Belt",
+}
+_STAT_WEIGHT_ALIASES = {
+    "hitdps": "TotalDPS",
+    "totaldps": "TotalDPS",
+    "dps": "CombinedDPS",
+    "combineddps": "CombinedDPS",
+    "fulldps": "FullDPS",
+    "ehp": "TotalEHP",
+    "totalehp": "TotalEHP",
+    "life": "Life",
+    "es": "EnergyShield",
+    "energyshield": "EnergyShield",
+    "mana": "Mana",
+    "spirit": "Spirit",
+    "armour": "Armour",
+    "evasion": "Evasion",
+    "fireres": "FireResist",
+    "fireresist": "FireResist",
+    "coldres": "ColdResist",
+    "coldresist": "ColdResist",
+    "lightningres": "LightningResist",
+    "lightningresist": "LightningResist",
+    "chaosres": "ChaosResist",
+    "chaosresist": "ChaosResist",
+    "movespeed": "MovementSpeedMod",
+    "movementspeed": "MovementSpeedMod",
+}
+
+
+def resolve_pob_slot(slot: str | None) -> str:
+    raw = (slot or "").strip()
+    if not raw:
+        return "Weapon 1"
+    key = raw.lower()
+    return _SLOT_ALIASES.get(key) or _PAPERDOLL_TO_POB.get(key) or raw
+
+
+def parse_stat_weights(raw: str | list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Parse ``"TotalDPS:1.0,TotalEHP:0.4"`` into PoB2 ``TradeQueryGenerator`` ``statWeights``."""
+    if isinstance(raw, list):
+        out = []
+        for entry in raw:
+            if isinstance(entry, dict) and entry.get("stat"):
+                stat_name = _STAT_WEIGHT_ALIASES.get(str(entry["stat"]).lower().replace(" ", ""), str(entry["stat"]))
+                out.append({"stat": stat_name, "weightMult": float(entry.get("weightMult") or 1.0)})
+        return out or [{"stat": "TotalDPS", "weightMult": 1.0}]
+    text = str(raw or "").strip()
+    if not text:
+        return [{"stat": "TotalDPS", "weightMult": 1.0}]
+    parsed: list[dict[str, Any]] = []
+    for part in text.split(","):
+        name, _, val_str = part.partition(":")
+        name = name.strip()
+        if not name:
+            continue
+        stat_key = _STAT_WEIGHT_ALIASES.get(name.lower().replace(" ", ""), name)
+        try:
+            mult = float(val_str.strip()) if val_str.strip() else 1.0
+        except ValueError:
+            mult = 1.0
+        if mult > 0:
+            parsed.append({"stat": stat_key, "weightMult": mult})
+    return parsed or [{"stat": "TotalDPS", "weightMult": 1.0}]
+
+
+def _default_league_from_data(data: dict[str, Any], requested: str | None = None) -> str:
+    if requested and requested.strip():
+        return requested.strip()
+    leagues = [
+        str(lg.get("id") or lg.get("text") or "")
+        for lg in (data.get("leagues") or [])
+        if isinstance(lg, dict) and (lg.get("id") or lg.get("text"))
+    ]
+    for lg in leagues:
+        low = lg.lower()
+        if "hardcore" not in low and "ssf" not in low and "standard" not in low and "solo" not in low:
+            return lg
+    return leagues[0] if leagues else "Standard"
+
+
+async def generate_pob_trade_link(
+    build_xml: str,
+    slot: str,
+    *,
+    weights: str | list[dict[str, Any]] | None = None,
+    max_price: float | None = None,
+    currency: str = "divine",
+    max_level: int | None = None,
+    league: str | None = None,
+    include_runes: bool = True,
+    include_corrupted: bool = True,
+    instant_buyout_only: bool = True,
+) -> dict[str, Any]:
+    """Generate the EXACT PoB2 ``TradeQueryGenerator`` query + compact gzipped trade2 URL."""
+    pob_slot = resolve_pob_slot(slot)
+    stat_weights = parse_stat_weights(weights)
+    tq = pob_engine.trade_query(
+        build_xml,
+        pob_slot,
+        stat_weights=stat_weights,
+        max_price=max_price,
+        max_price_type=currency or "divine",
+        max_level=max_level,
+        include_runes=include_runes,
+        include_corrupted=include_corrupted,
+        trade_type_index=1 if instant_buyout_only else 2,
+    )
+    if not tq or not tq.get("ok") or not isinstance(tq.get("query"), dict):
+        return {
+            "ok": False,
+            "error": (tq or {}).get("error") or "pob_trade_query_failed",
+            "slot": pob_slot,
+        }
+    data = await load_trade_data()
+    resolved_league = _default_league_from_data(data, league)
+    query_table = tq["query"]
+    url = encode_pob_trade_url(resolved_league, query_table)
+    return {
+        "ok": True,
+        "source": "pob2_trade_query_generator",
+        "slot": pob_slot,
+        "league": resolved_league,
+        "stat_weights": stat_weights,
+        "stat_count": tq.get("stat_count", 0),
+        "min_weight": tq.get("min_weight"),
+        "max_price": max_price,
+        "currency": currency if max_price else None,
+        "status": (query_table.get("status") or {}).get("option"),
+        "url": url,
+        "query": {"query": query_table, "sort": {"statgroup.0": "desc"}},
+    }
 
 DEFAULT_PER_SLOT_SHARE = 0.40
 DEFAULT_MAX_CANDIDATES = 8
@@ -145,11 +304,13 @@ async def find_best_live_upgrades(
     total_budget: float,
     currency: str = "divine",
     slot: str | None = None,
+    weights: str | list[dict[str, Any]] | None = None,
     max_per_item: float | None = None,
     max_candidates: int = DEFAULT_MAX_CANDIDATES,
     league: str | None = None,
+    instant_buyout_only: bool = True,
 ) -> dict[str, Any]:
-    """Fetch real weighted trade2 listings and rank them in real headless PoB2 by gain per currency."""
+    """Fetch real PoB2-weighted trade2 listings and rank them in headless PoB2 by gain per currency."""
     if not trade_price.price_check_enabled():
         return {
             "error": "price_check_disabled",
@@ -172,28 +333,65 @@ async def find_best_live_upgrades(
     base = audit.get("base") or {}
     dps_stat = str(audit.get("dps_stat") or "CombinedDPS")
 
-    found = find_upgrades(audit, functools.partial(pob_engine.try_mods, build_xml), slot)
-    if not found:
-        return {"error": "no_upgrades_found", "message": "PoB2 found no worthwhile upgrade targets for that slot."}
+    target: dict[str, Any] | None = None
+    if slot:
+        resolved_slot = resolve_pob_slot(slot)
+        found = find_upgrades(audit, functools.partial(pob_engine.try_mods, build_xml), None)
+        target = next((u for u in found if u.get("pob_slot") == resolved_slot), None)
+        if not target:
+            target = {
+                "slot": POB_TO_PAPERDOLL_ALL_SETS.get(resolved_slot, resolved_slot),
+                "pob_slot": resolved_slot,
+                "current": "",
+            }
+    else:
+        found = find_upgrades(audit, functools.partial(pob_engine.try_mods, build_xml), None)
+        if not found:
+            return {"error": "no_upgrades_found", "message": "PoB2 found no worthwhile upgrade targets."}
+        target = found[0]
 
-    target = found[0]
-    spec = dict(target["weighted_trade_spec"])
-    spec["max_price"] = per_slot_cap
-    spec["price_currency"] = budget_currency
-    if league:
-        spec["league"] = league
-
-    data = await load_trade_data()
-    link = build_trade_query(spec, data)
-    if link.get("unresolved"):
-        # Fall back to a looser category/price query rather than dropping critical constraints silently.
-        return {
-            "error": "unresolved_trade_filters",
-            "slot": target["slot"],
-            "unresolved": link["unresolved"],
-            "weighted_trade_url": link.get("url"),
-            "message": "Could not map every weighted filter to official trade2 stat IDs; use the search link manually.",
+    # Prefer PoB2's exact TradeQueryGenerator (30+ weighted stat IDs + minWeight cutoff!).
+    pob_tq = await generate_pob_trade_link(
+        build_xml,
+        target["pob_slot"],
+        weights=weights,
+        max_price=per_slot_cap,
+        currency=budget_currency,
+        league=league,
+        instant_buyout_only=instant_buyout_only,
+    )
+    if pob_tq.get("ok"):
+        link = {
+            "url": pob_tq["url"],
+            "league": pob_tq["league"],
+            "query": pob_tq["query"],
+            "warnings": [],
         }
+        query_source = "pob2_trade_query_generator"
+        min_weight = pob_tq.get("min_weight")
+    else:
+        if not target.get("weighted_trade_spec"):
+            return {
+                "error": "pob_trade_query_failed",
+                "message": str(pob_tq.get("error") or "Could not generate PoB2 trade query."),
+            }
+        spec = dict(target["weighted_trade_spec"])
+        spec["max_price"] = per_slot_cap
+        spec["price_currency"] = budget_currency
+        if league:
+            spec["league"] = league
+        data = await load_trade_data()
+        link = build_trade_query(spec, data)
+        query_source = "python_weighted_fallback"
+        min_weight = None
+        if link.get("unresolved"):
+            return {
+                "error": "unresolved_trade_filters",
+                "slot": target["slot"],
+                "unresolved": link["unresolved"],
+                "weighted_trade_url": link.get("url"),
+                "message": "Could not map every weighted filter to official trade2 stat IDs; use the search link manually.",
+            }
 
     guard = trade_price.RateGuard(trade_price.STATE_PATH)
     with guard.locked():
@@ -294,6 +492,8 @@ async def find_best_live_upgrades(
     return {
         "slot": target["slot"],
         "current": target["current"],
+        "query_source": query_source,
+        "min_weight": min_weight,
         "budget_plan": {
             "total_budget": total_budget,
             "per_slot_cap": per_slot_cap,

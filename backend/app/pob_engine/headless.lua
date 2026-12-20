@@ -608,3 +608,101 @@ function poa_skills()
 	wipeGlobalCache()
 	return json.encode({ ok = true, skills = skills })
 end
+
+-- Run Path of Building 2's own TradeQueryGenerator headlessly to produce the EXACT same
+-- weighted trade2 query (30+ explicit/enchant/implicit/rune stat IDs, exact marginal weights,
+-- baseline minWeight cutoff, and instant-buyout status) as the desktop Trader window.
+local _poa_tqg
+function poa_trade_query(argJson)
+	local build = currentBuild()
+	if not build or not build.itemsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	local f = io.open("Data/QueryMods.lua", "r")
+	if not f then
+		return json.encode({ ok = false, error = "missing_query_mods" })
+	end
+	f:close()
+	local okArg, args = pcall(json.decode, argJson or "{}")
+	if not okArg or type(args) ~= "table" then args = { } end
+	local slotName = args.slot or "Weapon 1"
+	local slotObj = build.itemsTab.slots and build.itemsTab.slots[slotName]
+	if not slotObj then
+		return json.encode({ ok = false, error = "Unknown slot: " .. tostring(slotName) })
+	end
+	local statWeights = args.statWeights
+	if type(statWeights) ~= "table" or #statWeights == 0 then
+		statWeights = { { stat = "CombinedDPS", weightMult = 1.0 } }
+	end
+	local options = {
+		statWeights = statWeights,
+		includeCorrupted = args.includeCorrupted ~= false,
+		includeRunes = args.includeRunes ~= false,
+		includeMirrored = false,
+		includeEldritch = false,
+		maxLevel = args.maxLevel,
+		maxPrice = args.maxPrice,
+		maxPriceType = args.maxPriceType or "divine",
+		sockets = args.sockets,
+		jewelType = args.jewelType or "Any",
+		requiredMods = args.requiredMods,
+		blockedMods = args.blockedMods,
+	}
+	local origOpen = main and main.OpenPopup
+	local origClose = main and main.ClosePopup
+	local resultQuery, resultErr
+	local ok, err = pcall(function()
+		if main then
+			main.OpenPopup = function() return { controls = { progressText = { label = "" } } } end
+			main.ClosePopup = function() end
+		end
+		if not _poa_tqg then
+			_poa_tqg = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = build.itemsTab, build = build })
+		else
+			_poa_tqg.itemsTab = build.itemsTab
+		end
+		-- 1 = "securable" (instant buyout), 2 = "available", 3 = "onlineleague", 4 = "online", 5 = "any"
+		_poa_tqg.tradeTypeIndex = args.tradeTypeIndex or 1
+		_poa_tqg.lastMaxPrice = nil
+		_poa_tqg.lastMaxPriceTypeIndex = nil
+		_poa_tqg.lastMaxLevel = nil
+		_poa_tqg.requesterContext = { }
+		_poa_tqg.requesterCallback = function(_, q, e)
+			resultQuery = q
+			resultErr = e
+		end
+		_poa_tqg:StartQuery(slotObj, options)
+		if not _poa_tqg.calcContext or not _poa_tqg.calcContext.co then
+			resultErr = "Slot is not supported for weighted trade query generation."
+			return
+		end
+		local co = _poa_tqg.calcContext.co
+		local guard = 0
+		while coroutine.status(co) ~= "dead" and guard < 200000 do
+			guard = guard + 1
+			local stepOk, stepErr = coroutine.resume(co, _poa_tqg)
+			if not stepOk then
+				error("TradeQueryGenerator failed: " .. tostring(stepErr))
+			end
+		end
+		_poa_tqg:FinishQuery()
+	end)
+	if main then
+		main.OpenPopup = origOpen
+		main.ClosePopup = origClose
+	end
+	if not ok then
+		return json.encode({ ok = false, error = tostring(err) })
+	end
+	if resultErr or not resultQuery then
+		return json.encode({ ok = false, error = tostring(resultErr or "No query generated.") })
+	end
+	local wg = resultQuery.stats and resultQuery.stats[1] or { }
+	return json.encode({
+		ok = true,
+		query = resultQuery,
+		stat_count = wg.filters and #wg.filters or 0,
+		min_weight = wg.value and wg.value.min or nil,
+		slot = slotName,
+	})
+end

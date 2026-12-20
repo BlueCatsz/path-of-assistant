@@ -223,8 +223,18 @@ class ItemFindBestRequest(ItemRatingsRequest):
     total_budget: float = Field(..., gt=0)
     currency: str = Field(default="divine", max_length=32)
     slot: str | None = Field(default=None, max_length=40)
+    weights: str | None = Field(default=None, max_length=200)
     max_per_item: float | None = Field(default=None, gt=0)
     max_candidates: int = Field(default=8, ge=1, le=10)
+
+
+class PobTradeQueryRequest(ItemRatingsRequest):
+    slot: str = Field(..., min_length=1, max_length=40)
+    weights: str = Field(default="TotalDPS:1.0", max_length=200)
+    max_price: float | None = Field(default=None, ge=0)
+    currency: str = Field(default="divine", max_length=32)
+    max_level: int | None = Field(default=None, ge=1, le=100)
+    instant_buyout_only: bool = True
 
 
 class GuideUploadRequest(BaseModel):
@@ -546,7 +556,7 @@ async def item_upgrades_endpoint(req: ItemUpgradesRequest):
 
 @app.post("/api/item-find-best")
 async def item_find_best_endpoint(req: ItemFindBestRequest):
-    """Fetch live weighted trade2 listings (opt-in), evaluate each in PoB2, return the #1 winner."""
+    """Fetch live PoB2-weighted trade2 listings (opt-in), evaluate each in PoB2, return the #1 winner."""
     from app.live_upgrades import find_best_live_upgrades
 
     build_xml = _session_build_xml(req.session_id)
@@ -555,9 +565,29 @@ async def item_find_best_endpoint(req: ItemFindBestRequest):
         total_budget=req.total_budget,
         currency=req.currency,
         slot=req.slot,
+        weights=req.weights,
         max_per_item=req.max_per_item,
         max_candidates=req.max_candidates,
     )
+
+
+@app.post("/api/pob-trade-query")
+async def pob_trade_query_endpoint(req: PobTradeQueryRequest):
+    """Run PoB2's own TradeQueryGenerator headlessly and return the compact H4sI... trade2 URL."""
+    from app.live_upgrades import generate_pob_trade_link
+
+    build_xml = _session_build_xml(req.session_id)
+    res = await generate_pob_trade_link(
+        build_xml,
+        req.slot,
+        weights=req.weights,
+        max_price=req.max_price,
+        currency=req.currency,
+        max_level=req.max_level,
+        instant_buyout_only=req.instant_buyout_only,
+    )
+    res.pop("query", None)
+    return res
 
 
 def _guide_session(session_id: str) -> dict[str, Any]:

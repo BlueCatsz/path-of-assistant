@@ -28,6 +28,8 @@ candidates are returned (``stat_candidates``).
 from __future__ import annotations
 
 import asyncio
+import base64
+import gzip
 import json
 import math
 import os
@@ -1118,6 +1120,13 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
             )
         ),
     }
+
+
+def encode_pob_trade_url(league: str, query_table: dict[str, Any]) -> str:
+    """Encode a PoB2 ``TradeQueryGenerator`` query table as the compact gzipped trade2 URL."""
+    raw = json.dumps(query_table, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    token = base64.urlsafe_b64encode(gzip.compress(raw)).decode("ascii").rstrip("=")
+    return f"{TRADE_SEARCH_URL.format(league=quote(league, safe=''))}/{token}"
 
 
 async def build_trade_search_link(spec: dict[str, Any]) -> dict[str, Any]:

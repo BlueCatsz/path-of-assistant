@@ -386,3 +386,28 @@ def test_weighted_trade_query_res_warnings_and_live_upgrade_ranking(monkeypatch)
         live_upgrades.find_best_live_upgrades("<PathOfBuilding2/>", total_budget=22, currency="divine")
     )
     assert gated["error"] == "price_check_disabled"
+
+
+def test_pob_trade_url_roundtrip_and_weight_parsing():
+    import base64
+    import gzip
+    import json
+
+    from app.live_upgrades import parse_stat_weights, resolve_pob_slot
+    from app.tools.trade import encode_pob_trade_url
+
+    assert resolve_pob_slot("leftRing") == "Ring 1"
+    assert resolve_pob_slot("chest") == "Body Armour"
+    assert resolve_pob_slot("crossbow") == "Weapon 1"
+    assert parse_stat_weights("HitDPS:1.0,EHP:0.4") == [
+        {"stat": "TotalDPS", "weightMult": 1.0},
+        {"stat": "TotalEHP", "weightMult": 0.4},
+    ]
+
+    sample = {"status": {"option": "securable"}, "stats": [{"type": "weight", "value": {"min": 348.18}, "filters": []}]}
+    url = encode_pob_trade_url("Conquerors of Wraeclast", sample)
+    assert "/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sI" in url
+    tok = url.rsplit("/", 1)[1]
+    tok += "=" * ((4 - len(tok) % 4) % 4)
+    decoded = json.loads(gzip.decompress(base64.urlsafe_b64decode(tok)))
+    assert decoded == sample
