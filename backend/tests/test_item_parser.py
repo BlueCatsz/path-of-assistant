@@ -61,6 +61,76 @@ def test_parses_bow_dps_deterministically():
     assert bow["dps"]["total_dps"] == 255.0
     assert bow["dps"]["critical_hit_chance_pct"] == 6.5
     assert bow["resistances"]["lightning"] == 28
+    assert bow["sockets"] == 2
+    assert bow["empty_sockets"] == 2
+    assert "rune_mods" not in bow
+
+
+def test_parses_rune_sockets_and_rune_mods_en_and_tr():
+    from app.agent import _swap_for_prompt
+
+    en_item = """Item Class: Body Armours
+Rarity: Rare
+Havoc Coat
+Advanced Waxed Jacket
+--------
+Evasion Rating: 310
+--------
+Sockets: S S
+--------
+Item Level: 55
+--------
++12% to Fire Resistance (rune)
+--------
++80 to maximum Life
+"""
+    parsed_en = parse_poe2_items(en_item)[0]
+    assert parsed_en["sockets"] == 2
+    assert parsed_en["empty_sockets"] == 1
+    assert parsed_en["rune_mods"] == ["+12% to Fire Resistance"]
+
+    swap = _swap_for_prompt(
+        {
+            "matched_slot_label": "Body Armour",
+            "candidate": parsed_en,
+            "equipped": {
+                "name": "Old Coat",
+                "sockets": 2,
+                "runes": ["Desert Rune", "Desert Rune"],
+                "rune_mods": ["+12% to Fire Resistance", "+12% to Fire Resistance"],
+            },
+            "verdict": "upgrade",
+        }
+    )
+    assert swap["candidate_runes"] == {
+        "sockets": 2,
+        "empty_sockets": 1,
+        "rune_mods": ["+12% to Fire Resistance"],
+    }
+    assert swap["equipped_runes"] == {
+        "sockets": 2,
+        "empty_sockets": 0,
+        "runes": ["Desert Rune", "Desert Rune"],
+        "rune_mods": ["+12% to Fire Resistance", "+12% to Fire Resistance"],
+    }
+
+    tr_item = """Eşya Sınıfı: Yaylar
+Nadirlik: Nadir
+Fırtına Yayı
+Kısa Yay
+--------
+Yuvalar: S S
+--------
+Eşya Seviyesi: 20
+--------
+1 ila 10 Yıldırım Hasarı ekler (rün)
+--------
+%40 Fiziksel Hasar artışı
+"""
+    parsed_tr = parse_poe2_items(tr_item)[0]
+    assert parsed_tr["sockets"] == 2
+    assert parsed_tr["empty_sockets"] == 1
+    assert parsed_tr["rune_mods"] == ["1 ila 10 Yıldırım Hasarı ekler"]
 
 
 SAMPLE_TURKISH_HELM = """Eşya Sınıfı: Başlık

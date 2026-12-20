@@ -26,9 +26,12 @@ export function cardLeft(box: DOMRect, board?: DOMRect): number {
 }
 
 /** An item's own mods and its rune mods, which older imports keep as "Rune: <name>" lines. */
-function splitMods(item: MobalyticsItem) {
+export function splitMods(item: MobalyticsItem) {
   const runeMods = item.rune_mods ?? [];
-  const legacyRunes = item.modifiers.filter((m) => m.startsWith("Rune:")).map((m) => m.slice(5).trim());
+  const legacyRunes = item.modifiers
+    .filter((m) => m.startsWith("Rune:"))
+    .map((m) => m.slice(5).trim())
+    .filter((r) => r && r.toLowerCase() !== "none");
   const left = [...runeMods];
   const own = item.modifiers.filter((m) => {
     if (m.startsWith("Rune:")) return false;
@@ -37,7 +40,68 @@ function splitMods(item: MobalyticsItem) {
     left.splice(at, 1);
     return false;
   });
-  return { own, runeMods, runes: item.runes?.length ? item.runes : legacyRunes };
+  const runes = item.runes?.length ? item.runes : legacyRunes;
+  const filledSockets = runes.length > 0 ? runes.length : runeMods.length;
+  const totalSockets = Math.max(item.sockets ?? 0, filledSockets);
+  const emptySockets = Math.max(0, totalSockets - filledSockets);
+  return { own, runeMods, runes, filledSockets, totalSockets, emptySockets };
+}
+
+/** Authentic PoE 2 socket glow color for a rune / soul core name. */
+export function runeAccent(name?: string): string {
+  const n = (name || "").toLowerCase();
+  if (/desert|fire|flame|wildfire|burn|ignite|ember/.test(n)) return "#f2994a";
+  if (/glacial|cold|frost|ice|freeze|chill/.test(n)) return "#6fd4f7";
+  if (/storm|lightning|shock|tempest|thunder/.test(n)) return "#84a9ff";
+  if (/soul core|talisman|idol/.test(n)) return "#e6bc6a";
+  if (/chaos|poison|venom|corrupt|amethyst/.test(n)) return "#c084f5";
+  if (/iron|stone|physical|armour|armor/.test(n)) return "#d8c4a6";
+  if (/body|life|rebirth|blood/.test(n)) return "#eb7373";
+  if (/mind|mana|inspiration|vision/.test(n)) return "#75c7f0";
+  return "#73d9d2";
+}
+
+/** Small PoE 2-style carved rune socket pip (glowing diamond when filled, recessed ring when empty). */
+export function RuneSocketPip({
+  rune,
+  filled,
+  size = "sm",
+}: {
+  rune?: string;
+  filled: boolean;
+  size?: "sm" | "xs";
+}) {
+  const accent = runeAccent(rune);
+  const outer = size === "sm" ? "h-3.5 w-3.5" : "h-3 w-3";
+  const inner = size === "sm" ? "h-1.5 w-1.5" : "h-1.5 w-1.5";
+  if (!filled) {
+    return (
+      <span
+        aria-label="Empty rune socket"
+        className={`inline-flex ${outer} items-center justify-center rounded-full border border-[#6e5c4e]/85 bg-[#090708]/90 shadow-[inset_0_1px_2px_rgba(0,0,0,0.9)]`}
+      >
+        <span className="h-1 w-1 rotate-45 border border-[#4c3e34]/80" />
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-label={rune ? `Socketed rune: ${rune}` : "Socketed rune"}
+      className={`inline-flex ${outer} items-center justify-center rounded-full border bg-[#120e12]/95`}
+      style={{
+        borderColor: accent,
+        boxShadow: `0 0 7px ${accent}88, inset 0 0 4px ${accent}55`,
+      }}
+    >
+      <span
+        className={`${inner} rotate-45 rounded-[1px]`}
+        style={{
+          backgroundColor: accent,
+          boxShadow: `0 0 4px ${accent}`,
+        }}
+      />
+    </span>
+  );
 }
 
 interface ItemHoverCardProps {
@@ -57,7 +121,7 @@ export default function ItemHoverCard({ item, rating, box, board }: ItemHoverCar
     setTop(Math.max(CARD_MARGIN, Math.min(box.top, window.innerHeight - height - CARD_MARGIN)));
   }, [item, rating, box]);
 
-  const { own, runeMods, runes } = splitMods(item);
+  const { own, runeMods, runes, totalSockets, emptySockets } = splitMods(item);
   // The rating lists these again, with their tier
   const rated = new Set(rating?.mods.flatMap((m) => m.lines));
   const mods = own.filter((m) => !rated.has(m));
@@ -87,10 +151,27 @@ export default function ItemHoverCard({ item, rating, box, board }: ItemHoverCar
 
       {item.stats.length > 0 && <Lines lines={item.stats} color="text-[#cfc3bc]" />}
       {mods.length > 0 && <Lines lines={mods} color="text-[#9ec4e6]" />}
-      {(runes.length > 0 || runeMods.length > 0) && (
-        <div className="text-[#c9a3e6]">
-          {runes.length > 0 && <div>Runes: {runes.join(", ")}</div>}
-          <Lines lines={runeMods} color="" />
+      {(totalSockets > 0 || runes.length > 0 || runeMods.length > 0) && (
+        <div className="space-y-1 border-t border-[#2c1d16] pt-2 text-[#c9a3e6]">
+          {runes.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              {runes.map((rune, i) => (
+                <span key={i} className="inline-flex items-center gap-1.5 font-medium" style={{ color: runeAccent(rune) }}>
+                  <RuneSocketPip rune={rune} filled size="xs" />
+                  <span>{rune}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          {runeMods.length > 0 && <Lines lines={runeMods} color="text-[#d6b7ef]" />}
+          {emptySockets > 0 && (
+            <div className="flex items-center gap-1.5 text-[11px] text-[#9b8a82]">
+              {Array.from({ length: emptySockets }).map((_, i) => (
+                <RuneSocketPip key={i} filled={false} size="xs" />
+              ))}
+              <span>{emptySockets === 1 ? "1 empty rune socket" : `${emptySockets} empty rune sockets`}</span>
+            </div>
+          )}
         </div>
       )}
       {rating && <RatingDetails item={rating} />}

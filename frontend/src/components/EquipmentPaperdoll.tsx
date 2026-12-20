@@ -14,7 +14,7 @@ import {
   uploadBuildGuide,
 } from "@/lib/api";
 import ItemAdvicePopover from "./ItemAdvicePopover";
-import ItemHoverCard, { ratingColors } from "./ItemHoverCard";
+import ItemHoverCard, { RuneSocketPip, ratingColors, splitMods } from "./ItemHoverCard";
 import { DRAG_MIME } from "./MobalyticsPanel";
 
 interface EquipmentPaperdollProps {
@@ -87,6 +87,7 @@ function SlotBox({
   const ratings = useContext(RatingsContext);
   const rating = item ? ratings[item.slot]?.rating : null;
   const selected = useContext(SelectedContext) === item?.slot;
+  const socketInfo = item ? splitMods(item) : null;
   const handleDragStart = (e: React.DragEvent) => {
     if (!item) return;
     e.dataTransfer.setData(DRAG_MIME, JSON.stringify(makeItemElement(item)));
@@ -117,6 +118,21 @@ function SlotBox({
       )}
       {item ? (
         <>
+          {socketInfo && socketInfo.totalSockets > 0 && (
+            <div className="pointer-events-none absolute left-1.5 top-1.5 z-10 flex flex-col gap-1">
+              {Array.from({ length: Math.min(socketInfo.totalSockets, 4) }).map((_, idx) => {
+                const filled = idx < socketInfo.filledSockets;
+                return (
+                  <RuneSocketPip
+                    key={idx}
+                    rune={filled ? socketInfo.runes[idx] : undefined}
+                    filled={filled}
+                    size="sm"
+                  />
+                );
+              })}
+            </div>
+          )}
           <GripVertical className="pointer-events-none absolute right-1 top-1 h-3 w-3 text-white/30 opacity-0 transition group-hover:opacity-100" />
           {item.icon_url ? (
             <img

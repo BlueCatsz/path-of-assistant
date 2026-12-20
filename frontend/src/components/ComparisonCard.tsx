@@ -2,6 +2,7 @@
 
 import { AlertTriangle, CheckCircle2, Loader2, Shield, Sparkles, Trash2 } from "lucide-react";
 import { OverlayComparisonResult } from "@/lib/api";
+import { RuneSocketPip } from "./ItemHoverCard";
 
 interface ComparisonCardProps {
   comparison: OverlayComparisonResult;
@@ -81,6 +82,14 @@ export default function ComparisonCard({
   const defDeltas = comparison.deltas.defences || {};
   const hiDeltas = comparison.deltas.highlights || {};
   const applied = comparison.applied;
+  const candRuneMods = comparison.candidate.rune_mods || [];
+  const candFilled = candRuneMods.length;
+  const candSockets = Math.max(comparison.candidate.sockets ?? 0, candFilled);
+  const candEmpty = Math.max(0, candSockets - candFilled);
+  const eqRunes = comparison.equipped?.runes || [];
+  const eqRuneMods = comparison.equipped?.rune_mods || [];
+  const eqFilled = eqRunes.length > 0 ? eqRunes.length : eqRuneMods.length;
+  const eqSockets = Math.max(comparison.equipped?.sockets ?? 0, eqFilled);
   // "Equipped" needs PoB2's result for exactly the slot shown (for rings: the one selected)
   const canEquip =
     !applied &&
@@ -158,11 +167,46 @@ export default function ComparisonCard({
           </div>
         </div>
 
+        {candSockets > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#261416] pt-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1">
+              {Array.from({ length: Math.min(candSockets, 4) }).map((_, idx) => (
+                <RuneSocketPip
+                  key={idx}
+                  rune={idx < candFilled ? candRuneMods[idx] : undefined}
+                  filled={idx < candFilled}
+                  size="xs"
+                />
+              ))}
+            </span>
+            {candRuneMods.length > 0 && (
+              <span className="text-[#d6b7ef]">{candRuneMods.join(" · ")}</span>
+            )}
+            {candEmpty > 0 && (
+              <span className="text-[#8f7c77]">
+                {candEmpty === 1 ? "1 empty socket" : `${candEmpty} empty sockets`}
+              </span>
+            )}
+          </div>
+        )}
+
         {comparison.equipped && (
-          <div className="mt-2 flex items-center justify-between border-t border-[#261416] pt-1.5 text-[11px] text-[#8f7c77]">
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#261416] pt-1.5 text-[11px] text-[#8f7c77]">
             <span className="truncate">
               Equipped: <span className="text-[#d6c9bf]">{comparison.equipped.name}</span>
             </span>
+            {eqSockets > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-1" title={eqRunes.join(", ") || "Rune sockets"}>
+                {Array.from({ length: Math.min(eqSockets, 4) }).map((_, idx) => (
+                  <RuneSocketPip
+                    key={idx}
+                    rune={idx < eqFilled ? eqRunes[idx] || eqRuneMods[idx] : undefined}
+                    filled={idx < eqFilled}
+                    size="xs"
+                  />
+                ))}
+              </span>
+            )}
           </div>
         )}
       </div>

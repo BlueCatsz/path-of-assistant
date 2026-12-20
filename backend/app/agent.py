@@ -2876,17 +2876,40 @@ def _pasted_item_texts(user_text: str, attached_elements: list[dict[str, Any]] |
     return [text for raw in raw_texts for text, _ in parse_poe2_items_with_text(raw)]
 
 
+def _item_rune_summary(item: dict[str, Any]) -> dict[str, Any] | None:
+    runes = [str(r) for r in (item.get("runes") or []) if r]
+    rune_mods = [str(m) for m in (item.get("rune_mods") or []) if m]
+    sockets = int(item.get("sockets") or 0)
+    filled = len(runes) if runes else len(rune_mods)
+    total = max(sockets, filled)
+    if total <= 0:
+        return None
+    out: dict[str, Any] = {"sockets": total, "empty_sockets": max(0, total - filled)}
+    if runes:
+        out["runes"] = runes
+    if rune_mods:
+        out["rune_mods"] = rune_mods
+    return out
+
+
 def _swap_for_prompt(comparison: dict[str, Any]) -> dict[str, Any]:
     """What the model needs of a comparison: the pasted item itself is already in the parser block."""
     candidate = comparison.get("candidate") or {}
     equipped = comparison.get("equipped") or {}
     keep = ("verdict", "summary", "deltas", "resistance_impact", "warnings", "character_unavailable", "character_pending")
-    return {
+    out: dict[str, Any] = {
         "item": candidate.get("name") or candidate.get("base_type"),
         "slot": comparison.get("matched_slot_label"),
         "replaces": equipped.get("name") or equipped.get("base_type"),
         **{k: comparison[k] for k in keep if comparison.get(k)},
     }
+    cand_runes = _item_rune_summary(candidate)
+    if cand_runes:
+        out["candidate_runes"] = cand_runes
+    eq_runes = _item_rune_summary(equipped)
+    if eq_runes:
+        out["equipped_runes"] = eq_runes
+    return out
 
 
 def _cards_to_store(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:

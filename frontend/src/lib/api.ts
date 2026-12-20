@@ -39,6 +39,8 @@ export interface ParsedPoEItem {
   base_type?: string;
   item_level?: number;
   quality?: number;
+  sockets?: number;
+  rune_mods?: string[];
   dps?: {
     physical_dps: number;
     elemental_dps: number;
@@ -574,6 +576,9 @@ export interface OverlayComparisonResult {
     icon_url?: string;
     stats: string[];
     modifiers: string[];
+    sockets?: number;
+    runes?: string[];
+    rune_mods?: string[];
   } | null;
   deltas: {
     dps?: {

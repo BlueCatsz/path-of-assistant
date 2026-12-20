@@ -327,6 +327,11 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
                 if val is not None:
                     result["item_level"] = int(val)
                 is_meta_section = True
+            elif line.startswith(("Sockets:", "Yuvalar:", "Yuva:")):
+                raw_sockets = line.split(":", 1)[1].strip()
+                if raw_sockets:
+                    result["sockets"] = len(re.findall(r"[A-Za-z]+", raw_sockets))
+                is_meta_section = True
             elif line.startswith(
                 (
                     "Requirements:",
@@ -338,9 +343,6 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
                     "Str:",
                     "Dex:",
                     "Int:",
-                    "Sockets:",
-                    "Yuvalar:",
-                    "Yuva:",
                     "Note:",
                     "Not:",
                 )
@@ -386,11 +388,16 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
             dps_block["lightning_dps"] = round(lightning_avg * aps, 2)
         result["dps"] = dps_block
 
-    # Aggregate resistances & key highlights from mods
+    # Aggregate resistances & key highlights from mods, and separate rune mods for UI display
     res_totals = {"fire": 0, "cold": 0, "lightning": 0, "chaos": 0}
     highlights: dict[str, int] = {}
+    rune_mods: list[str] = []
 
     for mod in result["mods"]:
+        if re.search(r"\((?:rune|r[uü]n)\)\s*$", mod, re.IGNORECASE):
+            cleaned_rune = re.sub(r"\s*\((?:rune|r[uü]n)\)\s*$", "", mod, flags=re.IGNORECASE).strip()
+            if cleaned_rune:
+                rune_mods.append(cleaned_rune)
         if mod.startswith(CONDITIONAL_MOD_PREFIXES):
             # 'Bonded: +40 to maximum Life (rune)': a rune's Bonded stat only works with the passive
             # that grants Bonded modifiers, so it is listed but not counted. PoB2 knows the character.
@@ -421,6 +428,10 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
 
     if highlights:
         result["highlights"] = highlights
+    if rune_mods:
+        result["rune_mods"] = rune_mods
+    if result.get("sockets"):
+        result["empty_sockets"] = max(0, int(result["sockets"]) - len(rune_mods))
 
     # Clean empty dicts so tool output stays compact for Claude
     for key in ("properties", "dps", "defences", "resistances", "highlights"):
