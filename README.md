@@ -42,7 +42,7 @@
   - **No AI subscription?** Antigravity works with a free Google account, and OpenCode can use free or local (Ollama) models. See [No AI subscription?](SETUP.md#no-ai-subscription) in `SETUP.md`.
   - **Switch CLIs in the app:** Change the main CLI, the fallback CLI and the Antigravity model in **Settings**, without editing `backend/.env`. Settings also checks for new versions and installs them.
 - **MCP Server Mode (`backend/mcp_server.py` — [`mcp-setup.md`](mcp-setup.md)):**
-  - Can also be installed as a standalone `stdio` MCP server for Antigravity, Claude Desktop, Claude Code, Cursor, or Codex (exposes all 14 deterministic PoE 2 tools; visual web UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are only available in the full Hybrid Workspace).
+  - Can also be installed as a standalone `stdio` MCP server for Antigravity, Claude Desktop, Claude Code, Cursor, or Codex (exposes all 17 deterministic PoE 2 tools; visual web UI panels like Passive Tree Canvas, Paperdoll, and Drag-to-Chat are only available in the full Hybrid Workspace).
   - Browse tools, inspect quality score, or test online via [Glama MCP Server Listing](https://glama.ai/mcp/servers/ariftahab/path-of-assistant):
 
   [![Path of Assistant MCP server](https://glama.ai/mcp/servers/ariftahab/path-of-assistant/badges/score.svg)](https://glama.ai/mcp/servers/ariftahab/path-of-assistant)
@@ -108,7 +108,7 @@ path-of-assistant/
 │   │   ├── sessions.py           # SQLite Build Environments & chat history
 │   │   └── tools/                # poe2wiki.net MediaWiki + Cargo API tools, trade2 search link builder
 │   ├── data/tree.json            # PoE 2 v1.0 Passive Skill Tree (5,422 nodes)
-│   ├── mcp_server.py             # Standalone MCP stdio server (13 PoE 2 tools)
+│   ├── mcp_server.py             # Standalone MCP stdio server (17 PoE 2 tools)
 │   ├── scripts/
 │   │   ├── poe2_tool.py          # CLI wrapper for all deterministic PoE 2 tools
 │   │   └── update_tree.py        # Refresh tree.json for future PoE 2 patches

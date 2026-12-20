@@ -423,6 +423,29 @@ def test_chat_tool_client_only_talks_to_this_pc(monkeypatch):
     assert out["ok"] is False and out["error"] == "backend_unreachable" and "Equipped on the overlay card" in out["message"]
 
 
+def test_equip_tool_without_a_session_uses_the_one_of_the_comparison(env):
+    """An MCP client does not know the app's session ids."""
+    nothing = env.client.post("/api/overlay/equip-last-compared", json={}).json()
+    assert nothing["ok"] is False and nothing["error"] == "no_recent_comparison"
+    sid = env.new_session()["id"]
+    _compare(env, sid)
+    out = env.client.post("/api/overlay/equip-last-compared", json={}).json()
+    assert out["ok"] is True and out["item"] == "Storm Song"
+    assert _items(_build_of(env, sid))["mainHand"] == "Storm Song"
+
+
+def test_equip_tool_client_leaves_out_an_unknown_session(monkeypatch):
+    sent = []
+
+    def fake_urlopen(request, timeout=None):
+        sent.append(request.data)
+        raise ConnectionRefusedError("nope")
+
+    monkeypatch.setattr(equip_compared.urllib.request, "urlopen", fake_urlopen)
+    equip_compared.equip_last_compared(None, api_base="http://127.0.0.1:8765")
+    assert sent == [b'{"slot": null}']
+
+
 def test_agent_offers_the_tool_only_on_an_equip_statement(monkeypatch):
     import app.agent as agent
 

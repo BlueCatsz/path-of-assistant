@@ -5,7 +5,7 @@
 > - **REQUIRED FIRST STEP — ASK THE USER ABOUT SETUP MODE & CLI:**
 >   1. **First, tell the user both setup options** and ask which one they want (do **NOT** auto-pick silently):
 >      - **Option 1 — Full Hybrid Workspace (Recommended):** FastAPI + Next.js desktop web app with the full visual UI (Passive Tree Canvas, Equipment Paperdoll, Skills Grid, Mobalytics visual panel, Drag-to-Chat, Build Environments) powered by a local AI CLI.
->      - **Option 2 — MCP Server Only ([`mcp-setup.md`](mcp-setup.md)):** Lightweight Python-only `stdio` MCP server (`backend/mcp_server.py`) that exposes all 14 deterministic PoE 2 tools directly inside your AI client (Antigravity, Claude Desktop/Code, Cursor, Codex). **Explicitly warn the user** that MCP-only mode does **NOT** include the visual/interactive UI (no Passive Tree Canvas, Equipment Paperdoll, Skills Grid, Mobalytics visual panel, Drag-to-Chat, Item Paste/Build Memory modals, or Build Environments sidebar).
+>      - **Option 2 — MCP Server Only ([`mcp-setup.md`](mcp-setup.md)):** Lightweight Python-only `stdio` MCP server (`backend/mcp_server.py`) that exposes all 17 deterministic PoE 2 tools directly inside your AI client (Antigravity, Claude Desktop/Code, Cursor, Codex). **Explicitly warn the user** that MCP-only mode does **NOT** include the visual/interactive UI (no Passive Tree Canvas, Equipment Paperdoll, Skills Grid, Mobalytics visual panel, Drag-to-Chat, Item Paste/Build Memory modals, or Build Environments sidebar).
 >      - **Option 3 — Both:** Set up the Full Hybrid Workspace **and** register the MCP server using the same `backend/.venv`.
 >   2. If the user chooses **Option 2 (MCP Server Only)**, switch to [`mcp-setup.md`](mcp-setup.md) and skip Node.js / frontend / `CLI_PROVIDER` setup.
 >   3. If the user chooses **Option 1 or 3**, **ask which local AI CLI** they want to use as the app's runtime (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) before configuring `backend/.env`. **Also ask whether they have a paid AI subscription**; if not, follow [No AI subscription?](#no-ai-subscription) in Step 2.1.
@@ -18,11 +18,11 @@
 
 - **LLM Engine (`backend/app/agent.py`):** Configurable local AI CLI runtime (`CLI_PROVIDER` in `backend/.env`), supporting:
   - **`agy`** — Antigravity CLI (`gemini-4-neon-*`, or `gemini-4-hydrogen-*` on the free plan) via `stream-json` *(default)*
-  - **`codex`** — OpenAI Codex CLI (`codex exec --json`)
+  - **`codex`** — OpenAI Codex CLI (`codex exec --json --sandbox workspace-write`, with network access for the PoE 2 tools)
   - **`claude`** — Claude Code CLI (`claude -p --output-format stream-json`) *(see ToS warning below)*
   - **`opencode`** — OpenCode CLI (`opencode run --format json`) *(open-source multi-provider CLI, supports session resume)*
   - **`cursor`** — Cursor Agent CLI (`agent -p --output-format stream-json`) *(supports session resume)*
-  - **`copilot`** — GitHub Copilot CLI (`copilot -p --allow-all-tools --silent`)
+  - **`copilot`** — GitHub Copilot CLI (`copilot --allow-all-tools --allow-all-urls --silent`)
   - **`qwen`** — Qwen Code CLI (`qwen --output-format stream-json --yolo`) *(supports session resume)*
   - **`amp`** — Sourcegraph Amp CLI (`amp -x --stream-json`)
   - **`goose`** — Block Goose CLI (`goose run --output-format stream-json`)

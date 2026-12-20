@@ -20,7 +20,12 @@ EXPECTED_TOOLS = {
     "poe2_parse_mobalytics",
     "poe2_trade_search_link",
     "poe2_trade_price",
+    "poe2_search_gems",
+    "poe2_pob_build_section",
+    "poe2_equip_compared",
 }
+# The only tool that changes anything (the app's own session build, never PoB2's files)
+WRITING_TOOLS = {"poe2_equip_compared"}
 
 SAMPLE_WEAPON = """Item Class: Bows
 Rarity: Rare
@@ -58,8 +63,9 @@ def test_mcp_tool_schemas_and_annotations_complete():
         assert "\n    " not in tool.description, f"{tool.name} has indented description lines"
         assert tool.annotations is not None, f"{tool.name} missing annotations"
         ann = tool.annotations.model_dump(by_alias=True)
-        assert ann["readOnlyHint"] is True, f"{tool.name} should be readOnlyHint=True"
-        assert ann["destructiveHint"] is False, f"{tool.name} should be destructiveHint=False"
+        writes = tool.name in WRITING_TOOLS
+        assert ann["readOnlyHint"] is not writes, f"{tool.name} has the wrong readOnlyHint"
+        assert ann["destructiveHint"] is writes, f"{tool.name} has the wrong destructiveHint"
         assert ann["idempotentHint"] is True, f"{tool.name} should be idempotentHint=True"
         assert isinstance(ann["openWorldHint"], bool), f"{tool.name} missing openWorldHint"
 
@@ -225,3 +231,45 @@ def test_mcp_trade_tools_take_every_filter_the_spec_supports(monkeypatch):
         "poe2_trade_search_link", {"category": "ring", "stats": [{"text": "+25 to maximum Life", "type": "rune"}], "max_spirit": 50}
     ))
     assert specs[2] == {"category": "ring", "max_spirit": 50, "stats": [{"text": "+25 to maximum Life", "type": "rune"}]}
+
+
+# --- gems, raw PoB2 sections and equipping -----------------------------------------------------
+def test_mcp_search_gems_lists_the_supports_that_fit(monkeypatch):
+    from app import pob_gems
+
+    gems = [
+        {"name": "Lightning Arrow", "support": False, "types": ["Attack"]},
+        {"name": "Rapid Attacks", "support": True, "require": ["Attack"]},
+        {"name": "Rapid Casting", "support": True, "require": ["Spell"]},
+    ]
+    monkeypatch.setattr(pob_gems, "load_gems", lambda: gems)
+    out = asyncio.run(mcp_server.poe2_search_gems(for_skill="Lightning Arrow"))
+    assert [g["name"] for g in out["gems"]] == ["Rapid Attacks"]
+
+
+def test_mcp_search_gems_ends_the_pob2_worker(monkeypatch):
+    # An MCP server stays open for hours: PoB2 must not stay loaded after the answer
+    ended = []
+    monkeypatch.setattr(mcp_server.pob_engine, "shutdown", lambda: ended.append(True))
+    monkeypatch.setattr("app.pob_gems.load_gems", lambda: None)
+    assert "error" in asyncio.run(mcp_server.poe2_search_gems(name="x"))
+    assert ended == [True]
+
+
+def test_mcp_pob_build_section_takes_the_path_an_import_returned(monkeypatch, tmp_path):
+    from app import pob_parser
+
+    monkeypatch.setattr(pob_parser, "BUILD_XML_CACHE_DIR", tmp_path)
+    path = pob_parser.cache_build_xml("<PathOfBuilding2><Notes>hi</Notes></PathOfBuilding2>", tmp_path)
+    assert mcp_server.poe2_pob_build_section(path)["sections"].keys() == {"Notes"}
+    assert "hi" in mcp_server.poe2_pob_build_section(path, "notes")["xml"]
+    assert "error" in mcp_server.poe2_pob_build_section("../../.env")
+
+
+def test_mcp_equip_compared_needs_no_session_id(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        mcp_server, "equip_last_compared", lambda session_id, slot=None: calls.append((session_id, slot)) or {"ok": True}
+    )
+    assert asyncio.run(mcp_server.poe2_equip_compared(slot="left")) == {"ok": True}
+    assert calls == [(None, "left")]

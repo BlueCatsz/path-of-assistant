@@ -1,6 +1,7 @@
 """Chat tool: tell the running Path of Assistant server that the player equipped the compared item.
 
-The chat agent runs as an external CLI, so it reaches the session build through the local server
+The chat agent runs as an external CLI and the MCP server as its own process, so both reach the
+session build through the local server
 (``POST /api/overlay/equip-last-compared``). All safety rules live in that endpoint; this client
 only talks to a loopback address and turns every failure into a message the agent can relay.
 """
@@ -32,15 +33,19 @@ def _refusal(code: str, message: str) -> dict[str, Any]:
 
 
 def equip_last_compared(
-    session_id: str, slot: str | None = None, api_base: str | None = None
+    session_id: str | None, slot: str | None = None, api_base: str | None = None
 ) -> dict[str, Any]:
     """Equip the item of the last overlay comparison into ``session_id``'s build.
+
+    With ``None`` the server takes the session the comparison was made for.
 
     Returns the server's answer: ``{"ok": true, "item", "slot_label", "replaced", ...}`` or
     ``{"ok": false, "error", "message"}`` (nothing changed).
     """
-    session_id = (session_id or "").strip()
-    if not session_id:
+    payload_in: dict[str, Any] = {"slot": slot or None}
+    if session_id is not None:
+        payload_in = {"session_id": session_id.strip(), **payload_in}
+    if payload_in.get("session_id") == "":
         return _refusal("no_session", "Nothing was equipped: no session id was given to the tool.")
     base = (api_base or default_api_base()).rstrip("/")
     parts = urlsplit(base)
@@ -49,7 +54,7 @@ def equip_last_compared(
             "bad_api_address",
             "Nothing was equipped: the tool only talks to the Path of Assistant server on this PC (127.0.0.1).",
         )
-    body = json.dumps({"session_id": session_id, "slot": (slot or None)}).encode("utf-8")
+    body = json.dumps(payload_in).encode("utf-8")
     request = urllib.request.Request(
         f"{base}/api/overlay/equip-last-compared",
         data=body,

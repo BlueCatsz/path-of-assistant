@@ -227,7 +227,8 @@ class OverlayEquipRequest(BaseModel):
 
 
 class OverlayEquipLastComparedRequest(BaseModel):
-    session_id: str = Field(..., min_length=1, max_length=100)
+    # None (the MCP server, which knows no session ids): the session the comparison was made for
+    session_id: str | None = Field(default=None, min_length=1, max_length=100)
     slot: str | None = Field(default=None, max_length=40)
 
 
@@ -1607,9 +1608,10 @@ async def overlay_equip_last_compared_endpoint(req: OverlayEquipLastComparedRequ
     Always answers 200; a refusal is ``{"ok": false, "error": <code>, "message": <text to relay>}``
     and changes nothing.
     """
+    session_id = req.session_id or overlay_hub.latest_comparison_meta.get("session_id") or ""
     try:
-        raw, slot = _last_compared_equip_target(req.session_id, req.slot)
-        result = await _equip_item_into_session(req.session_id, raw, slot)
+        raw, slot = _last_compared_equip_target(session_id, req.slot)
+        result = await _equip_item_into_session(session_id, raw, slot)
     except LocalChangeRefused as exc:
         return exc.as_result()
     # The agent needs the outcome, not the whole build

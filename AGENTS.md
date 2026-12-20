@@ -8,7 +8,7 @@ This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI b
 - **PoE 2 Data & Mechanics Skill:** Read [`.agents/skills/poe2-oracle/SKILL.md`](.agents/skills/poe2-oracle/SKILL.md) whenever querying PoE 2 passives, items, skills, wiki data, or debugging build imports.
 
 ## Architecture Quick Map
-- `backend/mcp_server.py` — Standalone MCP `stdio` server exposing all 14 deterministic PoE 2 tools (passive tree, wiki/Cargo, item DPS parser, PoB2 import/local XML, Mobalytics parser, trade search links, opt-in live trade price check).
+- `backend/mcp_server.py` — Standalone MCP `stdio` server exposing all 17 deterministic PoE 2 tools (passive tree, wiki/Cargo, item DPS parser, PoB2 import/local XML/raw sections, gem search, equip-compared, Mobalytics parser, trade search links, opt-in live trade price check).
 - `backend/app/agent.py` — Streams responses from the configured local CLI (`agy`, `codex`, `claude`, or `opencode`) and injects deterministic PoE 2 precomputations, Build Memory, and dragged build elements.
 - `backend/app/main.py` — FastAPI API (`/api/chat`, `/api/sessions`, `/api/mobalytics/parse`, `/api/pob/import`, `/api/pob/sync-local`, `/api/passive-tree/layout`) + `/api/overlay/*` (state, compare-item, config, launch, SSE events) + serves static `frontend/out`.
 - `backend/app/app_settings.py` — The app's Settings dialog (`/api/settings`), saved in `backend/data/app_settings.json`: main and fallback CLI, a model for each CLI (listed by `cli_models.py`), price check, launch window. Saved CLI choices win over `CLI_PROVIDER` / `CLI_FALLBACK_PROVIDER` in `backend/.env` and apply from the next chat turn.

@@ -13,12 +13,13 @@ or Build Environments UI). See `mcp-setup.md` for details.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import logging
 import os
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -38,11 +39,15 @@ from mcp.types import ToolAnnotations
 from app.item_parser import parse_poe2_items
 from app.mobalytics_parser import MobalyticsBlockedError, fetch_and_parse_mobalytics_build
 from app.passive_tree import get_passive_tree
+from app.pob_details import build_section
+from app.pob_engine import pob_engine
+from app.pob_gems import search_gems
 from app.pob_parser import (
     find_local_pob2_builds,
     import_local_pob2_xml,
     import_pob2_build,
 )
+from app.tools.equip_compared import equip_last_compared
 from app.tools.trade import EQUIPMENT_FILTERS, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -69,6 +74,13 @@ _NETWORK_READONLY = ToolAnnotations(
     openWorldHint=True,
 )
 
+# Changes the app's own session build (undoable there), so clients should ask before running it.
+_LOCAL_WRITE = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=True,
+    idempotentHint=True,
+    openWorldHint=False,
+)
 
 
 def _failure(tool: str, exc: Exception) -> dict[str, Any]:
@@ -138,8 +150,8 @@ def _unknown_class_origin(class_origin: str | None) -> dict[str, Any] | None:
 mcp = _MCPServer(
     "poe2-oracle",
     instructions=(
-        "Read-only deterministic Path of Exile 2 (PoE 2) build and mechanics server with "
-        "three tool groups: "
+        "Deterministic Path of Exile 2 (PoE 2) build and mechanics server. Every tool is read-only except "
+        "`poe2_equip_compared`. Tool groups: "
         "(1) Offline v1.0 Passive Skill Tree (5,422 nodes): `poe2_tree_search` (discover nodes/ascendancies), "
         "`poe2_tree_nearby` (explore clusters within N hops), `poe2_tree_path` (exact BFS route cost and summed stats). "
         "(2) Live poe2wiki.net API (12h cache): `poe2_query_items` and `poe2_query_skills` (structured Cargo queries), "
@@ -147,13 +159,17 @@ mcp = _MCPServer(
         "(3) Gear & Build Parsers: `poe2_parse_items` (Ctrl+C clipboard DPS/resistances), "
         "`poe2_import_pob` (PoB2 share codes or pobb.in/pastebin URLs), "
         "`poe2_list_local_pob_builds` + `poe2_import_local_pob` (local desktop PoB2 XMLs, local stdio only), "
+        "`poe2_pob_build_section` (raw PoB2 XML of an imported build, part by part), "
+        "`poe2_search_gems` (every skill and support gem, and the supports that fit a skill, from the installed PoB2) "
         "and `poe2_parse_mobalytics` (mobalytics.gg PoE 2 build guides). "
         "(4) Trade: `poe2_trade_search_link` builds a pathofexile.com/trade2 search URL with filters applied "
         "(resolves mod text to official trade stat IDs); `poe2_trade_price` runs that search live and returns the "
         "cheapest listing + median asking price. The price check is opt-in and off by default "
         "(TRADE_PRICE_CHECK_ENABLED=true turns it on): it uses the trade site's undocumented API, which Grinding "
         "Gear Games has not approved. While off it returns `error: price_check_disabled`; relay its `message`. "
-        "It refuses with 'try again in N' instead of nearing GGG's rate limit."
+        "It refuses with 'try again in N' instead of nearing GGG's rate limit. "
+        "(5) Running Path of Assistant app: `poe2_equip_compared` puts the item of the last overlay comparison into the "
+        "app's session build, only after the user said they equipped it."
     ),
 )
 
@@ -614,6 +630,89 @@ async def poe2_import_local_pob(
     ] = None,
 ) -> dict[str, Any]:
     return await import_local_pob2_xml(file_path=file_path)
+
+
+@mcp.tool(
+    title="Search PoE 2 Skill and Support Gems",
+    description=(
+        "Search every PoE 2 skill and support gem with its exact effect text, or list only the supports that can go on a skill.\n"
+        "Use when: choosing support gems ('which supports fit Lightning Arrow') or checking what a gem does. Recommend supports for a "
+        "skill only from a `for_skill` result. `poe2_query_skills` knows active skills only.\n"
+        "Behavior: Read-only, offline; needs Path of Building 2 installed on this PC (the first call can take some seconds). "
+        "Returns `total`, `gems` and `more_names` (matches past `limit`), or `error` without PoB2 or for an unknown skill (`similar` names)."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
+@_reports_errors
+async def poe2_search_gems(
+    name: Annotated[str | None, Field(description="Part of the gem name in English, e.g. 'Rapid Attacks'.")] = None,
+    for_skill: Annotated[
+        str | None, Field(description="Exact skill gem name, e.g. 'Lightning Arrow': only the supports that fit it are returned.")
+    ] = None,
+    query: Annotated[
+        str | None, Field(description="English words that must all be in the gem's name, tags or effect text, e.g. 'attack speed'.")
+    ] = None,
+    gem_type: Annotated[
+        Literal["all", "skill", "support"], Field(description="Gem kind. Not needed with `for_skill`, which returns supports only.")
+    ] = "all",
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum gems returned in full (1-100).")] = 40,
+) -> dict[str, Any]:
+    def search() -> dict[str, Any]:
+        try:
+            return search_gems(name, for_skill, query, gem_type, limit)
+        finally:
+            # The list is cached on disk; do not keep PoB2 loaded for as long as this server runs
+            pob_engine.shutdown()
+
+    return await asyncio.to_thread(search)
+
+
+@mcp.tool(
+    title="Read Raw Path of Building 2 Build Section",
+    description=(
+        "Read one part of an imported PoB2 build's raw XML, e.g. its notes, other item sets or Config.\n"
+        "Use when: `poe2_import_pob` or `poe2_import_local_pob` was already called and its result lacks something the PoB2 file holds. "
+        "Call without `section` first for the list of parts and their sizes.\n"
+        "Behavior: Read-only, offline; reads only builds stored by an import. Returns `sections` (name -> characters) or "
+        "`section` + `xml`, or `error`."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
+@_reports_errors
+def poe2_pob_build_section(
+    build: Annotated[
+        str, Field(min_length=1, description="The `pob_xml_path` an import tool returned, or just its 40-character file name.")
+    ],
+    section: Annotated[
+        str | None, Field(description="Part to read, e.g. 'Items', 'Skills', 'Tree', 'Config', 'Notes' or 'Build'. Omit for the list.")
+    ] = None,
+) -> dict[str, Any]:
+    build_id = PurePosixPath(build.strip().replace("\\", "/")).stem
+    out = build_section(build_id, section)
+    if "error" in out and "sections" not in out:
+        out["error"] = "No stored PoB2 build with that id. Import it first and pass the `pob_xml_path` of the result."
+    return out
+
+
+@mcp.tool(
+    title="Equip Last Compared Item in Path of Assistant",
+    description=(
+        "Put the item of the last in-game overlay comparison into that session's build in the running Path of Assistant app.\n"
+        "Use ONLY when the user says they equipped the item they just compared; never because you recommended it.\n"
+        "Behavior: The only tool that changes anything: it updates the app's own session build (undoable in the app), never PoB2's "
+        "files or the game. Needs the Path of Assistant app running on this PC and a recent comparison with a PoB2 result. "
+        "Returns `ok: true` with `item`, `slot_label` and `replaced`, or `ok: false` with `error` and a `message` to relay "
+        "(nothing changed). On `slot_required` ask the user which slot, then call again with `slot`."
+    ),
+    annotations=_LOCAL_WRITE,
+)
+@_reports_errors
+async def poe2_equip_compared(
+    slot: Annotated[
+        str | None, Field(description="Only when the item fits two slots, e.g. 'left' or 'right' for a ring. Otherwise omit.")
+    ] = None,
+) -> dict[str, Any]:
+    return await asyncio.to_thread(equip_last_compared, None, slot=slot)
 
 
 @mcp.tool(
