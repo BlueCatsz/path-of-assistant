@@ -29,7 +29,11 @@ _WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
 MOD_TAGS = ("implicit", "rune", "enchant", "fractured", "desecrated", "crafted", "augmented")
 _TRAILING_TAGS_RE = re.compile(r"((?:\s*\((?:%s)\))+)\s*$" % "|".join(MOD_TAGS), re.IGNORECASE)
 # The advanced copy ends a fixed mod with '— Unscalable Value', in the client's language
-_UNSCALABLE_RE = re.compile(r"\s+[—-]\s+(?:Unscalable Value|Ölçeklenemeyen Değer)\s*$", re.IGNORECASE)
+# (Spanish: '— Valor fijo', its own ClientStrings wording)
+_UNSCALABLE_RE = re.compile(
+    r"\s+[—-]\s+(?:Unscalable Value|Ölçeklenemeyen Değer|Valor fijo)\s*$", re.IGNORECASE
+)
+_TRAILING_PAREN_RE = re.compile(r"(?:\s*\([^()]+\))+\s*$")
 _UNSCALABLE_ENGLISH = " — Unscalable Value"
 # 'Attacks per Second: 1,29': a decimal comma has one or two digits after it, a thousands separator three
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d{1,2}(?!\d))")
@@ -152,12 +156,28 @@ class ItemTextTable:
         )
 
     # -- pieces ---------------------------------------------------------------------------
+    def _tags_to_english(self, line: str) -> str:
+        """Trailing '(word)' tags a client localises ('(aumentado)') become the English ones
+        ('(augmented)') the split_trailing_tags lookup and PoB2 expect. English spellings pass
+        through (they are no label), and roll ranges like '5(4-6)' match no label word."""
+        m = _TRAILING_PAREN_RE.search(line)
+        if not m:
+            return line
+
+        def swap(mm: re.Match) -> str:
+            word = mm.group(1).lower()
+            hit = self.labels.get(word)
+            return f"({hit})" if hit else mm.group(0)
+
+        return line[: m.start()] + re.sub(r"\(([^()]+)\)", swap, m.group(0))
+
     def mod_line(self, line: str) -> str | None:
         # Templates match a whole line, so a trailing '(implicit)' / '(rune)' tag is set aside
         # for the lookup and put back on the translated line.
         # The '— Unscalable Value' ending is handled the same way; PoB2 reads the English one.
-        bare = _UNSCALABLE_RE.sub("", line)
-        ending = _UNSCALABLE_ENGLISH if bare != line else ""
+        core = _UNSCALABLE_RE.sub("", line)
+        ending = _UNSCALABLE_ENGLISH if core != line else ""
+        bare = self._tags_to_english(core)
         body, tags = split_trailing_tags(bare)
         for tpl in self.english:
             if tpl.apply(body) is not None:

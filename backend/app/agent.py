@@ -1216,11 +1216,13 @@ def _looks_turkish(text: str) -> bool:
     return len(words) >= 2
 
 
-_SPANISH_CHARS_RE = re.compile(r"[áéíóúñ¿¡ÁÉÍÓÚÑ]")
+# Only Spanish-specific characters take the single-character fast path: áéíóú also appear in
+# English loanwords ('café') and other languages, where the word list below is the safer route.
+_SPANISH_CHARS_RE = re.compile(r"[ñ¿¡Ñ]")
 _SPANISH_WORDS_RE = re.compile(
     r"\b(qu[eé]|c[oó]mo|cu[aá]l|d[oó]nde|gracias|hola|quiero|necesito|puedo|tengo|mejor|vida|"
     r"da[nñ]o|resistencia|objeto|[ií]tem|arma|casco|botas|guantes|anillo|amuleto|cintur[oó]n|"
-    r"gema|pasiva|ascendencia|build|da[nñ]ado|escudo|varita|arco|b[uú]ssola)\b",
+    r"gema|pasiva|ascendencia|da[nñ]ado|escudo|varita|arco|br[uú]jula)\b",
     re.IGNORECASE,
 )
 
@@ -1230,7 +1232,7 @@ def _looks_spanish(text: str) -> bool:
     if _SPANISH_CHARS_RE.search(text):
         return True
     # Distinct words: one repeated word proves nothing, and "build" is as much English as Spanish
-    words = {w.lower() for w in _SPANISH_WORDS_RE.findall(text)} - {"build"}
+    words = {w.lower() for w in _SPANISH_WORDS_RE.findall(text)}
     return len(words) >= 2
 
 

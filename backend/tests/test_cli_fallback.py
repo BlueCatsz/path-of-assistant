@@ -174,5 +174,9 @@ def test_spanish_message_gets_explicit_spanish_reply_instruction():
         [{"role": "user", "content": "¿cómo mejoro mi armadura con esta arma?"}], "wiki_only", provider="claude"
     )
     assert "Write your entire answer in Spanish" in fresh
+    # A single English loanword accent is not Spanish ('café', 'résumé')
+    assert not agent._looks_spanish("is the café item good for my build?")
     # Turkish still wins its own directive when the message is Turkish
-    assert "Turkish" in agent._language_directive("bu yay iyi mi, ne alayım") or not agent._looks_spanish("bu yay iyi mi, ne alayım")
+    assert not agent._looks_spanish("bu yay iyi mi, ne alayım")
+    assert "Turkish" in agent._language_directive("bu yay iyi mi, ne alayım")
+    assert "Spanish" in agent._language_directive("¿cómo mejoro mi armadura con esta arma?")

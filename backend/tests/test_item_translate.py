@@ -537,3 +537,13 @@ def test_unknown_spanish_line_is_reported():
 
     out = translate_item_offline(SPANISH_HELM + "Una línea completamente inventada\n")
     assert out["ok"] is False and out["unknown"] == ["Una línea completamente inventada"]
+
+
+def test_spanish_trailing_mod_tags_and_unscalable_value_are_translated():
+    from app.item_text_table import load_table
+
+    table = load_table("spanish")
+    mod = table.mod_line("+52 a la armadura (implícito)")
+    assert mod == "+52 to Armour (implicit)", mod
+    fixed = table.mod_line("+100 a la armadura — Valor fijo")
+    assert fixed == "+100 to Armour — Unscalable Value", fixed

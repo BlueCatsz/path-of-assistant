@@ -307,7 +307,7 @@ def _tr_key(text: str) -> str:
 
 
 @lru_cache(maxsize=4)
-def _name_maps(table_id: int) -> dict[str, dict[str, str]]:
+def _name_maps(table_ids: tuple[int, ...]) -> dict[str, dict[str, str]]:
     category: dict[str, str] = {}
     item: dict[str, str] = {}
     for table in _game_tables():
@@ -332,7 +332,7 @@ def translate_game_name(text: str, kind: str) -> str | None:
     """Item class ('Yüzük', 'Anillo'), unique name or base type in any known client language -> English."""
     if not _game_tables():
         return None
-    mapping = _name_maps(id(text))["category" if kind == "category" else "item"]
+    mapping = _name_maps(tuple(id(t) for t in _game_tables()))["category" if kind == "category" else "item"]
     key = _tr_key(text)
     for candidate in dict.fromkeys((key, _TURKISH_PLURAL_RE.sub("", key))):
         if candidate in mapping:

@@ -205,9 +205,7 @@ def _known_line_count(source: str, language: str) -> int:
     table = load_table(language)
     if table is None:
         return -1
-    _, unknown = table.translate(source)
-    known = len([ln for ln in source.split(SECTION_SEP) if ln.strip()]) - len(unknown)
-    return known
+    return sum(1 for sec in table.translate_lines(source) for ln in sec if ln.known)
 
 
 def detect_language(item_text: str) -> str | None:
@@ -300,8 +298,6 @@ def translate_item_offline(item_text: str, language: str | None = None) -> dict[
     table = load_table(language) if language else None
     if table is None:
         return {"ok": False, "unknown": [], "error": "No game text table knows this item.", "cli_can_help": True}
-    if table is None:
-        return {"ok": False, "unknown": [], "error": f"No {language} item text table.", "cli_can_help": True}
     translated, unknown = table.translate(source)
     if unknown:
         return {
