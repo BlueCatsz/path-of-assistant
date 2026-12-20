@@ -127,7 +127,21 @@ function require(name)
 	return l_require(name)
 end
 
-dofile("Launch.lua")
+-- PoB2's Launch.lua starts with a SimpleGraphic directive (`#@ SimpleGraphic`) on line 1.
+-- LuaJIT only skips `#!` shebangs natively, so strip a leading `#@` line while keeping the newline
+-- so Lua error line numbers stay unchanged.
+local function _dofile_strip_directive(path)
+	local f, openErr = io.open(path, "rb")
+	if not f then error("cannot open " .. tostring(path) .. ": " .. tostring(openErr)) end
+	local src = f:read("*a")
+	f:close()
+	src = src:gsub("^#@[^\r\n]*", "")
+	local chunk, loadErr = loadstring(src, "@" .. path)
+	if not chunk then error(loadErr) end
+	return chunk()
+end
+
+_dofile_strip_directive("Launch.lua")
 -- Skip the update check: never touch the install
 launch.CheckForUpdate = function() end
 mainObject.continuousIntegrationMode = false
