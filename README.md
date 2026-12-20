@@ -2,7 +2,7 @@
 
 > ⭐ **Enjoying it? [Star the repo](https://github.com/ariftahab/path-of-assistant)** so other exiles can find it. ☕ **Want to support it? [Buy me a coffee](https://buymeacoffee.com/ariftahab).**
 
-**Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/) · **Download (Windows):** [`PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)
+**Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/) · **Download:** [`PathOfAssistant-Setup.exe` (Windows)](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe) · [`PathOfAssistant-linux.tar.gz` (Linux)](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz)
 
 **Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) plus deterministic PoE 2 engines.
 
@@ -18,8 +18,24 @@
 [![Watch the 20-second install guide for Path of Assistant](assets/install-thumbnail.jpg)](https://pathofassistant.ariftahab.dev/#setup)
 
 > **▶ [Watch the 20-second install guide](https://pathofassistant.ariftahab.dev/#setup)** — download one file, double-click, sign in with Google, ask.
->
-> *Using macOS/Linux, MCP Server only, or another local CLI (`codex`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, `goose`, `claude`)? See [Advanced / Source Setup](#advanced-ai-coding-agent-or-source-setup-windows-macos-linux) below or [`SETUP.md`](SETUP.md).*
+
+## Quick Setup — Linux One-Command Installer
+
+> **⬇ [Download `PathOfAssistant-linux.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz)** *(No Node.js, Git, root/sudo, or paid API keys required — just Python 3.11+)*
+
+```bash
+curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-linux.sh | bash
+```
+
+1. Installs to `~/.local/share/PathOfAssistant` (safe to re-run — never overwrites `backend/.env` or `backend/data/`).
+2. Creates a Python venv, installs the free Antigravity CLI (`agy`) if missing, opens Google sign-in, and adds a **Path of Assistant** Applications menu icon plus `path-of-assistant` / `path-of-assistant-stop` commands.
+3. **Optional (for PoB2 Item Ratings, Upgrades & exact item-swap DPS on Linux):** Install LuaJIT so Path of Assistant can run your installed Path of Building 2 (Rusty Path of Building / Flatpak / Wine) headless:
+   - Debian / Ubuntu: `sudo apt install libluajit-5.1-2`
+   - Arch / CachyOS / SteamOS: `sudo pacman -S luajit`
+   - Fedora / Bazzite: `sudo dnf install luajit`
+4. Prefer manual extract? Download `PathOfAssistant-linux.tar.gz`, extract it, and run `./installer/setup.sh`.
+
+> *Using macOS, MCP Server only, or another local CLI (`codex`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, `goose`, `claude`)? See [Advanced / Source Setup](#advanced-ai-coding-agent-or-source-setup-windows-macos-linux) below or [`SETUP.md`](SETUP.md).*
 
 ---
 
@@ -145,9 +161,10 @@ path-of-assistant/
 ├── CLAUDE.md                     # Claude Code instructions
 ├── SETUP.md                      # Step-by-step agent & human setup guide
 ├── mcp-setup.md                  # MCP Server setup guide & feature comparison
-├── launch_app.ps1 / .vbs         # Silent Windows desktop app launcher
-├── launch_overlay.ps1 / .vbs     # Start the in-game overlay on its own
-└── stop_app.ps1                  # Stop background server
+├── launch_app.ps1 / .vbs / .sh   # Desktop app launchers (Windows & Linux)
+├── launch_overlay.ps1 / .vbs     # Start the Windows in-game overlay on its own
+├── stop_app.ps1 / .sh            # Stop background server (Windows & Linux)
+└── installer/                    # Windows Inno Setup & Linux install/setup scripts
 ```
 
 ---

@@ -1,9 +1,9 @@
-"""Path of Building 2 calc worker (Windows).
+"""Path of Building 2 calc worker (Windows & Linux/macOS via LuaJIT).
 
 Runs in its own process so a Lua error can never take the API server down.
-It loads the user's installed PoB2 (its own LuaJIT ``lua51.dll`` and calc
-modules) through ``headless.lua`` once, then answers JSON-line requests on
-stdin:
+It loads the user's installed PoB2 (via its bundled ``lua51.dll`` on Windows, or
+system ``libluajit-5.1`` on Linux/macOS) through ``headless.lua`` once, then
+answers JSON-line requests on stdin:
 
     {"op": "load", "xml": "<PathOfBuilding2>...</PathOfBuilding2>"}
     {"op": "compare", "item": "Item Class: Bows\\n..."}
@@ -15,6 +15,7 @@ Every request gets exactly one JSON line back on stdout.
 from __future__ import annotations
 
 import ctypes
+import ctypes.util
 import json
 import os
 import sys
@@ -24,11 +25,74 @@ from pathlib import Path
 HEADLESS_LUA = Path(__file__).resolve().parent / "headless.lua"
 LUA_GLOBALSINDEX = -10002
 
+_POSIX_LUAJIT_PATHS = (
+    "/usr/lib/x86_64-linux-gnu/libluajit-5.1.so.2",
+    "/usr/lib/x86_64-linux-gnu/libluajit-5.1.so",
+    "/usr/lib/aarch64-linux-gnu/libluajit-5.1.so.2",
+    "/usr/lib/aarch64-linux-gnu/libluajit-5.1.so",
+    "/usr/lib64/libluajit-5.1.so.2",
+    "/usr/lib64/libluajit-5.1.so",
+    "/usr/lib/libluajit-5.1.so.2",
+    "/usr/lib/libluajit-5.1.so",
+    "/usr/local/lib/libluajit-5.1.so.2",
+    "/usr/local/lib/libluajit-5.1.so",
+    "/opt/homebrew/lib/libluajit-5.1.dylib",
+    "/usr/local/lib/libluajit-5.1.dylib",
+)
+
+_POSIX_LUAJIT_SONAMES = (
+    "libluajit-5.1.so.2",
+    "libluajit-5.1.so",
+    "libluajit-5.1.dylib",
+)
+
+
+def find_luajit_library(install_dir: Path | None = None) -> str | None:
+    """Locate the LuaJIT 5.1 shared library for the current platform."""
+    if sys.platform == "win32":
+        if install_dir is not None:
+            dll = install_dir / "lua51.dll"
+            if dll.is_file():
+                return str(dll)
+        return None
+
+    custom = os.environ.get("POB2_LUAJIT_LIB", "").strip()
+    if custom and Path(custom).is_file():
+        return custom
+
+    for name in ("luajit-5.1", "luajit"):
+        found = ctypes.util.find_library(name)
+        if found:
+            return found
+
+    for candidate in _POSIX_LUAJIT_PATHS:
+        if Path(candidate).is_file():
+            return candidate
+
+    for soname in _POSIX_LUAJIT_SONAMES:
+        try:
+            ctypes.CDLL(soname)
+            return soname
+        except OSError:
+            continue
+
+    return None
+
 
 class LuaJit:
     def __init__(self, install_dir: Path) -> None:
-        os.add_dll_directory(str(install_dir))
-        lib = ctypes.CDLL(str(install_dir / "lua51.dll"))
+        if sys.platform == "win32":
+            os.add_dll_directory(str(install_dir))
+            lib = ctypes.CDLL(str(install_dir / "lua51.dll"))
+        else:
+            lib_path = find_luajit_library(install_dir)
+            if not lib_path:
+                raise RuntimeError(
+                    "LuaJIT shared library (libluajit-5.1) was not found. "
+                    "Install it (e.g. libluajit-5.1-2 / luajit) or set POB2_LUAJIT_LIB."
+                )
+            rtld_global = getattr(ctypes, "RTLD_GLOBAL", 0)
+            lib = ctypes.CDLL(lib_path, mode=rtld_global)
         lib.luaL_newstate.restype = ctypes.c_void_p
         lib.luaL_openlibs.argtypes = [ctypes.c_void_p]
         lib.luaL_loadbuffer.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p]
@@ -86,6 +150,8 @@ def _user_path() -> str:
         folder.mkdir(exist_ok=True)
     except OSError:
         return ""
+    if sys.platform != "win32":
+        return str(folder).rstrip("/") + "/"
     ascii_folder = _ascii_path(folder)
     return (ascii_folder.replace("\\", "/") + "/") if ascii_folder else ""
 
@@ -95,9 +161,14 @@ def boot(install_dir: Path) -> LuaJit:
     # path Lua sees is relative to the install (safe even with non-ASCII user names).
     os.chdir(install_dir)
     lua = LuaJit(install_dir)
+    if sys.platform == "win32":
+        cpath_prefix = "./?.dll;"
+    else:
+        cpath_prefix = "./?.so;/usr/local/lib/lua/5.1/?.so;/usr/lib/lua/5.1/?.so;"
     lua.run(
-        'package.path = "lua/?.lua;lua/?/init.lua;" .. package.path\n'
-        'package.cpath = "./?.dll;" .. package.cpath\n'
+        'package.path = "lua/?.lua;lua/?/init.lua;runtime/lua/?.lua;runtime/lua/?/init.lua;'
+        '../runtime/lua/?.lua;../runtime/lua/?/init.lua;" .. package.path\n'
+        f'package.cpath = "{cpath_prefix}" .. package.cpath\n'
         f"POA_USER_PATH = [[{_user_path()}]]\n"
     )
     # Load our wrapper from memory instead of dofile(<absolute path>) for the same reason.

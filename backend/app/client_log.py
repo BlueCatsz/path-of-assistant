@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,12 +41,15 @@ INITIAL_TAIL_BYTES = 256 * 1024  # Read only last 256 KB on startup (fast even f
 
 
 def _discover_steam_libraries() -> list[Path]:
-    """Read Steam libraryfolders.vdf to locate custom Steam library drives on Windows."""
+    """Read Steam libraryfolders.vdf to locate custom Steam library drives on Windows & Linux."""
+    home = Path.home()
     candidates = [
         Path(r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf"),
         Path(r"C:\Program Files\Steam\steamapps\libraryfolders.vdf"),
-        Path.home() / ".local/share/Steam/steamapps/libraryfolders.vdf",
-        Path.home() / ".steam/steam/steamapps/libraryfolders.vdf",
+        home / ".local/share/Steam/steamapps/libraryfolders.vdf",
+        home / ".steam/steam/steamapps/libraryfolders.vdf",
+        home / ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/libraryfolders.vdf",
+        home / ".var/app/com.valvesoftware.Steam/.steam/steam/steamapps/libraryfolders.vdf",
     ]
     roots: list[Path] = []
     seen: set[str] = set()
@@ -86,21 +90,27 @@ def detect_client_txt_path(configured_path: str = "") -> Path | None:
         candidates.append(lib_root / "steamapps/common/Path of Exile 2/logs/Client.txt")
 
     # 2. Common Windows drives & standalone GGG client locations
-    for drive in ("C", "D", "E", "F", "G"):
-        candidates.extend(
-            [
-                Path(f"{drive}:/Program Files (x86)/Steam/steamapps/common/Path of Exile 2/logs/Client.txt"),
-                Path(f"{drive}:/SteamLibrary/steamapps/common/Path of Exile 2/logs/Client.txt"),
-                Path(f"{drive}:/Games/Steam/steamapps/common/Path of Exile 2/logs/Client.txt"),
-                Path(f"{drive}:/Program Files (x86)/Grinding Gear Games/Path of Exile 2/logs/Client.txt"),
-                Path(f"{drive}:/Program Files/Grinding Gear Games/Path of Exile 2/logs/Client.txt"),
-                Path(f"{drive}:/Games/Path of Exile 2/logs/Client.txt"),
-            ]
-        )
+    if sys.platform == "win32":
+        for drive in ("C", "D", "E", "F", "G"):
+            candidates.extend(
+                [
+                    Path(f"{drive}:/Program Files (x86)/Steam/steamapps/common/Path of Exile 2/logs/Client.txt"),
+                    Path(f"{drive}:/SteamLibrary/steamapps/common/Path of Exile 2/logs/Client.txt"),
+                    Path(f"{drive}:/Games/Steam/steamapps/common/Path of Exile 2/logs/Client.txt"),
+                    Path(f"{drive}:/Program Files (x86)/Grinding Gear Games/Path of Exile 2/logs/Client.txt"),
+                    Path(f"{drive}:/Program Files/Grinding Gear Games/Path of Exile 2/logs/Client.txt"),
+                    Path(f"{drive}:/Games/Path of Exile 2/logs/Client.txt"),
+                ]
+            )
 
-    # 3. Proton / Linux Steam fallback
-    candidates.append(
-        Path.home() / ".local/share/Steam/steamapps/common/Path of Exile 2/logs/Client.txt"
+    # 3. Proton / Linux Steam & Flatpak Steam fallbacks
+    home = Path.home()
+    candidates.extend(
+        [
+            home / ".local/share/Steam/steamapps/common/Path of Exile 2/logs/Client.txt",
+            home / ".steam/steam/steamapps/common/Path of Exile 2/logs/Client.txt",
+            home / ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Path of Exile 2/logs/Client.txt",
+        ]
     )
 
     found: list[Path] = []

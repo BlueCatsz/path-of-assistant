@@ -1,22 +1,27 @@
-"""Build Windows release assets for Path of Assistant:
+"""Build Windows & Linux release assets for Path of Assistant:
 
-1. dist/PathOfAssistant-win.zip   (app files + prebuilt frontend/out, used by the in-app updater)
-2. dist/PathOfAssistant-Setup.exe (one-click Inno Setup installer, when ISCC.exe is available)
+1. dist/PathOfAssistant-win.zip       (app files + prebuilt frontend/out, used by the in-app updater)
+2. dist/PathOfAssistant-Setup.exe     (one-click Inno Setup installer, when ISCC.exe is available)
+3. dist/PathOfAssistant-linux.tar.gz  (Linux bundle + prebuilt frontend/out with executable .sh scripts)
 
 Usage:
-    python installer/build_release.py                  # expects frontend/out to be built
-    python installer/build_release.py --build-frontend # builds frontend/out first
-    python installer/build_release.py --require-inno   # fail if Inno Setup (ISCC.exe) is missing
+    python installer/build_release.py                      # builds assets for the current OS
+    python installer/build_release.py --platform linux     # builds PathOfAssistant-linux.tar.gz
+    python installer/build_release.py --platform all       # builds both Windows and Linux archives
+    python installer/build_release.py --build-frontend     # builds frontend/out first
+    python installer/build_release.py --require-inno       # fail if Inno Setup (ISCC.exe) is missing
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -25,6 +30,7 @@ DIST_DIR = ROOT / "dist"
 STAGE_ROOT = DIST_DIR / "stage"
 BUNDLE_TOP_DIR = "PathOfAssistant"
 ZIP_NAME = "PathOfAssistant-win.zip"
+TAR_NAME = "PathOfAssistant-linux.tar.gz"
 
 sys.path.insert(0, str(ROOT / "backend"))
 from app.updater import is_protected_path  # noqa: E402
@@ -87,7 +93,7 @@ def _list_repo_files() -> list[str]:
             check=True,
         )
         tracked = [p for p in res.stdout.decode("utf-8").split("\0") if p]
-        # Also include untracked installer files in case build_release.py is run before git add
+        # Also include untracked installer files and root shell launchers in case build_release.py runs before git add
         installer_dir = ROOT / "installer"
         if installer_dir.is_dir():
             for f in installer_dir.rglob("*"):
@@ -95,6 +101,9 @@ def _list_repo_files() -> list[str]:
                     rel = f.relative_to(ROOT).as_posix()
                     if rel not in tracked:
                         tracked.append(rel)
+        for root_script in ("launch_app.sh", "stop_app.sh"):
+            if (ROOT / root_script).is_file() and root_script not in tracked:
+                tracked.append(root_script)
         return sorted(set(tracked))
 
     files: list[str] = []
@@ -157,6 +166,14 @@ def stage_bundle() -> tuple[Path, list[Path]]:
     return stage_dir, staged_files
 
 
+def _file_bytes_for_archive(path: Path) -> bytes:
+    data = path.read_bytes()
+    # Ensure shell scripts always have LF line endings inside release archives, even when packaged on Windows.
+    if path.suffix == ".sh":
+        data = data.replace(b"\r\n", b"\n")
+    return data
+
+
 def create_zip(stage_dir: Path) -> Path:
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     zip_path = DIST_DIR / ZIP_NAME
@@ -167,9 +184,42 @@ def create_zip(stage_dir: Path) -> Path:
         for f in sorted(stage_dir.rglob("*")):
             if not f.is_file():
                 continue
-            arcname = f"{BUNDLE_TOP_DIR}/{f.relative_to(stage_dir).as_posix()}"
-            zf.write(f, arcname=arcname)
+            rel_posix = f.relative_to(stage_dir).as_posix()
+            arcname = f"{BUNDLE_TOP_DIR}/{rel_posix}"
+            if f.suffix == ".sh":
+                info = zipfile.ZipInfo(arcname)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.create_system = 3  # Unix
+                info.external_attr = (0o100755 & 0xFFFF) << 16
+                zf.writestr(info, _file_bytes_for_archive(f))
+            else:
+                zf.write(f, arcname=arcname)
     return zip_path
+
+
+def create_tar_gz(stage_dir: Path) -> Path:
+    DIST_DIR.mkdir(parents=True, exist_ok=True)
+    tar_path = DIST_DIR / TAR_NAME
+    if tar_path.exists():
+        tar_path.unlink()
+
+    with tarfile.open(tar_path, "w:gz", compresslevel=9) as tf:
+        for f in sorted(stage_dir.rglob("*")):
+            if not f.is_file():
+                continue
+            rel_posix = f.relative_to(stage_dir).as_posix()
+            arcname = f"{BUNDLE_TOP_DIR}/{rel_posix}"
+            data = _file_bytes_for_archive(f)
+            info = tarfile.TarInfo(name=arcname)
+            info.size = len(data)
+            info.mtime = int(f.stat().st_mtime)
+            info.mode = 0o755 if f.suffix == ".sh" else 0o644
+            info.uid = 0
+            info.gid = 0
+            info.uname = ""
+            info.gname = ""
+            tf.addfile(info, io.BytesIO(data))
+    return tar_path
 
 
 def find_iscc() -> str | None:
@@ -205,13 +255,20 @@ def compile_inno(iscc_path: str, version: str, stage_dir: Path) -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build Path of Assistant Windows release assets.")
+    default_platform = "windows" if sys.platform == "win32" else "linux"
+    parser = argparse.ArgumentParser(description="Build Path of Assistant release assets.")
+    parser.add_argument(
+        "--platform",
+        choices=("windows", "linux", "all"),
+        default=default_platform,
+        help=f"Target release assets to build (default: {default_platform}).",
+    )
     parser.add_argument("--build-frontend", action="store_true", help="Run npm run build before packaging.")
     parser.add_argument("--require-inno", action="store_true", help="Fail if Inno Setup (ISCC.exe) is not found.")
     args = parser.parse_args()
 
     version = read_app_version()
-    print(f"Building Path of Assistant v{version} release package...")
+    print(f"Building Path of Assistant v{version} release package ({args.platform})...")
 
     if args.build_frontend:
         print("Building static frontend...")
@@ -220,22 +277,28 @@ def main() -> int:
     stage_dir, staged_files = stage_bundle()
     print(f"Staged {len(staged_files)} files into {stage_dir}")
 
-    zip_path = create_zip(stage_dir)
-    zip_mb = zip_path.stat().st_size / (1024 * 1024)
-    print(f"Created {zip_path} ({zip_mb:.2f} MB)")
+    if args.platform in ("linux", "all"):
+        tar_path = create_tar_gz(stage_dir)
+        tar_mb = tar_path.stat().st_size / (1024 * 1024)
+        print(f"Created {tar_path} ({tar_mb:.2f} MB)")
 
-    iscc = find_iscc()
-    if iscc:
-        print(f"Compiling Inno Setup installer with {iscc}...")
-        exe_path = compile_inno(iscc, version, stage_dir)
-        exe_mb = exe_path.stat().st_size / (1024 * 1024)
-        print(f"Created {exe_path} ({exe_mb:.2f} MB)")
-    elif args.require_inno:
-        print("ERROR: Inno Setup 6 (ISCC.exe) not found.", file=sys.stderr)
-        return 1
-    else:
-        print("Note: Inno Setup (ISCC.exe) not installed locally; skipped PathOfAssistant-Setup.exe.")
-        print("      Install Inno Setup 6 or run the GitHub Release workflow to build the .exe.")
+    if args.platform in ("windows", "all"):
+        zip_path = create_zip(stage_dir)
+        zip_mb = zip_path.stat().st_size / (1024 * 1024)
+        print(f"Created {zip_path} ({zip_mb:.2f} MB)")
+
+        iscc = find_iscc()
+        if iscc:
+            print(f"Compiling Inno Setup installer with {iscc}...")
+            exe_path = compile_inno(iscc, version, stage_dir)
+            exe_mb = exe_path.stat().st_size / (1024 * 1024)
+            print(f"Created {exe_path} ({exe_mb:.2f} MB)")
+        elif args.require_inno:
+            print("ERROR: Inno Setup 6 (ISCC.exe) not found.", file=sys.stderr)
+            return 1
+        else:
+            print("Note: Inno Setup (ISCC.exe) not installed locally; skipped PathOfAssistant-Setup.exe.")
+            print("      Install Inno Setup 6 or run the GitHub Release workflow to build the .exe.")
 
     return 0
 

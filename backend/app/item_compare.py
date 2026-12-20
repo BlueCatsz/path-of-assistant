@@ -454,6 +454,11 @@ class SlotOverrideError(ValueError):
 # weapon block; ``code`` is the machine-readable part.
 CHARACTER_UNAVAILABLE_MESSAGES: dict[str, str] = {
     "pob2_not_installed": "Path of Building 2 was not found on this PC, so character DPS cannot be calculated.",
+    "luajit_not_installed": (
+        "Path of Building 2 was found, but LuaJIT (libluajit-5.1) is not installed on this system. "
+        "Install libluajit-5.1 (e.g. apt install libluajit-5.1-2, pacman -S luajit, or dnf install luajit) "
+        "to calculate character DPS."
+    ),
     "no_build": "No build is loaded in this session, so there is no character to calculate.",
     "not_pob2_build": (
         "This session's build is not a PoB2 build (for example a Mobalytics guide), so PoB2 cannot "

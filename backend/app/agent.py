@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -1316,11 +1317,16 @@ def _build_resumed_prompt(
     return "\n\n---\n\n".join(parts)
 
 
+def _cli_subprocess_kwargs() -> dict[str, Any]:
+    return {"start_new_session": True} if sys.platform != "win32" else {}
+
+
 def _kill_cli(proc: asyncio.subprocess.Process) -> None:
     """End a CLI and everything it started.
 
     On Windows npm CLIs start through a ``.cmd`` shim: killing the shim alone leaves the real CLI
-    running and using quota, so the whole process tree is ended.
+    running and using quota, so the whole process tree is ended. On POSIX, if the CLI was started
+    in its own session, kill its process group.
     """
     if sys.platform == "win32":
         try:
@@ -1332,6 +1338,13 @@ def _kill_cli(proc: asyncio.subprocess.Process) -> None:
             )
         except (OSError, subprocess.SubprocessError):
             logger.warning("taskkill failed; ending only the CLI's own process", exc_info=True)
+    else:
+        try:
+            pgid = os.getpgid(proc.pid)
+            if pgid != os.getpgrp():
+                os.killpg(pgid, signal.SIGKILL)
+        except (OSError, AttributeError):
+            pass
     try:
         proc.kill()
     except ProcessLookupError:
@@ -1374,6 +1387,7 @@ async def _run_agy_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
 
@@ -1512,6 +1526,7 @@ async def _run_qwen_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         assert proc.stdin is not None
@@ -1674,6 +1689,7 @@ async def _run_codex_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         assert proc.stdin is not None
@@ -1835,6 +1851,7 @@ async def _run_claude_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         assert proc.stdin is not None
@@ -2006,6 +2023,7 @@ async def _run_opencode_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env=env,
         )
         assert proc.stdin is not None
@@ -2174,6 +2192,7 @@ async def _run_cursor_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         assert proc.stdin is not None
@@ -2312,6 +2331,7 @@ async def _run_copilot_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         assert proc.stdin is not None
@@ -2404,6 +2424,7 @@ async def _run_amp_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         assert proc.stdin is not None
@@ -2553,6 +2574,7 @@ async def _run_goose_turn(
             stderr=asyncio.subprocess.PIPE,
             limit=CLI_STREAM_READ_LIMIT,
             cwd=str(BACKEND_DIR),
+            **_cli_subprocess_kwargs(),
             env=env,
         )
         assert proc.stdin is not None

@@ -310,6 +310,11 @@ def _replace_files(stage: Path, backup: Path, root: Path) -> set[str]:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 tmp_target = target.with_name(target.name + ".poa_tmp")
                 shutil.copy2(stage / rel, tmp_target)
+                if os.name != "nt" and rel.endswith(".sh"):
+                    try:
+                        os.chmod(tmp_target, tmp_target.stat().st_mode | 0o755)
+                    except OSError:
+                        pass
                 os.replace(tmp_target, target)
             changed.add(rel)
     except OSError as exc:

@@ -3,7 +3,10 @@
 > **Windows users (easiest way — no terminal, Git, or Node.js):**
 > Download **[`PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)**, double-click it (if Windows shows *"Windows protected your PC"*, click **More info → Run anyway**), sign in with your free Google account when your browser opens, and launch from the Desktop icon. It installs to `%LOCALAPPDATA%\PathOfAssistant` without admin rights.
 >
-> Use the guide below for **macOS / Linux**, **MCP Server only**, **other AI CLIs**, or setting up from source with an AI coding agent.
+> **Linux users (easiest way — no Git or Node.js):**
+> Run `curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-linux.sh | bash` (or extract **[`PathOfAssistant-linux.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz)** and run `./installer/setup.sh`). It installs to `~/.local/share/PathOfAssistant` without sudo and adds an Applications menu shortcut. For PoB2 Item Ratings / Upgrades / character DPS on Linux, install `libluajit-5.1-2` (Debian/Ubuntu) or `luajit` (Arch/Fedora).
+>
+> Use the guide below for **macOS**, **MCP Server only**, **other AI CLIs**, or setting up from source with an AI coding agent.
 
 > **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / OpenCode):**
 > Read this file from top to bottom and execute every step in order for the user's operating system.
@@ -267,7 +270,17 @@ Stop background server:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\stop_app.ps1
 ```
 
-### macOS / Linux
+### Linux (Launcher Scripts)
+```bash
+chmod +x ./launch_app.sh ./stop_app.sh
+./launch_app.sh
+```
+Stop background server:
+```bash
+./stop_app.sh
+```
+
+### macOS / Manual Server Run
 ```bash
 cd backend
 ./.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765

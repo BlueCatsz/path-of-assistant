@@ -61,6 +61,7 @@ function AbortSubScript() end
 function IsSubScriptRunning() return false end
 function GetSubScript() end
 function LoadModule(fileName, ...)
+	fileName = fileName:gsub("\\", "/")
 	if not fileName:match("%.lua") then fileName = fileName .. ".lua" end
 	local func, err = loadfile(fileName)
 	if func then return func(...) end
@@ -72,6 +73,7 @@ function PCall(func, ...)
 	return ret[2]
 end
 function PLoadModule(fileName, ...)
+	fileName = fileName:gsub("\\", "/")
 	if not fileName:match("%.lua") then fileName = fileName .. ".lua" end
 	local func, err = loadfile(fileName)
 	if func then return PCall(func, ...) end
@@ -93,9 +95,35 @@ function GetCloudProvider() return nil end
 
 arg = arg or { }
 
+-- Pure-Lua fallback for lua-utf8 when running headless on Linux/macOS without the C module.
+-- PoB2 only calls lua-utf8 for number formatting (Common.lua) and edit-box cursor movement.
+local _utf8_fallback = {
+	reverse = string.reverse,
+	gsub = string.gsub,
+	find = string.find,
+	sub = string.sub,
+	match = string.match,
+	len = function(s) return #s end,
+	lower = string.lower,
+	upper = string.upper,
+	byte = string.byte,
+	char = string.char,
+	next = function(s, i, step)
+		step = step or 1
+		local pos = (i or 1) + step
+		if pos < 1 or pos > #s + 1 then return nil end
+		return pos
+	end,
+}
+
 local l_require = require
 function require(name)
 	if name == "lcurl.safe" or name == "lcurl" then return nil end
+	if name == "lua-utf8" then
+		local ok, mod = pcall(l_require, name)
+		if ok and mod then return mod end
+		return _utf8_fallback
+	end
 	return l_require(name)
 end
 

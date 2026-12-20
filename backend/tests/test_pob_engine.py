@@ -225,6 +225,7 @@ def test_equip_uses_the_same_failure_policy_as_compare(monkeypatch, tmp_path: Pa
 
     engine = PobEngine()
     monkeypatch.setattr(engine_mod, "find_pob2_install", lambda: tmp_path)
+    monkeypatch.setattr(engine_mod, "has_luajit_runtime", lambda _d=None: True)
     monkeypatch.setattr(engine, "_ensure_started", lambda: None)
     sent: list[dict] = []
     replies: list[dict] = []
@@ -308,6 +309,7 @@ def test_engine_backs_off_after_repeated_failures(monkeypatch, tmp_path: Path):
 
     engine = PobEngine()
     monkeypatch.setattr(engine_mod, "find_pob2_install", lambda: tmp_path)
+    monkeypatch.setattr(engine_mod, "has_luajit_runtime", lambda _d=None: True)
     calls = {"n": 0}
 
     def broken_start():
@@ -457,6 +459,7 @@ def test_engine_keeps_the_workers_error_text(monkeypatch, tmp_path: Path, caplog
 
     engine = PobEngine()
     monkeypatch.setattr(engine_mod, "find_pob2_install", lambda: tmp_path)
+    monkeypatch.setattr(engine_mod, "has_luajit_runtime", lambda _d=None: True)
     monkeypatch.setattr(engine, "_ensure_started", lambda: None)
     replies = [{"ok": True}, {"ok": False, "error": "PoB2 could not read this item."}]
     monkeypatch.setattr(engine, "_request", lambda payload, timeout: replies.pop(0))
@@ -482,6 +485,7 @@ def test_engine_says_why_it_is_unavailable(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(engine_mod, "find_pob2_install", lambda: None)
     assert engine.unavailable_reason() == {"code": "pob2_not_installed"}
     monkeypatch.setattr(engine_mod, "find_pob2_install", lambda: tmp_path)
+    monkeypatch.setattr(engine_mod, "has_luajit_runtime", lambda _d=None: True)
     assert engine.unavailable_reason() is None
 
     def broken_start():

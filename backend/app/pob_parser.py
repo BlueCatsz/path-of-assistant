@@ -974,6 +974,33 @@ def read_build_xml(loaded_build: dict[str, Any] | None) -> str | None:
     return None
 
 
+def _get_linux_documents_dirs() -> list[Path]:
+    """Read XDG_DOCUMENTS_DIR from ~/.config/user-dirs.dirs (handles localized Linux Documents folders)."""
+    if sys.platform == "win32":
+        return []
+    home = Path.home()
+    xdg_config = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
+    user_dirs = xdg_config / "user-dirs.dirs"
+    if not user_dirs.is_file():
+        return []
+    dirs: list[Path] = []
+    try:
+        for line in user_dirs.read_text(encoding="utf-8", errors="ignore").splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("XDG_DOCUMENTS_DIR="):
+                continue
+            raw = stripped.split("=", 1)[1].strip().strip('"').strip("'")
+            if raw.startswith("$HOME/"):
+                dirs.append(home / raw[len("$HOME/"):])
+            elif raw == "$HOME":
+                dirs.append(home)
+            elif raw:
+                dirs.append(Path(os.path.expandvars(raw)).expanduser())
+    except OSError:
+        pass
+    return dirs
+
+
 def find_local_pob2_builds() -> list[dict[str, Any]]:
     """Find saved Path of Building 2 .xml build files across OS-localized Documents and PoB2 folders."""
     home = Path.home()
@@ -982,10 +1009,15 @@ def find_local_pob2_builds() -> list[dict[str, Any]]:
     # Optional explicit override via env var
     custom_dir = os.environ.get("POB2_BUILDS_DIR", "").strip()
     if custom_dir:
-        candidate_dirs.append(Path(os.path.expandvars(custom_dir)))
+        candidate_dirs.append(Path(os.path.expandvars(custom_dir)).expanduser())
 
     # Real Windows Documents folder(s) (handles Turkish 'Belgeler', German 'Dokumente', OneDrive, etc.)
     for docs_dir in _get_windows_documents_dirs():
+        candidate_dirs.append(docs_dir / "Path of Building (PoE2)" / "Builds")
+        candidate_dirs.append(docs_dir / "Path of Building Community (PoE2)" / "Builds")
+
+    # Localized Linux XDG Documents folder(s)
+    for docs_dir in _get_linux_documents_dirs():
         candidate_dirs.append(docs_dir / "Path of Building (PoE2)" / "Builds")
         candidate_dirs.append(docs_dir / "Path of Building Community (PoE2)" / "Builds")
 
@@ -1004,6 +1036,23 @@ def find_local_pob2_builds() -> list[dict[str, Any]]:
     if appdata:
         candidate_dirs.append(Path(appdata) / "Path of Building Community (PoE2)" / "Builds")
         candidate_dirs.append(Path(appdata) / "Path of Building (PoE2)" / "Builds")
+
+    # Linux Flatpak / Rusty Path of Building / Wine default prefix paths
+    if sys.platform != "win32":
+        xdg_data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
+        flatpak_data = home / ".var" / "app" / "community.pathofbuilding.PathOfBuilding" / "data"
+        user = os.environ.get("USER") or home.name
+        candidate_dirs.extend(
+            [
+                flatpak_data / "Path of Building (PoE2)" / "Builds",
+                flatpak_data / "Path of Building Community (PoE2)" / "Builds",
+                flatpak_data / "RustyPathOfBuilding2" / "Builds",
+                xdg_data / "RustyPathOfBuilding2" / "Builds",
+                home / ".local" / "share" / "RustyPathOfBuilding2" / "Builds",
+                home / ".wine" / "drive_c" / "users" / user / "Documents" / "Path of Building (PoE2)" / "Builds",
+                home / ".wine" / "drive_c" / "users" / user / "Documents" / "Path of Building Community (PoE2)" / "Builds",
+            ]
+        )
 
     found: list[dict[str, Any]] = []
     seen: set[str] = set()

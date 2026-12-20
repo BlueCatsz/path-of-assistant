@@ -2,9 +2,11 @@
 
 ``PobEngine`` keeps one ``worker.py`` process alive with PoB2 booted and the
 current build loaded, so a Ctrl+C compare costs a few milliseconds. ``equip_item``
-puts an item into a slot and returns the updated build XML (see headless.lua ``poa_equip``). When PoB2
-is not installed (or not on Windows) every call returns ``None`` and the
-overlay falls back to its weapon-only comparison.
+puts an item into a slot and returns the updated build XML (see headless.lua ``poa_equip``).
+Supports Windows (PoB2's bundled ``lua51.dll``) and Linux/macOS (Rusty Path of Building,
+Flatpak, Wine/Proton, or source installs using system ``libluajit-5.1``). When PoB2
+or LuaJIT is not installed every call returns ``None`` and the overlay falls back
+to its weapon-only comparison.
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ import time
 import unicodedata
 from pathlib import Path
 from typing import Any
+
+from app.pob_engine.worker import find_luajit_library
 
 logger = logging.getLogger(__name__)
 
@@ -54,27 +58,73 @@ def _configured_install_dir() -> str:
         return ""
 
 
+def _is_valid_pob2_dir(path: Path) -> bool:
+    if not ((path / "Launch.lua").is_file() and (path / "Modules").is_dir()):
+        return False
+    if sys.platform == "win32":
+        return (path / "lua51.dll").is_file()
+    return True
+
+
+def _linux_pob2_candidates() -> list[Path]:
+    home = Path.home()
+    xdg_data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
+    user = os.environ.get("USER") or home.name
+    candidates = [
+        xdg_data / "RustyPathOfBuilding2",
+        home / ".local" / "share" / "RustyPathOfBuilding2",
+        home / ".var" / "app" / "community.pathofbuilding.PathOfBuilding" / "data" / "RustyPathOfBuilding2",
+        home / ".var" / "app" / "community.pathofbuilding.PathOfBuilding" / "data" / "Path of Building Community (PoE2)",
+        home / ".var" / "app" / "community.pathofbuilding.PathOfBuilding" / "data" / "Path of Building (PoE2)",
+        xdg_data / "Path of Building Community (PoE2)",
+        xdg_data / "Path of Building (PoE2)",
+        home / ".wine" / "drive_c" / "users" / user / "AppData" / "Roaming" / "Path of Building Community (PoE2)",
+        home / ".wine" / "drive_c" / "ProgramData" / "Path of Building Community (PoE2)",
+    ]
+    return candidates
+
+
 def find_pob2_install() -> Path | None:
-    """Locate a Path of Building 2 install that ships its LuaJIT runtime."""
-    if sys.platform != "win32":
-        return None
+    """Locate a Path of Building 2 install (Windows PoB2, Linux Rusty PoB / Flatpak / Wine, or custom)."""
     candidates: list[Path] = []
     for custom in (_configured_install_dir(), os.environ.get("POB2_INSTALL_DIR", "").strip()):
         if custom:
-            candidates.append(Path(custom))
-    for env_name, sub in (
-        ("APPDATA", "Path of Building Community (PoE2)"),
-        ("LOCALAPPDATA", "Programs/Path of Building Community (PoE2)"),
-        ("PROGRAMDATA", "Path of Building Community (PoE2)"),
-        ("PROGRAMFILES", "Path of Building Community (PoE2)"),
-    ):
-        base = os.environ.get(env_name)
-        if base:
-            candidates.append(Path(base) / sub)
+            candidates.append(Path(custom).expanduser())
+
+    if sys.platform == "win32":
+        for env_name, sub in (
+            ("APPDATA", "Path of Building Community (PoE2)"),
+            ("LOCALAPPDATA", "Programs/Path of Building Community (PoE2)"),
+            ("PROGRAMDATA", "Path of Building Community (PoE2)"),
+            ("PROGRAMFILES", "Path of Building Community (PoE2)"),
+        ):
+            base = os.environ.get(env_name)
+            if base:
+                candidates.append(Path(base) / sub)
+    elif sys.platform.startswith("linux"):
+        candidates.extend(_linux_pob2_candidates())
+    elif sys.platform == "darwin":
+        home = Path.home()
+        candidates.extend([
+            home / "Library" / "Application Support" / "RustyPathOfBuilding2",
+            home / "Library" / "Application Support" / "Path of Building Community (PoE2)",
+        ])
+
     for path in candidates:
-        if (path / "lua51.dll").is_file() and (path / "Launch.lua").is_file() and (path / "Modules").is_dir():
+        if _is_valid_pob2_dir(path):
             return path
+        if sys.platform != "win32":
+            src = path / "src"
+            if _is_valid_pob2_dir(src):
+                return src
     return None
+
+
+def has_luajit_runtime(install_dir: Path | None = None) -> bool:
+    """True when LuaJIT can be loaded for ``install_dir`` on this OS."""
+    if sys.platform == "win32":
+        return install_dir is not None
+    return find_luajit_library(install_dir) is not None
 
 
 _ASCII_FOLD = str.maketrans({
@@ -218,20 +268,25 @@ class PobEngine:
 
     # -- public API -----------------------------------------------------------
     def available(self) -> bool:
-        return time.monotonic() >= self._disabled_until and find_pob2_install() is not None
+        if time.monotonic() < self._disabled_until:
+            return False
+        install = find_pob2_install()
+        return install is not None and has_luajit_runtime(install)
 
     def paused_for_s(self) -> float:
         """Seconds left of the pause after repeated failures (0 when the engine is not paused)."""
         return max(0.0, self._disabled_until - time.monotonic())
 
     def unavailable_reason(self) -> dict[str, Any] | None:
-        """Why ``available()`` is False: ``{"code": "pob2_not_installed"}`` or
-        ``{"code": "engine_paused", "retry_in_s": <seconds>, "error": <last error>}``; None when available."""
+        """Why ``available()`` is False: ``pob2_not_installed``, ``luajit_not_installed``, or ``engine_paused``."""
         paused = self.paused_for_s()
         if paused > 0:
             return {"code": "engine_paused", "retry_in_s": int(paused + 0.999), "error": self.last_error}
-        if find_pob2_install() is None:
+        install = find_pob2_install()
+        if install is None:
             return {"code": "pob2_not_installed"}
+        if not has_luajit_runtime(install):
+            return {"code": "luajit_not_installed"}
         return None
 
     def _back_off(self, reason: object) -> None:

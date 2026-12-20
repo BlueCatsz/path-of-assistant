@@ -1,0 +1,2 @@
+# Keep shell scripts with LF line endings on every OS (including Windows builds)
+*.sh text eol=lf
