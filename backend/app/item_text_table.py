@@ -290,6 +290,11 @@ _ENGLISH_VALUE_WORDS = {"augmented", "fire", "cold", "lightning", "chaos", "phys
 _RARITIES = {"Normal", "Magic", "Rare", "Unique"}
 
 
+def available_languages() -> list[str]:
+    """Languages with a generated game text table (``data/item_text_<language>.json``)."""
+    return sorted(path.stem[len("item_text_"):] for path in DATA_DIR.glob("item_text_*.json"))
+
+
 @lru_cache(maxsize=4)
 def load_table(language: str = "turkish") -> ItemTextTable | None:
     path = DATA_DIR / f"item_text_{language.lower()}.json"

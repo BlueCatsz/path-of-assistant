@@ -242,6 +242,12 @@ def test_game_client_class_names_find_the_same_slot_as_english():
     for local, english in load_table().item_classes.items():
         assert infer_candidate_slots({"item_class": local}) == infer_candidate_slots({"item_class": english}), local
 
+    # Spanish client: the class names find the equipped slot too ('Cascos' -> 'Helmets' -> helmet)
+    assert infer_candidate_slots({"item_class": "Cascos"}) == ["helmet"]
+    assert infer_candidate_slots({"item_class": "Botas"}) == ["boots"]
+    assert infer_candidate_slots({"item_class": "Anillos"}) == ["leftRing", "rightRing"]
+    assert infer_candidate_slots({"item_class": "Armaduras corporales"}) == ["body"]
+
 
 def test_infer_candidate_slots():
     assert infer_candidate_slots({"item_class": "Bows"}) == ["mainHand"]

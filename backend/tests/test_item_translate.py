@@ -485,3 +485,55 @@ def test_magic_weapon_whose_damage_fits_no_base_is_rejected():
     result = translate_item_offline(_magic_cultist_bow("Emilim Kuvvetlendiren Tarikatçı Yayı", "122-137"))
     assert not result["ok"]
     assert "'Cultist Bow'" in result["error"]
+
+
+SPANISH_HELM = """Clase de objeto: Cascos
+Rareza: Raro
+Yelmo reforzado
+--------
+Calidad: +20%
+Armadura: 154 (aumentado)
+--------
+Nivel: 12
+--------
++52(28-56) a la armadura
++7(6-10)% a la resistencia al rayo
+"""
+
+
+def test_detects_the_client_language_of_a_copy():
+    from app.item_translate import detect_language
+
+    assert detect_language(SPANISH_HELM) == "spanish"
+    assert detect_language(TURKISH_HELM) == "turkish"
+    assert detect_language(ENGLISH_HELM) is None
+
+
+def test_spanish_item_translates_without_the_cli():
+    from app.item_translate import translate_item_offline
+
+    result = translate_item_offline(SPANISH_HELM)
+    assert result["ok"] is True, result
+    assert result["source"] == "game data"
+    assert result["text"] == (
+        "Item Class: Helmets\nRarity: Rare\nGuarded Helm\n--------\nQuality: +20%\n"
+        "Armour: 154 (augmented)\n--------\nLevel: 12\n--------\n+52(28-56) to Armour\n"
+        "+7(6-10)% to Lightning Resistance"
+    )
+
+
+def test_spanish_item_goes_through_the_public_api_without_the_cli():
+    import asyncio
+
+    from app.item_translate import translate_item_to_english
+
+    calls: list[str] = []
+    out = asyncio.run(translate_item_to_english(SPANISH_HELM, runner=_runner("x", calls)))
+    assert out["ok"] is True and out["source"] == "game data" and calls == []
+
+
+def test_unknown_spanish_line_is_reported():
+    from app.item_translate import translate_item_offline
+
+    out = translate_item_offline(SPANISH_HELM + "Una línea completamente inventada\n")
+    assert out["ok"] is False and out["unknown"] == ["Una línea completamente inventada"]

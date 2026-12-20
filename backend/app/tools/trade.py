@@ -285,10 +285,16 @@ async def load_trade_data(
 _TURKISH_PLURAL_RE = re.compile(r"(ler|lar)$")
 
 
-def _game_table():
-    from app.item_text_table import load_table
+def _game_tables():
+    """Every client-language game text table, so a Spanish or Turkish query both translate."""
+    from app.item_text_table import available_languages, load_table
 
-    return load_table("turkish")
+    return [t for t in (load_table(lang) for lang in available_languages()) if t is not None]
+
+
+def _game_table():
+    tables = _game_tables()
+    return tables[0] if tables else None
 
 
 def _tr_key(text: str) -> str:
@@ -302,33 +308,31 @@ def _tr_key(text: str) -> str:
 
 @lru_cache(maxsize=4)
 def _name_maps(table_id: int) -> dict[str, dict[str, str]]:
-    table = _game_table()
-    return {
-        "category": {_tr_key(k): v for k, v in table.item_classes.items()},
-        "item": {**{_tr_key(k): v for k, v in table.base_types.items()},
-                 **{_tr_key(k): v for k, v in table.words.items()}},
-    }
+    category: dict[str, str] = {}
+    item: dict[str, str] = {}
+    for table in _game_tables():
+        category.update({_tr_key(k): v for k, v in table.item_classes.items()})
+        item.update({_tr_key(k): v for k, v in table.base_types.items()})
+        item.update({_tr_key(k): v for k, v in table.words.items()})
+    return {"category": category, "item": item}
 
 
 def translate_game_mod(text: str) -> str | None:
-    """'Maksimum cana +60' -> '+60 to maximum Life', using the Turkish client's own templates."""
-    table = _game_table()
-    if table is None:
-        return None
+    """'Maksimum cana +60' -> '+60 to maximum Life', using the client language's own templates."""
     # The client writes signed percentages as '%+30'; people often type '+%30'.
     for variant in dict.fromkeys((text, text.replace("+%", "%+"), text.replace("-%", "%-"))):
-        english = table.mod_line(variant)
-        if english and english != variant:
-            return english
+        for table in _game_tables():
+            english = table.mod_line(variant)
+            if english and english != variant:
+                return english
     return None
 
 
 def translate_game_name(text: str, kind: str) -> str | None:
-    """Turkish item class ('Yüzük'), unique name ('Yeşildiş') or base type -> English."""
-    table = _game_table()
-    if table is None:
+    """Item class ('Yüzük', 'Anillo'), unique name or base type in any known client language -> English."""
+    if not _game_tables():
         return None
-    mapping = _name_maps(id(table))["category" if kind == "category" else "item"]
+    mapping = _name_maps(id(text))["category" if kind == "category" else "item"]
     key = _tr_key(text)
     for candidate in dict.fromkeys((key, _TURKISH_PLURAL_RE.sub("", key))):
         if candidate in mapping:
