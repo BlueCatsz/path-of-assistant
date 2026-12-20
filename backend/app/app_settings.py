@@ -46,6 +46,7 @@ CLI_LABELS = {
     "qwen": "Qwen Code",
     "amp": "Amp",
     "goose": "Goose",
+    "ollama": "Ollama / Local OpenAI",
 }
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,119}")
 
@@ -95,7 +96,14 @@ def apply_saved_cli_choices() -> None:
 
 
 def _cli_installed(provider: str) -> bool:
-    return bool(shutil.which(get_settings().cli_bin_for(provider)))
+    settings = get_settings()
+    if shutil.which(settings.cli_bin_for(provider)):
+        return True
+    if provider == "ollama":
+        from app.local_llm import is_local_llm_reachable
+
+        return is_local_llm_reachable(settings.ollama_base_url)
+    return False
 
 
 def _cli_changes(patch: SettingsPatch) -> dict[str, Any]:

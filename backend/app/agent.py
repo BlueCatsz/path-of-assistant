@@ -196,11 +196,19 @@ def _plan_cli_attempts(
             model, route_reason = settings.selected_models[provider], "Manual"
         else:
             model, route_reason = select_model(user_message, mode, sources_mode=sources_mode, provider=provider)
+        bin_path = shutil.which(cli_bin)
+        if not bin_path and provider == "ollama":
+            from app.local_llm import is_local_llm_reachable
+
+            if is_local_llm_reachable(settings.ollama_base_url):
+                bin_path = settings.ollama_base_url
+        elif bin_path and provider == "ollama":
+            bin_path = settings.ollama_base_url
         attempts.append(
             {
                 "provider": provider,
                 "cli_bin": cli_bin,
-                "bin_path": shutil.which(cli_bin),
+                "bin_path": bin_path,
                 "model": model,
                 "route_reason": route_reason,
             }
@@ -1348,7 +1356,29 @@ def _language_directive(latest_user_text: str) -> str:
     return "Answer in the same language as the user's latest message."
 
 
+OLLAMA_SYSTEM_PROMPT = """You are an expert Path of Exile 2 (PoE 2) build strategist, mechanics specialist, and gear advisor.
+
+## Your Deterministic PoE 2 Tools
+Use the provided native function tools directly (do NOT output shell commands or fake tool calls):
+- `poe2_tree_search`, `poe2_tree_path`, `poe2_tree_nearby`: 5,422-node PoE 2 passive tree search & exact BFS routes. Always pass the `Allocated node ids` from the build context when loaded.
+- `poe2_wiki_search`, `poe2_wiki_page`, `poe2_query_items`, `poe2_query_skills`: official `poe2wiki.net` MediaWiki & Cargo data.
+- `poe2_search_gems`: skill & support gems from the user's installed PoB2 (use `for_skill` to list only legal supports).
+- `poe2_pob_build_section`: raw section (`Items`, `Skills`, `Tree`, `Config`, `Build`, `Notes`) from the loaded build's `PoB2 build id`.
+- `poe2_trade_search_link`: build exact `pathofexile.com/trade2` search URLs using official stat IDs. Copy returned `url` verbatim; never hand-write trade URLs or stat IDs. Never present a link as complete if `unresolved` is non-empty.
+- If `poe2_trade_price` is unavailable or returns `price_check_disabled`, use `poe2_trade_search_link` and never guess prices.
+
+## Strict Rules
+- Never confuse PoE 1 with PoE 2 mechanics.
+- Trust deterministic DPS numbers, resistances, overcaps, Spirit, attributes, and passive path point totals from the build context and tools — never redo weapon DPS math mentally.
+- Respond in the same language as the user's latest message, keeping official PoE 2 item, skill, ascendancy, passive node, and league names in English.
+- Include clickable Markdown links to sources you used.
+- {no_working_notes}
+"""
+
+
 def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
+    if provider == "ollama":
+        return OLLAMA_SYSTEM_PROMPT.format(no_working_notes=_NO_WORKING_NOTES).strip()
     mobalytics_hint = (
         ", and especially `site:mobalytics.gg/poe-2/builds` since **+ Mobalytics** mode is ACTIVE (compare against Mobalytics meta builds!)"
         if sources_mode == "full"
@@ -1360,6 +1390,53 @@ def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
         mobalytics_hint=mobalytics_hint,
         **_CLI_TOOL_NAMES.get(provider, _GENERIC_TOOL_NAMES),
     ).strip()
+
+
+def _build_ollama_messages(
+    history: list[dict[str, str]],
+    sources_mode: str,
+    character_memory: dict[str, Any] | None = None,
+    loaded_build: dict[str, Any] | None = None,
+    precomputed_blocks: list[str] | None = None,
+    max_prior_turns: int = 8,
+    max_turn_chars: int = 2000,
+) -> list[dict[str, Any]]:
+    """Build KV-cache-stable OpenAI messages for local LLMs (Ollama / llama.cpp).
+
+    Ordering puts the static system prompt first, stable build/memory context second,
+    prior conversation turns next, and volatile precomputed data + latest user message last.
+    """
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": _build_system_prompt(sources_mode, "ollama")}
+    ]
+    ctx_parts: list[str] = []
+    mem_block = _format_character_memory(character_memory)
+    if mem_block:
+        ctx_parts.append(mem_block)
+    build_block = _format_compact_build(loaded_build)
+    if build_block:
+        ctx_parts.append(build_block)
+    if ctx_parts:
+        messages.append({"role": "system", "content": "\n\n---\n\n".join(ctx_parts)})
+
+    prior = history[:-1][-max_prior_turns:]
+    for msg in prior:
+        role = "assistant" if msg.get("role") == "assistant" else "user"
+        content = str(msg.get("content") or "").strip()
+        if not content:
+            continue
+        if len(content) > max_turn_chars:
+            content = content[: max_turn_chars - 16].rstrip() + " ... [trimmed]"
+        messages.append({"role": role, "content": content})
+
+    latest_user_text = str(history[-1].get("content") or "")
+    user_parts: list[str] = []
+    if precomputed_blocks:
+        user_parts.append("## PRECOMPUTED DETERMINISTIC DATA\n" + "\n\n".join(precomputed_blocks))
+    user_parts.append(latest_user_text)
+    user_parts.append(_language_directive(latest_user_text))
+    messages.append({"role": "user", "content": "\n\n---\n\n".join(user_parts)})
+    return messages
 
 
 def _build_fresh_prompt(
@@ -2810,17 +2887,21 @@ async def _stream_cli_attempt(
     image_paths: list[str] | None,
     collected_tokens: list[str],
     state: dict[str, Any],
+    messages: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Run one CLI turn, forwarding tokens/status and recording ok/error/usage in ``state``."""
-    async for ev in _run_cli_turn(
-        provider=provider,
-        bin_path=bin_path,
-        model=model,
-        prompt=prompt,
-        timeout_seconds=timeout_seconds,
-        conversation_id=conversation_id,
-        image_paths=image_paths or None,
-    ):
+    call_kwargs: dict[str, Any] = {
+        "provider": provider,
+        "bin_path": bin_path,
+        "model": model,
+        "prompt": prompt,
+        "timeout_seconds": timeout_seconds,
+        "conversation_id": conversation_id,
+        "image_paths": image_paths or None,
+    }
+    if messages is not None:
+        call_kwargs["messages"] = messages
+    async for ev in _run_cli_turn(**call_kwargs):
         etype = ev.get("type")
         if etype == "token":
             collected_tokens.append(ev["text"])
@@ -2853,7 +2934,24 @@ async def _run_cli_turn(
     timeout_seconds: int,
     conversation_id: str | None = None,
     image_paths: list[str] | None = None,
+    messages: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
+    if provider == "ollama":
+        from app.local_llm import run_ollama_turn
+
+        settings = get_settings()
+        async for ev in run_ollama_turn(
+            bin_path or settings.ollama_base_url,
+            model=model,
+            prompt=prompt,
+            messages=messages,
+            api_key=settings.ollama_api_key,
+            timeout_seconds=timeout_seconds,
+            use_tools=(messages is not None),
+        ):
+            yield ev
+        return
+
     kwargs: dict[str, Any] = {
         "model": model,
         "prompt": prompt,
@@ -3559,9 +3657,21 @@ async def _answer_chat_turn(
                 prompt = _fresh_prompt(att_provider)
 
             state: dict[str, Any] = {}
+            ollama_messages = (
+                _build_ollama_messages(
+                    history,
+                    sources_mode=sources_mode,
+                    character_memory=char_mem,
+                    loaded_build=loaded_build,
+                    precomputed_blocks=precomputed_blocks,
+                )
+                if att_provider == "ollama"
+                else None
+            )
             async for ev in _stream_cli_attempt(
                 att_provider, attempt["bin_path"], att_model, prompt, cli_timeout,
                 att_conv_id if use_resume else None, saved_image_paths, collected_tokens, state,
+                messages=ollama_messages,
             ):
                 yield ev
 

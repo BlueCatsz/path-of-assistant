@@ -89,6 +89,15 @@ def list_cli_models(provider: str) -> ModelList:
         return list(cached[1])
 
     settings = get_settings()
+    if provider == "ollama":
+        from app.local_llm import list_local_llm_models
+
+        models = list_local_llm_models(settings.ollama_base_url, api_key=settings.ollama_api_key)
+        if models:
+            _cache[provider] = (now, models)
+            return list(models)
+        return _unique([(m, m) for m in settings.cli_models_for(provider).values()])
+
     bin_path = shutil.which(settings.cli_bin_for(provider))
     if bin_path and provider in _LISTERS:
         args, parse = _LISTERS[provider]

@@ -1,0 +1,594 @@
+"""Zero-dependency OpenAI-compatible local LLM provider (Ollama, llama.cpp / llama-server, etc.).
+
+Talks directly to ``{OLLAMA_BASE_URL}/chat/completions`` via ``httpx`` (already a core backend
+dependency), streams assistant tokens, and dispatches native tool calls in-process against the
+existing deterministic PoE 2 tools (passive tree, wiki/Cargo, gems, raw PoB2 sections, trade links,
+and opt-in rate-limited price checks).
+
+Prompt ordering keeps the static system prompt strictly in message[0] so local engines (Ollama,
+llama.cpp) and OpenAI-compatible servers can reuse KV-cache prefixes across turns.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import AsyncGenerator
+from typing import Any
+
+import httpx
+
+from app.passive_tree import get_passive_tree
+from app.pob_details import build_section
+from app.pob_gems import search_gems
+from app.tools import trade_price
+from app.tools.trade import build_trade_search_link
+from app.tools.wiki import (
+    get_poe2_wiki_page,
+    query_poe2_items,
+    query_poe2_skills,
+    search_poe2_wiki,
+)
+
+logger = logging.getLogger(__name__)
+
+MAX_TOOL_ROUNDS = 6
+MAX_TOOL_RESULT_CHARS = 8000
+_REACHABILITY_CACHE_TTL_S = 10.0
+_reachability_cache: dict[str, tuple[float, bool]] = {}
+
+
+def normalize_base_url(base_url: str) -> str:
+    """Normalize an Ollama or OpenAI-compatible server URL to end with ``/v1``."""
+    raw = (base_url or "http://127.0.0.1:11434/v1").strip().rstrip("/")
+    if not raw:
+        raw = "http://127.0.0.1:11434/v1"
+    if raw.endswith("/v1"):
+        return raw
+    if raw.endswith("/api"):
+        return raw[:-4] + "/v1"
+    return raw + "/v1"
+
+
+def _root_url(base_url: str) -> str:
+    v1 = normalize_base_url(base_url)
+    return v1[:-3] if v1.endswith("/v1") else v1
+
+
+def _auth_headers(api_key: str = "") -> dict[str, str]:
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if api_key and api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    return headers
+
+
+def _parse_models_payload(data: Any) -> list[dict[str, str]]:
+    """Parse OpenAI ``/v1/models`` or Ollama ``/api/tags`` responses into ``[{id, label}]``."""
+    seen: dict[str, str] = {}
+    if isinstance(data, dict):
+        items = data.get("data") or data.get("models") or []
+        if isinstance(items, list):
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                model_id = str(entry.get("id") or entry.get("name") or "").strip()
+                if model_id and model_id not in seen:
+                    label = str(entry.get("label") or entry.get("name") or model_id).strip()
+                    seen[model_id] = label
+    return [{"id": k, "label": v} for k, v in seen.items()]
+
+
+def list_local_llm_models(
+    base_url: str,
+    api_key: str = "",
+    timeout: float = 5.0,
+) -> list[dict[str, str]]:
+    """Query ``/v1/models`` with fallback to Ollama's ``/api/tags``."""
+    v1 = normalize_base_url(base_url)
+    root = _root_url(base_url)
+    headers = _auth_headers(api_key)
+    try:
+        with httpx.Client(timeout=timeout, headers=headers) as client:
+            for url in (f"{v1}/models", f"{root}/api/tags"):
+                try:
+                    resp = client.get(url)
+                    if resp.status_code == 200:
+                        models = _parse_models_payload(resp.json())
+                        if models:
+                            return models
+                except (httpx.HTTPError, ValueError):
+                    continue
+    except Exception as exc:  # noqa: BLE001 - local server may be stopped
+        logger.debug("Local LLM model listing failed for %s: %s", base_url, exc)
+    return []
+
+
+def is_local_llm_reachable(base_url: str, timeout: float = 1.5, use_cache: bool = True) -> bool:
+    """Fast check whether the local OpenAI-compatible server is responding."""
+    v1 = normalize_base_url(base_url)
+    now = time.monotonic()
+    if use_cache:
+        cached = _reachability_cache.get(v1)
+        if cached and now - cached[0] < _REACHABILITY_CACHE_TTL_S:
+            return cached[1]
+    root = _root_url(base_url)
+    ok = False
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            for url in (f"{v1}/models", f"{root}/api/tags"):
+                try:
+                    resp = client.get(url)
+                    if resp.status_code < 500:
+                        ok = True
+                        break
+                except httpx.HTTPError:
+                    continue
+    except Exception:  # noqa: BLE001
+        ok = False
+    if use_cache:
+        _reachability_cache[v1] = (now, ok)
+    return ok
+
+
+def _compact_json(payload: Any) -> str:
+    """Serialize tool output without indentation noise, dropping empty fields at top level."""
+    if isinstance(payload, dict):
+        cleaned = {k: v for k, v in payload.items() if v not in (None, "", [], {})}
+    else:
+        cleaned = payload
+    text = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
+    if len(text) > MAX_TOOL_RESULT_CHARS:
+        text = text[: MAX_TOOL_RESULT_CHARS - 24] + '...[truncated]"}'
+    return text
+
+
+def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict[str, Any]]:
+    """Return compact OpenAI-format tool definitions wrapping existing deterministic PoE 2 tools."""
+    if include_price_check is None:
+        include_price_check = trade_price.price_check_enabled()
+
+    tools: list[dict[str, Any]] = [
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_tree_search",
+                "description": "Search the 5,422-node PoE 2 passive tree by name/stat.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "node_type": {"type": "string", "enum": ["all", "keystone", "notable", "ascendancy"]},
+                        "class_origin": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_tree_path",
+                "description": "Exact BFS shortest passive route from allocated node IDs or a class start.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "targets": {"type": "array", "items": {"type": "string"}},
+                        "allocated": {"type": "array", "items": {"type": "string"}},
+                        "start": {"type": "string"},
+                    },
+                    "required": ["targets"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_tree_nearby",
+                "description": "Find unallocated keystones/notables within N passive points.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "allocated": {"type": "array", "items": {"type": "string"}},
+                        "max_distance": {"type": "integer", "minimum": 1, "maximum": 20},
+                        "stat_filter": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                    },
+                    "required": ["allocated"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_wiki_search",
+                "description": "Search poe2wiki.net MediaWiki API.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 8},
+                    },
+                    "required": ["query"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_wiki_page",
+                "description": "Read a poe2wiki.net page by exact title.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"title": {"type": "string"}},
+                    "required": ["title"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_query_items",
+                "description": "Query poe2wiki.net Cargo item DB.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "item_class": {"type": "string"},
+                        "rarity": {"type": "string"},
+                        "stat": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 12},
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_query_skills",
+                "description": "Query poe2wiki.net Cargo active skills DB.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "weapon": {"type": "string"},
+                        "stat": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 12},
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_search_gems",
+                "description": "Query PoB2 gems and supports that fit a skill.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "for_skill": {"type": "string"},
+                        "query": {"type": "string"},
+                        "kind": {"type": "string", "enum": ["all", "skill", "support"]},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 40},
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_pob_build_section",
+                "description": "Fetch a raw section (Items, Skills, Tree, Config, Build, Notes) from a stored PoB2 build id.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "build_id": {"type": "string"},
+                        "section": {"type": "string"},
+                    },
+                    "required": ["build_id"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_trade_search_link",
+                "description": "Build a pathofexile.com/trade2 search URL with official stat IDs.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "category": {"type": "string"},
+                        "rarity": {"type": "string"},
+                        "name": {"type": "string"},
+                        "stats": {"type": "array", "items": {"type": "string"}},
+                        "min_pdps": {"type": "number"},
+                        "max_level": {"type": "integer"},
+                        "max_price": {"type": "number"},
+                        "price_currency": {"type": "string"},
+                        "league": {"type": "string"},
+                    },
+                },
+            },
+        },
+    ]
+
+    if include_price_check:
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "poe2_trade_price",
+                    "description": "Opt-in rate-limited live trade2 price check (off by default).",
+                    "parameters": tools[-1]["function"]["parameters"],
+                },
+            }
+        )
+
+    return tools
+
+
+async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
+    """Execute one deterministic PoE 2 tool call in-process."""
+    args = arguments if isinstance(arguments, dict) else {}
+    try:
+        if name == "poe2_tree_search":
+            tree = get_passive_tree()
+            return tree.search_nodes(
+                query=args.get("query"),
+                node_type=args.get("node_type") or "all",
+                class_origin=args.get("class_origin"),
+                limit=max(1, min(int(args.get("limit") or 10), 20)),
+            )
+        if name == "poe2_tree_path":
+            tree = get_passive_tree()
+            targets = [str(t) for t in (args.get("targets") or []) if str(t).strip()]
+            allocated = [str(a) for a in (args.get("allocated") or []) if str(a).strip()]
+            if allocated:
+                return tree.plan_from_allocated(allocated, targets)
+            if args.get("start"):
+                return tree.plan_path(start=str(args["start"]), targets=targets)
+            return {"error": "Provide allocated node IDs or start class."}
+        if name == "poe2_tree_nearby":
+            tree = get_passive_tree()
+            allocated = [str(a) for a in (args.get("allocated") or []) if str(a).strip()]
+            return tree.find_nearby_unallocated(
+                allocated,
+                max_distance=max(1, min(int(args.get("max_distance") or 8), 20)),
+                stat_filter=args.get("stat_filter"),
+                limit=max(1, min(int(args.get("limit") or 12), 20)),
+            )
+        if name == "poe2_wiki_search":
+            return await search_poe2_wiki(
+                str(args.get("query") or ""),
+                limit=max(1, min(int(args.get("limit") or 5), 8)),
+            )
+        if name == "poe2_wiki_page":
+            return await get_poe2_wiki_page(str(args.get("title") or ""))
+        if name == "poe2_query_items":
+            return await query_poe2_items(
+                name=args.get("name"),
+                item_class=args.get("item_class"),
+                rarity=args.get("rarity"),
+                stat_contains=args.get("stat"),
+                limit=max(1, min(int(args.get("limit") or 8), 12)),
+            )
+        if name == "poe2_query_skills":
+            return await query_poe2_skills(
+                name=args.get("name"),
+                item_class_restriction=args.get("weapon"),
+                stat_contains=args.get("stat"),
+                limit=max(1, min(int(args.get("limit") or 8), 12)),
+            )
+        if name == "poe2_search_gems":
+            return await asyncio.to_thread(
+                search_gems,
+                args.get("name"),
+                args.get("for_skill"),
+                args.get("query"),
+                args.get("kind") or "all",
+                max(1, min(int(args.get("limit") or 20), 40)),
+            )
+        if name == "poe2_pob_build_section":
+            return build_section(str(args.get("build_id") or ""), args.get("section"))
+        if name == "poe2_trade_search_link":
+            return await build_trade_search_link(
+                league=args.get("league"),
+                category=args.get("category"),
+                rarity=args.get("rarity"),
+                name=args.get("name"),
+                stats=args.get("stats") or None,
+                min_pdps=args.get("min_pdps"),
+                max_level=args.get("max_level"),
+                max_price=args.get("max_price"),
+                price_currency=args.get("price_currency"),
+            )
+        if name == "poe2_trade_price":
+            if not trade_price.price_check_enabled():
+                return {
+                    "error": "price_check_disabled",
+                    "message": "Live trade price check is turned off by default. Use poe2_trade_search_link instead.",
+                }
+            return await trade_price.price_check(
+                league=args.get("league"),
+                category=args.get("category"),
+                rarity=args.get("rarity"),
+                name=args.get("name"),
+                stats=args.get("stats") or None,
+                min_pdps=args.get("min_pdps"),
+                max_level=args.get("max_level"),
+                max_price=args.get("max_price"),
+                price_currency=args.get("price_currency"),
+            )
+        return {"error": f"Unknown tool: {name}"}
+    except Exception as exc:  # noqa: BLE001 - keep local loop resilient
+        logger.warning("Local LLM tool %s failed: %s", name, exc)
+        return {"error": "tool_failed", "message": str(exc)}
+
+
+def _is_tools_unsupported_error(status_code: int, body: str) -> bool:
+    if status_code not in (400, 422):
+        return False
+    lower = (body or "").lower()
+    return "tool" in lower and ("not support" in lower or "unsupported" in lower or "does not support" in lower)
+
+
+async def run_ollama_turn(
+    base_url: str,
+    *,
+    model: str,
+    prompt: str = "",
+    messages: list[dict[str, Any]] | None = None,
+    api_key: str = "",
+    timeout_seconds: int = 180,
+    use_tools: bool = True,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Stream one turn from an OpenAI-compatible local server with optional native tool-call loop."""
+    if not model:
+        yield {
+            "type": "_turn_error",
+            "message": "No local model configured. Set OLLAMA_AUTO_MODEL or pick a model in Settings.",
+            "streamed_any_delta": False,
+        }
+        return
+
+    endpoint = f"{normalize_base_url(base_url)}/chat/completions"
+    headers = _auth_headers(api_key)
+    conversation: list[dict[str, Any]] = (
+        list(messages) if messages else [{"role": "user", "content": prompt}]
+    )
+
+    tools = get_local_llm_tools() if use_tools else []
+    full_text_parts: list[str] = []
+    streamed_any = False
+    usage_totals = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
+    timeout = httpx.Timeout(timeout_seconds, connect=10.0)
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            for round_idx in range(MAX_TOOL_ROUNDS + 1):
+                payload: dict[str, Any] = {
+                    "model": model,
+                    "messages": conversation,
+                    "stream": True,
+                    "stream_options": {"include_usage": True},
+                }
+                if tools and round_idx < MAX_TOOL_ROUNDS:
+                    payload["tools"] = tools
+
+                round_text: list[str] = []
+                tool_calls_acc: dict[int, dict[str, Any]] = {}
+                error_body = ""
+                status_code = 0
+
+                async with client.stream("POST", endpoint, json=payload) as resp:
+                    status_code = resp.status_code
+                    if status_code >= 400:
+                        error_body = (await resp.aread()).decode("utf-8", errors="replace")
+                    else:
+                        async for line in resp.aiter_lines():
+                            if not line or not line.startswith("data:"):
+                                continue
+                            data_str = line[5:].strip()
+                            if data_str == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(data_str)
+                            except ValueError:
+                                continue
+
+                            if isinstance(chunk.get("usage"), dict):
+                                u = chunk["usage"]
+                                usage_totals["input_tokens"] += int(u.get("prompt_tokens") or 0)
+                                usage_totals["output_tokens"] += int(u.get("completion_tokens") or 0)
+                                details = u.get("prompt_tokens_details") or {}
+                                if isinstance(details, dict):
+                                    usage_totals["cache_read_tokens"] += int(details.get("cached_tokens") or 0)
+
+                            choices = chunk.get("choices") or []
+                            if not choices:
+                                continue
+                            delta = choices[0].get("delta") or {}
+
+                            content = delta.get("content")
+                            if content:
+                                streamed_any = True
+                                round_text.append(content)
+                                full_text_parts.append(content)
+                                yield {"type": "token", "text": content}
+
+                            for tc in delta.get("tool_calls") or []:
+                                idx = int(tc.get("index", 0))
+                                acc = tool_calls_acc.setdefault(
+                                    idx,
+                                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                                )
+                                if tc.get("id"):
+                                    acc["id"] = tc["id"]
+                                fn = tc.get("function") or {}
+                                if fn.get("name"):
+                                    acc["function"]["name"] += fn["name"]
+                                if fn.get("arguments"):
+                                    acc["function"]["arguments"] += fn["arguments"]
+
+                if status_code >= 400:
+                    # Gracefully retry once without tools when a local model lacks tool-calling support.
+                    if tools and _is_tools_unsupported_error(status_code, error_body):
+                        tools = []
+                        yield {
+                            "type": "status",
+                            "tool": "ollama",
+                            "label": f"{model} does not support native tools — answering with precomputed context...",
+                        }
+                        continue
+                    yield {
+                        "type": "_turn_error",
+                        "message": f"Local LLM error ({status_code}): {error_body[:300]}",
+                        "streamed_any_delta": streamed_any,
+                    }
+                    return
+
+                if not tool_calls_acc or round_idx >= MAX_TOOL_ROUNDS:
+                    break
+
+                ordered_calls = [tool_calls_acc[k] for k in sorted(tool_calls_acc)]
+                conversation.append(
+                    {
+                        "role": "assistant",
+                        "content": "".join(round_text) or None,
+                        "tool_calls": ordered_calls,
+                    }
+                )
+                for call in ordered_calls:
+                    fn_name = call["function"]["name"]
+                    raw_args = call["function"]["arguments"] or "{}"
+                    try:
+                        parsed_args = json.loads(raw_args)
+                    except ValueError:
+                        parsed_args = {}
+                    yield {"type": "status", "tool": fn_name, "label": f"Running {fn_name}..."}
+                    result = await dispatch_local_tool(fn_name, parsed_args)
+                    conversation.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call["id"] or fn_name,
+                            "content": _compact_json(result),
+                        }
+                    )
+
+    except (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPError, OSError) as exc:
+        yield {
+            "type": "_turn_error",
+            "message": f"Could not reach local LLM at {normalize_base_url(base_url)}: {exc}",
+            "streamed_any_delta": streamed_any,
+        }
+        return
+
+    yield {
+        "type": "_turn_result",
+        "conversation_id": "",
+        "response": "".join(full_text_parts),
+        "usage": usage_totals,
+        "streamed_any_delta": streamed_any,
+    }
