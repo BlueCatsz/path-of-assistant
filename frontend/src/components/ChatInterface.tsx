@@ -720,7 +720,7 @@ export default function ChatInterface() {
     if (
       localChanges > 0 &&
       !window.confirm(
-        `This replaces ${localChanges} local change${localChanges === 1 ? "" : "s"} (items marked as equipped here) with the build saved in PoB2. Continue?`
+        `This loads the build last saved in PoB2. If it is this character, it replaces ${localChanges} local change${localChanges === 1 ? "" : "s"} (items marked as equipped here). Another character opens in its own chat. Continue?`
       )
     ) {
       return;

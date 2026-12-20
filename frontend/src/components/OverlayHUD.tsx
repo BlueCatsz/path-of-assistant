@@ -1425,15 +1425,16 @@ export default function OverlayHUD() {
 
             {confirmRefreshPoB && (
               <div className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] leading-snug text-amber-200">
-                This replaces {localChanges.length} local change{localChanges.length === 1 ? "" : "s"} with
-                the build saved in PoB2.
+                This loads the build last saved in PoB2. If it is this character, it replaces{" "}
+                {localChanges.length} local change{localChanges.length === 1 ? "" : "s"}. Another character
+                opens in its own chat.
                 <div className="mt-1.5 flex gap-1.5">
                   <button
                     type="button"
                     onClick={runRefreshPoB}
                     className="rounded border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 font-medium text-amber-100 hover:bg-amber-500/30"
                   >
-                    Replace and refresh
+                    Refresh
                   </button>
                   <button
                     type="button"

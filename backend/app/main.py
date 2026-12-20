@@ -519,6 +519,31 @@ def _character_memory_from_build(build: dict) -> dict:
     }
 
 
+def _session_for_synced_build(session_id: str | None, build: dict) -> dict | None:
+    """The session a local PoB2 sync updates in place, or None when the build needs a new one.
+
+    The open session is used when it holds this build or character, or is an empty general chat.
+    Otherwise the newest session already on this build is reopened, unless that would drop items
+    marked as equipped there: the user was only asked about the open session.
+    """
+    if not session_id:
+        return None
+    env_key = build["url"]
+    current = session_store.get_session(session_id, include_messages=True, include_build=True)
+    if current:
+        character = build.get("pob_character")
+        if (
+            current["env_key"] == env_key
+            or (character and (current.get("loaded_build") or {}).get("pob_character") == character)
+            or (current["env_key"] == "general" and not current.get("messages"))
+        ):
+            return current
+    other = next((s for s in session_store.list_sessions() if s["env_key"] == env_key), None)
+    if other and not _session_local_changes(other["id"]):
+        return other
+    return None
+
+
 @app.post("/api/pob/sync-local")
 async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
     try:
@@ -533,29 +558,25 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
     env_key = build["url"]
     env_title = build["title"]
 
-    # Update active session IN PLACE (preserving chat history!) if it belongs to this PoB2 env or is empty general
+    # Update a session IN PLACE (preserving chat history!) only if it belongs to this build;
+    # a different character gets a new session below.
     updated_session = None
     replaced_local_changes = 0
-    if req.session_id:
-        existing = session_store.get_session(req.session_id, include_messages=True, include_build=False)
-        if existing and (
-            existing["env_key"] == env_key
-            or existing["env_key"].startswith("pob2")
-            or (existing["env_key"] == "general" and len(existing.get("messages") or []) == 0)
-        ):
-            merged_mem = {**existing["character_memory"], **mem}
-            # The build saved in PoB2 replaces items equipped from the overlay: the fresh import
-            # carries no ``local_changes``, so storing it clears them.
-            replaced_local_changes = len(_session_local_changes(req.session_id))
-            updated_session = session_store.update_session(
-                req.session_id,
-                character_memory=merged_mem,
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-            if updated_session is not None and replaced_local_changes:
-                await _local_changes_replaced(req.session_id, build)
+    existing = _session_for_synced_build(req.session_id, build)
+    if existing:
+        merged_mem = {**existing["character_memory"], **mem}
+        # The build saved in PoB2 replaces items equipped from the overlay: the fresh import
+        # carries no ``local_changes``, so storing it clears them.
+        replaced_local_changes = len(_session_local_changes(existing["id"]))
+        updated_session = session_store.update_session(
+            existing["id"],
+            character_memory=merged_mem,
+            env_key=env_key,
+            env_title=env_title,
+            loaded_build=build,
+        )
+        if updated_session is not None and replaced_local_changes:
+            await _local_changes_replaced(existing["id"], build)
 
     if updated_session is None:
         replaced_local_changes = 0

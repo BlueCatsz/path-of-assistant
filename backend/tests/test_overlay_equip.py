@@ -318,6 +318,87 @@ def test_refresh_pob2_replaces_local_changes(env, monkeypatch):
     assert env.client.post("/api/pob/sync-local", json={"session_id": sid}).json()["replaced_local_changes"] == 0
 
 
+def test_sync_local_with_a_different_character_opens_a_new_session(env, monkeypatch):
+    session_a = env.new_session(title="BuildA")
+    sid_a = session_a["id"]
+    assert session_a["env_key"] == "pob2-local://BuildA"
+    build_a_before = _build_of(env, sid_a)
+
+    saved = _build_xml({"Weapon 1": "Other Bow", "Ring 1": "Other Ring A", "Ring 2": "Other Ring B"}, dps=900.0)
+    save_file = env.tmp / "BuildB.xml"
+    save_file.write_text(saved, encoding="utf-8")
+    monkeypatch.setattr(pp, "find_local_pob2_builds", lambda: [{"name": "BuildB", "path": str(save_file)}])
+
+    r = env.client.post("/api/pob/sync-local", json={"session_id": sid_a})
+    assert r.status_code == 200
+    new_session = r.json()["session"]
+    assert new_session["id"] != sid_a
+    assert new_session["env_key"] == "pob2-local://BuildB"
+    assert r.json()["replaced_local_changes"] == 0
+    assert _items(_build_of(env, new_session["id"]))["mainHand"] == "Other Bow"
+
+    # Session A is untouched
+    session_a_after = env.store.get_session(sid_a, include_messages=False)
+    assert session_a_after["env_key"] == "pob2-local://BuildA"
+    assert session_a_after["env_title"] == "BuildA"
+    assert session_a_after["loaded_build"] == build_a_before
+
+
+def _save_in_pob2(env, monkeypatch, name: str, weapon: str, character: str = "") -> None:
+    """Make ``name``.xml the latest local PoB2 save, optionally imported from ``character``."""
+    xml = _build_xml({"Weapon 1": weapon})
+    if character:
+        xml = xml.replace("<Skills/>", f'<Import lastCharacterHash="{character}"/><Skills/>')
+    path = env.tmp / f"{name}.xml"
+    path.write_text(xml, encoding="utf-8")
+    monkeypatch.setattr(pp, "find_local_pob2_builds", lambda: [{"name": name, "path": str(path)}])
+
+
+def _sync(env, sid: str | None) -> dict:
+    r = env.client.post("/api/pob/sync-local", json={"session_id": sid})
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_sync_local_keeps_the_session_when_the_same_character_is_saved_under_another_name(env, monkeypatch):
+    _save_in_pob2(env, monkeypatch, "Monk 80", "Old Staff", character="abc")
+    sid = _sync(env, None)["session"]["id"]
+    _save_in_pob2(env, monkeypatch, "Monk 90", "New Staff", character="abc")
+    assert _sync(env, sid)["session"]["id"] == sid
+    assert _items(_build_of(env, sid))["mainHand"] == "New Staff"
+
+    _save_in_pob2(env, monkeypatch, "Ranger", "Bow", character="def")
+    assert _sync(env, sid)["session"]["id"] != sid
+
+
+def test_sync_local_keeps_the_session_of_a_pasted_code_for_the_same_character(env, monkeypatch):
+    _save_in_pob2(env, monkeypatch, "Monk", "New Staff", character="abc")
+    pasted = pp.parse_pob_xml((env.tmp / "Monk.xml").read_text(encoding="utf-8"))
+    assert pasted["url"].startswith("pob2://")
+    sid = env.store.create_session(env_key=pasted["url"], loaded_build=pasted)["id"]
+    assert _sync(env, sid)["session"]["id"] == sid
+
+
+def test_sync_local_reopens_the_session_the_other_build_already_has(env, monkeypatch):
+    sid_a = env.new_session(title="BuildA")["id"]
+    _save_in_pob2(env, monkeypatch, "BuildB", "Bow")
+    sid_b = _sync(env, sid_a)["session"]["id"]
+    env.store.append_message(sid_b, "user", "hello")
+    again = _sync(env, sid_a)["session"]
+    assert again["id"] == sid_b and len(again["messages"]) == 1
+    assert len(env.store.list_sessions()) == 2
+
+
+def test_sync_local_never_drops_local_changes_of_a_session_that_is_not_open(env, monkeypatch):
+    sid_a = env.new_session(title="BuildA")["id"]
+    sid_b = env.new_session(title="BuildB")["id"]
+    assert _equip(env, sid_b, SAMPLE_BOW_NEW, "mainHand").status_code == 200
+    _save_in_pob2(env, monkeypatch, "BuildB", "Saved Bow")
+    synced = _sync(env, sid_a)
+    assert synced["session"]["id"] not in (sid_a, sid_b) and synced["replaced_local_changes"] == 0
+    assert len(_build_of(env, sid_b)["local_changes"]) == 1
+
+
 # -- the chat tool --------------------------------------------------------------------------------
 def test_chat_tool_equips_the_last_compared_item(env):
     session = env.new_session()
