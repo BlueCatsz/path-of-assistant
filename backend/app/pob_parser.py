@@ -1060,11 +1060,29 @@ def find_local_pob2_builds() -> list[dict[str, Any]]:
             [
                 flatpak_data / "Path of Building (PoE2)" / "Builds",
                 flatpak_data / "Path of Building Community (PoE2)" / "Builds",
+                flatpak_data / "RustyPathOfBuilding2" / "userdata" / "Path of Building (PoE2)" / "Builds",
+                flatpak_data / "RustyPathOfBuilding2" / "userdata" / "Path of Building Community (PoE2)" / "Builds",
                 flatpak_data / "RustyPathOfBuilding2" / "Builds",
+                xdg_data / "RustyPathOfBuilding2" / "userdata" / "Path of Building (PoE2)" / "Builds",
+                xdg_data / "RustyPathOfBuilding2" / "userdata" / "Path of Building Community (PoE2)" / "Builds",
                 xdg_data / "RustyPathOfBuilding2" / "Builds",
+                home / ".local" / "share" / "RustyPathOfBuilding2" / "userdata" / "Path of Building (PoE2)" / "Builds",
+                home / ".local" / "share" / "RustyPathOfBuilding2" / "userdata" / "Path of Building Community (PoE2)" / "Builds",
                 home / ".local" / "share" / "RustyPathOfBuilding2" / "Builds",
                 home / ".wine" / "drive_c" / "users" / user / "Documents" / "Path of Building (PoE2)" / "Builds",
                 home / ".wine" / "drive_c" / "users" / user / "Documents" / "Path of Building Community (PoE2)" / "Builds",
+            ]
+        )
+
+    # Also check userdata/Builds under any detected/configured PoB2 install directory
+    pob_install_env = os.environ.get("POB2_INSTALL_DIR", "").strip()
+    if pob_install_env:
+        install_root = Path(os.path.expandvars(pob_install_env)).expanduser()
+        candidate_dirs.extend(
+            [
+                install_root / "userdata" / "Path of Building (PoE2)" / "Builds",
+                install_root / "userdata" / "Path of Building Community (PoE2)" / "Builds",
+                install_root / "Builds",
             ]
         )
 
@@ -1095,8 +1113,15 @@ async def import_local_pob2_xml(file_path: str | None = None) -> dict[str, Any]:
     """Read and parse the latest (or specified) local PoB2 XML build file with full wiki icon enrichment."""
     local_builds = find_local_pob2_builds()
     if not local_builds:
+        if sys.platform == "win32":
+            hint = r"Documents\Path of Building (PoE2)\Builds"
+        else:
+            hint = (
+                "~/.local/share/RustyPathOfBuilding2/userdata/Path of Building (PoE2)/Builds "
+                "or ~/Documents/Path of Building (PoE2)/Builds (or set POB2_BUILDS_DIR)"
+            )
         raise ValueError(
-            "No saved builds found in Documents\\Path of Building (PoE2)\\Builds. "
+            f"No saved builds found in {hint}. "
             "Import your character in Path of Building 2 and press Ctrl+S to save it first."
         )
 

@@ -1390,6 +1390,7 @@ Use the provided native function tools directly (do NOT output shell commands or
 - `poe2_wiki_search`, `poe2_wiki_page`, `poe2_query_items`, `poe2_query_skills`: official `poe2wiki.net` MediaWiki & Cargo data.
 - `poe2_search_gems`: skill & support gems from the user's installed PoB2 (use `for_skill` to list only legal supports).
 - `poe2_pob_build_section`: raw section (`Items`, `Skills`, `Tree`, `Config`, `Build`, `Notes`) from the loaded build's `PoB2 build id`.
+- `poe2_list_local_pob_builds`, `poe2_read_local_pob_build`: browse and read saved local PoB2 XML builds on this PC (newest first) even if none is loaded in chat yet.
 - `poe2_trade_search_link`: build exact `pathofexile.com/trade2` search URLs using official stat IDs. Copy returned `url` verbatim; never hand-write trade URLs or stat IDs. Never present a link as complete if `unresolved` is non-empty.
 - If `poe2_trade_price` is unavailable or returns `price_check_disabled`, use `poe2_trade_search_link` and never guess prices.
 

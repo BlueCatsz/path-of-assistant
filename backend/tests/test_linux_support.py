@@ -333,6 +333,31 @@ def test_find_local_pob2_builds_reads_xdg_documents_and_flatpak(monkeypatch, tmp
     assert {"deadeye", "monk"} <= names
 
 
+def test_find_local_pob2_builds_reads_rusty_pob_userdata_dir(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / ".local" / "share"))
+    monkeypatch.delenv("POB2_BUILDS_DIR", raising=False)
+    monkeypatch.delenv("POB2_INSTALL_DIR", raising=False)
+    monkeypatch.setattr(pob_parser, "_get_windows_documents_dirs", lambda: [])
+
+    rusty_build = (
+        tmp_path
+        / ".local"
+        / "share"
+        / "RustyPathOfBuilding2"
+        / "userdata"
+        / "Path of Building (PoE2)"
+        / "Builds"
+        / "CurrentBuild.xml"
+    )
+    rusty_build.parent.mkdir(parents=True)
+    rusty_build.write_text("<PathOfBuilding2/>", encoding="utf-8")
+
+    found = pob_parser.find_local_pob2_builds()
+    assert any(b["name"] == "CurrentBuild" for b in found)
+
+
 def test_detect_client_txt_finds_flatpak_steam(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))

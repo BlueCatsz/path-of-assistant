@@ -294,6 +294,27 @@ def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict
         {
             "type": "function",
             "function": {
+                "name": "poe2_list_local_pob_builds",
+                "description": "List saved local Path of Building 2 XML builds on this PC (newest first).",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "poe2_read_local_pob_build",
+                "description": "Read a compact summary (level, stats, resistances, skills, gear names) of the latest or named local PoB2 XML build.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "Optional build name (omit for the most recently saved build)."},
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "poe2_trade_search_link",
                 "description": "Build a pathofexile.com/trade2 search URL with official stat IDs.",
                 "parameters": {
@@ -392,6 +413,44 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
             )
         if name == "poe2_pob_build_section":
             return build_section(str(args.get("build_id") or ""), args.get("section"))
+        if name == "poe2_list_local_pob_builds":
+            from app.pob_parser import find_local_pob2_builds
+
+            builds = find_local_pob2_builds()
+            return {"count": len(builds), "builds": builds[:20]}
+        if name == "poe2_read_local_pob_build":
+            from pathlib import Path as _Path
+
+            from app.pob_parser import find_local_pob2_builds, parse_pob_xml
+
+            builds = find_local_pob2_builds()
+            if not builds:
+                return {"error": "No saved local PoB2 builds found."}
+            wanted = str(args.get("name") or "").strip().lower()
+            chosen = builds[0]
+            if wanted:
+                match = next((b for b in builds if wanted in b["name"].lower()), None)
+                if not match:
+                    return {"error": f"No local build matching '{wanted}'.", "available": [b["name"] for b in builds[:15]]}
+                chosen = match
+            xml_text = _Path(chosen["path"]).read_text(encoding="utf-8", errors="replace")
+            parsed = parse_pob_xml(xml_text, source_url=f"pob2-local://{chosen['name']}")
+            variant = (parsed.get("variants") or [{}])[0]
+            return {
+                "name": chosen["name"],
+                "level": parsed.get("level"),
+                "title": parsed.get("title"),
+                "pob_stats": parsed.get("pob_stats"),
+                "items": [
+                    {"slot": it.get("slot_label") or it.get("slot"), "name": it.get("name"), "rarity": it.get("rarity")}
+                    for it in (variant.get("items") or [])[:18]
+                ],
+                "skills": [
+                    {"name": s.get("name"), "supports": [sp.get("name") for sp in (s.get("supports") or [])]}
+                    for s in (variant.get("skills") or [])[:12]
+                ],
+                "keystones": [k.get("name") for k in ((variant.get("passives") or {}).get("keystones") or [])],
+            }
         if name == "poe2_trade_search_link":
             return await build_trade_search_link(
                 league=args.get("league"),
