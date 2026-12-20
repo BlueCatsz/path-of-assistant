@@ -1444,6 +1444,7 @@ def _build_ollama_messages(
     precomputed_blocks: list[str] | None = None,
     max_prior_turns: int = 8,
     max_turn_chars: int = 2000,
+    build_guide: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Build KV-cache-stable OpenAI messages for local LLMs (Ollama / llama.cpp).
 
@@ -1457,7 +1458,7 @@ def _build_ollama_messages(
     mem_block = _format_character_memory(character_memory)
     if mem_block:
         ctx_parts.append(mem_block)
-    build_block = _format_compact_build(loaded_build)
+    build_block = _format_compact_build(loaded_build, build_guide=build_guide)
     if build_block:
         ctx_parts.append(build_block)
     if ctx_parts:
@@ -3713,6 +3714,7 @@ async def _answer_chat_turn(
                     character_memory=char_mem,
                     loaded_build=loaded_build,
                     precomputed_blocks=precomputed_blocks,
+                    build_guide=active_guide,
                 )
                 if att_provider == "ollama"
                 else None
