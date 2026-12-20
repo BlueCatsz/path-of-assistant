@@ -76,10 +76,10 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "softwareVersion": "1.1.0",
-        "dateModified": "2026-12-17",
+        "softwareVersion": "1.8.0",
+        "dateModified": "2026-12-20",
         "softwareHelp": "https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md",
-        "downloadUrl": "https://github.com/ariftahab/path-of-assistant",
+        "downloadUrl": "https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe",
         "sameAs": [
           "https://github.com/ariftahab/path-of-assistant",
           "https://glama.ai/mcp/servers/ariftahab/path-of-assistant",
@@ -1181,6 +1181,75 @@
       color: var(--ink-muted);
     }
 
+    .setup-video {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin-bottom: 24px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-void);
+    }
+
+    .installer-card {
+      margin-bottom: 32px;
+      padding: 28px;
+      border: 1px solid var(--border-brass);
+      border-radius: 10px;
+      background: linear-gradient(180deg, rgba(23, 12, 14, 0.96), rgba(15, 8, 9, 0.96));
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+
+    .installer-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .installer-card h3 {
+      margin: 0 0 6px;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 22px;
+      color: var(--gold);
+    }
+
+    .installer-card-sub {
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--ink-muted);
+    }
+
+    .installer-steps {
+      margin: 0 0 20px;
+      padding-left: 20px;
+      display: grid;
+      gap: 8px;
+      font-size: 14.5px;
+      color: var(--ink);
+    }
+
+    .installer-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .installer-note {
+      margin: 14px 0 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .setup-advanced-title {
+      margin: 0 0 16px;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 18px;
+      color: var(--gold);
+    }
+
     .prompt-box {
       display: flex;
       align-items: center;
@@ -1710,6 +1779,17 @@
         <div class="hero-actions">
           <a
             class="btn btn-primary"
+            href="#setup"
+          >
+            <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12"/>
+              <path d="m7 10 5 5 5-5"/>
+              <path d="M5 20h14"/>
+            </svg>
+            <span>Download for Windows</span>
+          </a>
+          <a
+            class="btn btn-secondary"
             href="https://github.com/ariftahab/path-of-assistant"
             target="_blank"
             rel="noopener noreferrer"
@@ -1718,7 +1798,7 @@
               <svg class="icon-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.95c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
               </svg>
-              <span>Open Path of Assistant on GitHub</span>
+              <span>GitHub</span>
             </span>
             <span class="gh-badge-group">
               <span class="gh-stars" data-gh-stars aria-label="GitHub stars">
@@ -2137,6 +2217,12 @@
         <!-- Filled from the GitHub API by the script below; this list is shown when GitHub cannot be reached -->
         <ul class="release-list" id="release-list">
           <li>
+            <a class="release-item" href="https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.0" target="_blank" rel="noopener noreferrer">
+              <span class="release-meta"><strong>v1.8.0</strong><time datetime="2026-12-20">Dec 20, 2026</time></span>
+              <span class="release-text"><strong>Windows One-Click Installer</strong><span>Install Path of Assistant in one click on Windows without a terminal, Git, or Node.js, and receive prebuilt UI updates inside the app.</span></span>
+            </a>
+          </li>
+          <li>
             <a class="release-item" href="https://github.com/ariftahab/path-of-assistant/releases/tag/v1.7.6" target="_blank" rel="noopener noreferrer">
               <span class="release-meta"><strong>v1.7.6</strong><time datetime="2026-12-20">Dec 20, 2026</time></span>
               <span class="release-text"><strong>Codex, Copilot &amp; MCP Tool Fixes</strong><span>The PoE 2 tools should now work when you use Codex CLI or GitHub Copilot CLI, and the MCP server has the three tools it was missing.</span></span>
@@ -2154,12 +2240,6 @@
               <span class="release-text"><strong>Overlay Chat &amp; Magic Weapon Fixes</strong><span>The overlay chat now knows your whole passive tree, and magic weapons copied from a Turkish game client get their character DPS.</span></span>
             </a>
           </li>
-          <li>
-            <a class="release-item" href="https://github.com/ariftahab/path-of-assistant/releases/tag/v1.7.3" target="_blank" rel="noopener noreferrer">
-              <span class="release-meta"><strong>v1.7.3</strong><time datetime="2026-12-19">Dec 19, 2026</time></span>
-              <span class="release-text"><strong>A Model for Every CLI</strong><span>Choose the model of your main and your fallback CLI in Settings. Gemini CLI is no longer supported.</span></span>
-            </a>
-          </li>
         </ul>
         <a class="btn btn-secondary btn-compact" href="https://github.com/ariftahab/path-of-assistant/releases" target="_blank" rel="noopener noreferrer">
           All releases
@@ -2170,11 +2250,67 @@
     <section class="block" id="setup">
       <div class="container">
         <div class="section-head">
-          <h2>Repositories &amp; 1-prompt setup</h2>
+          <h2>Download &amp; setup</h2>
           <p>
-            Clone the repository, install Path of Building 2 for character exports, and let your coding agent configure everything in under two minutes.
+            Install in one click on Windows with a free Google account, or set up from source with an AI coding agent on Windows, macOS, and Linux.
           </p>
         </div>
+
+        <div class="installer-card">
+          <div class="installer-card-head">
+            <div>
+              <h3>Windows One-Click Installer (Recommended)</h3>
+              <p class="installer-card-sub">
+                No terminal, Git, Node.js, admin rights, or paid API keys required. Installs to <code>%LOCALAPPDATA%\PathOfAssistant</code> and updates inside the app.
+              </p>
+            </div>
+          </div>
+          <ol class="installer-steps">
+            <li>Download <strong>PathOfAssistant-Setup.exe</strong> and double-click it.</li>
+            <li>Wait for Python and the free Antigravity CLI to finish installing, then <strong>sign in with your free Google account</strong> in the browser window that opens.</li>
+            <li>Path of Assistant launches automatically and adds a Desktop icon.</li>
+          </ol>
+          <div class="installer-actions">
+            <a
+              class="btn btn-primary"
+              href="https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe"
+              rel="noopener noreferrer"
+            >
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M5 20h14"/>
+              </svg>
+              <span>Download PathOfAssistant-Setup.exe</span>
+            </a>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/ariftahab/path-of-assistant/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View latest release
+            </a>
+          </div>
+          <p class="installer-note">
+            <strong>Windows SmartScreen note:</strong> Because Path of Assistant is free, open-source, and unsigned, Windows may show <em>&ldquo;Windows protected your PC&rdquo;</em>. Click <strong>More info &rarr; Run anyway</strong> to continue.
+          </p>
+        </div>
+
+        <video
+          class="setup-video"
+          id="setup-video"
+          controls
+          playsinline
+          preload="none"
+          width="1920"
+          height="1080"
+          poster="assets/install-thumbnail.jpg"
+          src="assets/install.mp4"
+          aria-label="20-second video: how to install Path of Assistant on Windows"
+        ></video>
+
+        <h3 class="setup-advanced-title">Advanced: AI coding agent &amp; source setup (Windows, macOS, Linux)</h3>
 
         <div class="repo-pair">
           <div class="repo-box">

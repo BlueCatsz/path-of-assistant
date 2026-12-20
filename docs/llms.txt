@@ -8,7 +8,7 @@
 - Path of Exile 2 MCP Server (17 Deterministic Tools): https://pathofassistant.ariftahab.dev/mcp/
 - 1-Minute Live Demo (YouTube): https://www.youtube.com/watch?v=Gkoc9WLpJpE
 - GitHub Repository: https://github.com/ariftahab/path-of-assistant
-- Latest Release (v1.7.6 — Codex, Copilot & MCP Tool Fixes): https://github.com/ariftahab/path-of-assistant/releases/tag/v1.7.6
+- Latest Release (v1.8.0 — Windows One-Click Installer): https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.0
 - In-Game Overlay (Windows): https://pathofassistant.ariftahab.dev/#overlay
 - In-Game Overlay Demo (YouTube, 36s): https://www.youtube.com/watch?v=wi0swacoKSk
 - Glama MCP Server Directory Listing: https://glama.ai/mcp/servers/ariftahab/path-of-assistant

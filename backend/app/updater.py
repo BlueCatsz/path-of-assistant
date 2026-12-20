@@ -22,7 +22,16 @@ import httpx
 GITHUB_REPO = "ariftahab/path-of-assistant"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-ALLOWED_DOWNLOAD_HOSTS = frozenset({"api.github.com", "github.com", "codeload.github.com"})
+RELEASE_ASSET_NAME = "PathOfAssistant-win.zip"
+ALLOWED_DOWNLOAD_HOSTS = frozenset(
+    {
+        "api.github.com",
+        "github.com",
+        "codeload.github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+    }
+)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 CACHE_TTL_SECONDS = 60 * 60
@@ -168,10 +177,21 @@ async def _fetch_latest_release(current_version: str) -> tuple[dict[str, str] | 
     if not zipball_url or not _is_allowed_https_url(zipball_url):
         zipball_url = ""
 
+    asset_url = ""
+    for asset in payload.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        if str(asset.get("name") or "").strip().lower() == RELEASE_ASSET_NAME.lower():
+            candidate = str(asset.get("browser_download_url") or "").strip()
+            if candidate and _is_allowed_https_url(candidate):
+                asset_url = candidate
+                break
+
     return {
         "tag_name": tag,
         "version": tag.lstrip("vV"),
         "html_url": html_url,
+        "asset_url": asset_url,
         "zipball_url": zipball_url,
     }, None
 
@@ -260,9 +280,15 @@ def _replace_files(stage: Path, backup: Path, root: Path) -> set[str]:
     """Copy the staged files over ``root`` and return the changed paths; on any error put everything back."""
     root = root.resolve()
     staged = {f.relative_to(stage).as_posix() for f in stage.rglob("*") if f.is_file()}
-    # Pages and components a release dropped would still be compiled, and can break the build
-    src = root / "frontend" / "src"
-    dropped = {f.relative_to(root).as_posix() for f in src.rglob("*") if f.is_file()} - staged
+    # Pages and components a release dropped would still be compiled, and can break the build.
+    # When the release ships a prebuilt frontend/out, drop stale hashed files from the old build too.
+    dropped: set[str] = set()
+    prune_dirs = [root / "frontend" / "src"]
+    if (stage / "frontend" / "out" / "index.html").is_file():
+        prune_dirs.append(root / "frontend" / "out")
+    for prune_dir in prune_dirs:
+        if prune_dir.is_dir():
+            dropped |= {f.relative_to(root).as_posix() for f in prune_dir.rglob("*") if f.is_file()} - staged
 
     changed: set[str] = set()
     done: list[str] = []
@@ -308,8 +334,8 @@ def _replace_files(stage: Path, backup: Path, root: Path) -> set[str]:
     return changed
 
 
-def _safe_extract_and_apply_zip(zip_bytes: bytes, root: Path) -> set[str]:
-    """Validate and stage the zipball, then replace the non-protected files; returns the changed paths."""
+def _extract_and_apply_zip(zip_bytes: bytes, root: Path) -> tuple[set[str], bool]:
+    """Validate and stage the zipball, replace non-protected files; return (changed_paths, has_prebuilt_frontend)."""
     with tempfile.TemporaryDirectory(prefix="poa_update_") as tmp:
         stage = Path(tmp).resolve() / "stage"
         stage.mkdir()
@@ -331,7 +357,7 @@ def _safe_extract_and_apply_zip(zip_bytes: bytes, root: Path) -> set[str]:
                 parts = PurePosixPath(raw_path).parts
                 if len(parts) < 2 or raw_path.startswith("/") or ":" in raw_path or ".." in parts:
                     raise RuntimeError("Archive contains an unsafe file path.")
-                rel = "/".join(parts[1:])  # Strip GitHub's single top-level repo-<sha>/ folder.
+                rel = "/".join(parts[1:])  # Strip single top-level folder (GitHub zipball or release bundle).
                 if not rel:
                     continue
                 members.append((info, rel))
@@ -355,7 +381,15 @@ def _safe_extract_and_apply_zip(zip_bytes: bytes, root: Path) -> set[str]:
         ).is_file():
             raise RuntimeError("Downloaded archive does not look like Path of Assistant.")
 
-        return _replace_files(stage, Path(tmp) / "backup", root)
+        has_prebuilt_frontend = (stage / "frontend" / "out" / "index.html").is_file()
+        changed = _replace_files(stage, Path(tmp) / "backup", root)
+        return changed, has_prebuilt_frontend
+
+
+def _safe_extract_and_apply_zip(zip_bytes: bytes, root: Path) -> set[str]:
+    """Validate and stage the zipball, then replace the non-protected files; returns the changed paths."""
+    changed, _ = _extract_and_apply_zip(zip_bytes, root)
+    return changed
 
 
 def _run_cmd(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, timeout: int = 300) -> subprocess.CompletedProcess[str]:
@@ -372,7 +406,7 @@ def _run_cmd(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, timeo
     )
 
 
-def _post_update_steps(root: Path, changed: set[str]) -> list[str]:
+def _post_update_steps(root: Path, changed: set[str], *, prebuilt_frontend: bool = False) -> list[str]:
     """Leave the restart flag, install changed dependencies and rebuild the UI; returns warnings."""
     warnings: list[str] = []
     pip_at_launch = False
@@ -392,7 +426,7 @@ def _post_update_steps(root: Path, changed: set[str]) -> list[str]:
     flag.parent.mkdir(parents=True, exist_ok=True)
     flag.write_text("pip" if pip_at_launch else "restart", encoding="utf-8")
 
-    if any(rel.startswith("frontend/") for rel in changed):
+    if not prebuilt_frontend and any(rel.startswith("frontend/") for rel in changed):
         frontend_dir = root / "frontend"
         manual = "run npm ci && npm run build inside frontend/ manually."
         npm_bin = shutil.which("npm")
@@ -489,18 +523,23 @@ async def apply_update(current_version: str, root: Path = PROJECT_ROOT) -> dict[
         files_are_new = bool(
             on_disk and is_newer_version(on_disk, current_version) and not is_newer_version(release["version"], on_disk)
         )
+        prebuilt_frontend = False
         try:
             if files_are_new:
                 # Only the running server is old: nothing to download, but it still needs the restart
                 changed = await asyncio.to_thread(_changed_since, current_version, root)
             elif mode == "git":
                 changed = await asyncio.to_thread(_apply_git_update, root)
-            elif not release["zipball_url"]:
-                raise RuntimeError("Release archive URL missing; download manually from GitHub.")
             else:
-                zip_bytes = await _download_zipball(release["zipball_url"], current_version)
-                changed = await asyncio.to_thread(_safe_extract_and_apply_zip, zip_bytes, root)
-            warnings = await asyncio.to_thread(_post_update_steps, root, changed)
+                download_url = release.get("asset_url") or release.get("zipball_url") or ""
+                if not download_url:
+                    raise RuntimeError("Release archive URL missing; download manually from GitHub.")
+                zip_bytes = await _download_zipball(download_url, current_version)
+                changed, prebuilt_frontend = await asyncio.to_thread(_extract_and_apply_zip, zip_bytes, root)
+            if prebuilt_frontend:
+                warnings = await asyncio.to_thread(_post_update_steps, root, changed, prebuilt_frontend=True)
+            else:
+                warnings = await asyncio.to_thread(_post_update_steps, root, changed)
         except Exception as exc:
             return result("failed", str(exc) or "Update failed.", release_url=release_url)
 

@@ -78,13 +78,30 @@ A frameless, always-on-top window that sits over Path of Exile 2 and talks to th
 
 ---
 
-## Quick Setup (Let Your AI Coding Agent Do It)
+## Quick Setup
+
+### Windows Installer (Recommended — No Terminal, Git, or Node.js)
+
+[![Watch the 20-second install guide for Path of Assistant](assets/install-thumbnail.jpg)](https://pathofassistant.ariftahab.dev/#setup)
+
+> **▶ [New here? Watch the 20-second install guide](https://pathofassistant.ariftahab.dev/#setup)**: download one file, double-click, sign in with a free Google account, and ask your first question.
+
+1. **[Download `PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)** from the latest GitHub release and double-click it.
+   > **Windows SmartScreen note:** Because Path of Assistant is free, open-source, and unsigned, Windows may show **"Windows protected your PC"**. Click **More info → Run anyway** to continue.
+2. Wait while Setup installs Python and the free Antigravity CLI (if missing), then **sign in with your free Google account** when your browser opens. No paid AI subscription or API key is needed.
+3. Path of Assistant opens automatically and places a **Path of Assistant** icon on your Desktop. Future updates install inside the app (**Settings → Check for updates**).
+
+It installs to `%LOCALAPPDATA%\PathOfAssistant` without admin rights and is safe to run again (your settings and saved builds in `backend/.env` and `backend/data/` are never overwritten).
+
+### Advanced: AI Coding Agent or Source Setup (Windows, macOS, Linux)
+
+Prefer to run from git, use another local CLI (`codex`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, `goose`, `claude`), or install on macOS/Linux?
 
 Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, or **OpenCode** and tell it:
 
 > *"Read `SETUP.md` and set up the entire project for me."*
 
-Or follow [`SETUP.md`](SETUP.md) manually (takes ~2 minutes on Windows, macOS, or Linux).
+Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, or Linux). With an agent it takes about 8 minutes, mostly waiting.
 
 ---
 

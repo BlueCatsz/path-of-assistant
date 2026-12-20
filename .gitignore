@@ -35,6 +35,7 @@ Thumbs.db
 # Promo video workspace: raw screen recordings (hundreds of MB), a throwaway chat DB,
 # licensed SFX and HyperFrames caches. Finished videos ship as release assets, not in git.
 promo/
+dist/
 backend/data/item_translations.json
 backend/data/trade_price_state.*
 backend/data/app_settings.json*

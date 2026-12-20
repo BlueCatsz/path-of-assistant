@@ -1,0 +1,244 @@
+"""Build Windows release assets for Path of Assistant:
+
+1. dist/PathOfAssistant-win.zip   (app files + prebuilt frontend/out, used by the in-app updater)
+2. dist/PathOfAssistant-Setup.exe (one-click Inno Setup installer, when ISCC.exe is available)
+
+Usage:
+    python installer/build_release.py                  # expects frontend/out to be built
+    python installer/build_release.py --build-frontend # builds frontend/out first
+    python installer/build_release.py --require-inno   # fail if Inno Setup (ISCC.exe) is missing
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DIST_DIR = ROOT / "dist"
+STAGE_ROOT = DIST_DIR / "stage"
+BUNDLE_TOP_DIR = "PathOfAssistant"
+ZIP_NAME = "PathOfAssistant-win.zip"
+
+sys.path.insert(0, str(ROOT / "backend"))
+from app.updater import is_protected_path  # noqa: E402
+
+_VERSION_RE = re.compile(r'^\s*version="([^"]+)"', re.MULTILINE)
+
+# Repo paths not needed at runtime (website, CI, drafts, promotional media).
+EXCLUDED_PREFIXES = (
+    "docs/",
+    "drafts/",
+    "promo/",
+    ".github/",
+    ".claude/",
+    ".playwright-mcp/",
+    "dist/",
+)
+EXCLUDED_EXACT = frozenset(
+    {
+        ".gitignore",
+        "Dockerfile",
+        "docker-compose.yml",
+        "glama.json",
+        "assets/demo-thumbnail.jpg",
+        "assets/overlay-demo-thumbnail.jpg",
+        "assets/install-thumbnail.jpg",
+        "assets/screenshot.jpg",
+        "assets/path-of-assistant-demo.mp4",
+        "assets/screen-overlay-raw.png",
+    }
+)
+
+
+def read_app_version() -> str:
+    main_py = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+    match = _VERSION_RE.search(main_py)
+    if not match:
+        raise RuntimeError("Could not read app version from backend/app/main.py.")
+    return match.group(1)
+
+
+def _should_include_tracked(rel_posix: str) -> bool:
+    if is_protected_path(rel_posix):
+        return False
+    if rel_posix in EXCLUDED_EXACT:
+        return False
+    if any(rel_posix.startswith(prefix) for prefix in EXCLUDED_PREFIXES):
+        return False
+    if "/__pycache__/" in f"/{rel_posix}" or rel_posix.endswith((".pyc", ".pyo")):
+        return False
+    return True
+
+
+def _list_repo_files() -> list[str]:
+    git_bin = shutil.which("git")
+    if git_bin and (ROOT / ".git").exists():
+        res = subprocess.run(
+            [git_bin, "ls-files", "-z"],
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
+        )
+        tracked = [p for p in res.stdout.decode("utf-8").split("\0") if p]
+        # Also include untracked installer files in case build_release.py is run before git add
+        installer_dir = ROOT / "installer"
+        if installer_dir.is_dir():
+            for f in installer_dir.rglob("*"):
+                if f.is_file():
+                    rel = f.relative_to(ROOT).as_posix()
+                    if rel not in tracked:
+                        tracked.append(rel)
+        return sorted(set(tracked))
+
+    files: list[str] = []
+    for f in ROOT.rglob("*"):
+        if f.is_file():
+            files.append(f.relative_to(ROOT).as_posix())
+    return sorted(files)
+
+
+def build_frontend() -> None:
+    npm_bin = shutil.which("npm")
+    if not npm_bin:
+        raise RuntimeError("npm is not installed on PATH.")
+    frontend_dir = ROOT / "frontend"
+    env = {**os.environ, "NEXT_PUBLIC_API_URL": ""}
+    if not (frontend_dir / "node_modules").is_dir():
+        subprocess.run([npm_bin, "ci", "--no-audit", "--no-fund"], cwd=frontend_dir, env=env, check=True)
+    subprocess.run([npm_bin, "run", "build"], cwd=frontend_dir, env=env, check=True)
+
+
+def stage_bundle() -> tuple[Path, list[Path]]:
+    frontend_out = ROOT / "frontend" / "out"
+    if not (frontend_out / "index.html").is_file():
+        raise RuntimeError(
+            "frontend/out/index.html is missing. Run with --build-frontend or build the frontend first."
+        )
+
+    stage_dir = STAGE_ROOT / BUNDLE_TOP_DIR
+    if STAGE_ROOT.exists():
+        shutil.rmtree(STAGE_ROOT)
+    stage_dir.mkdir(parents=True)
+
+    staged_files: list[Path] = []
+    seen: set[str] = set()
+
+    for rel in _list_repo_files():
+        if not _should_include_tracked(rel):
+            continue
+        src = ROOT / rel
+        if not src.is_file():
+            continue
+        dst = stage_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        seen.add(rel)
+        staged_files.append(dst)
+
+    for f in sorted(frontend_out.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(ROOT).as_posix()
+        if rel in seen or is_protected_path(rel):
+            continue
+        dst = stage_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dst)
+        seen.add(rel)
+        staged_files.append(dst)
+
+    return stage_dir, staged_files
+
+
+def create_zip(stage_dir: Path) -> Path:
+    DIST_DIR.mkdir(parents=True, exist_ok=True)
+    zip_path = DIST_DIR / ZIP_NAME
+    if zip_path.exists():
+        zip_path.unlink()
+
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for f in sorted(stage_dir.rglob("*")):
+            if not f.is_file():
+                continue
+            arcname = f"{BUNDLE_TOP_DIR}/{f.relative_to(stage_dir).as_posix()}"
+            zf.write(f, arcname=arcname)
+    return zip_path
+
+
+def find_iscc() -> str | None:
+    found = shutil.which("iscc") or shutil.which("ISCC")
+    if found:
+        return found
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if not base:
+            continue
+        candidate = Path(base) / "Inno Setup 6" / "ISCC.exe"
+        if candidate.is_file():
+            return str(candidate)
+        candidate_prog = Path(base) / "Programs" / "Inno Setup 6" / "ISCC.exe"
+        if candidate_prog.is_file():
+            return str(candidate_prog)
+    return None
+
+
+def compile_inno(iscc_path: str, version: str, stage_dir: Path) -> Path:
+    iss_path = ROOT / "installer" / "PathOfAssistant.iss"
+    cmd = [
+        iscc_path,
+        f"/DMyAppVersion={version}",
+        f"/DSourceDir={stage_dir}",
+        f"/DOutputDir={DIST_DIR}",
+        str(iss_path),
+    ]
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    exe_path = DIST_DIR / "PathOfAssistant-Setup.exe"
+    if not exe_path.is_file():
+        raise RuntimeError(f"Inno Setup finished without creating {exe_path}.")
+    return exe_path
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build Path of Assistant Windows release assets.")
+    parser.add_argument("--build-frontend", action="store_true", help="Run npm run build before packaging.")
+    parser.add_argument("--require-inno", action="store_true", help="Fail if Inno Setup (ISCC.exe) is not found.")
+    args = parser.parse_args()
+
+    version = read_app_version()
+    print(f"Building Path of Assistant v{version} release package...")
+
+    if args.build_frontend:
+        print("Building static frontend...")
+        build_frontend()
+
+    stage_dir, staged_files = stage_bundle()
+    print(f"Staged {len(staged_files)} files into {stage_dir}")
+
+    zip_path = create_zip(stage_dir)
+    zip_mb = zip_path.stat().st_size / (1024 * 1024)
+    print(f"Created {zip_path} ({zip_mb:.2f} MB)")
+
+    iscc = find_iscc()
+    if iscc:
+        print(f"Compiling Inno Setup installer with {iscc}...")
+        exe_path = compile_inno(iscc, version, stage_dir)
+        exe_mb = exe_path.stat().st_size / (1024 * 1024)
+        print(f"Created {exe_path} ({exe_mb:.2f} MB)")
+    elif args.require_inno:
+        print("ERROR: Inno Setup 6 (ISCC.exe) not found.", file=sys.stderr)
+        return 1
+    else:
+        print("Note: Inno Setup (ISCC.exe) not installed locally; skipped PathOfAssistant-Setup.exe.")
+        print("      Install Inno Setup 6 or run the GitHub Release workflow to build the .exe.")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

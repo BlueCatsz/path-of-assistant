@@ -1,4 +1,9 @@
-# PoE 2 Oracle — Agent-Ready Setup Guide
+# PoE 2 Oracle — Setup Guide
+
+> **Windows users (easiest way — no terminal, Git, or Node.js):**
+> Download **[`PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)**, double-click it (if Windows shows *"Windows protected your PC"*, click **More info → Run anyway**), sign in with your free Google account when your browser opens, and launch from the Desktop icon. It installs to `%LOCALAPPDATA%\PathOfAssistant` without admin rights.
+>
+> Use the guide below for **macOS / Linux**, **MCP Server only**, **other AI CLIs**, or setting up from source with an AI coding agent.
 
 > **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / OpenCode):**
 > Read this file from top to bottom and execute every step in order for the user's operating system.

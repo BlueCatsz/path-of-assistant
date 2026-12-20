@@ -45,6 +45,9 @@ def test_is_protected_path():
 def test_allowed_https_url():
     assert updater._is_allowed_https_url("https://api.github.com/repos/a/b/zipball/v1.5.2") is True
     assert updater._is_allowed_https_url("https://codeload.github.com/a/b/legacy.zip/refs/tags/v1.5.2") is True
+    assert updater._is_allowed_https_url("https://github.com/a/b/releases/download/v1.8.0/PathOfAssistant-win.zip") is True
+    assert updater._is_allowed_https_url("https://release-assets.githubusercontent.com/github-production-release-asset/1/2") is True
+    assert updater._is_allowed_https_url("https://objects.githubusercontent.com/github-production-release-asset/1/2") is True
     assert updater._is_allowed_https_url("http://github.com/a/b.zip") is False
     assert updater._is_allowed_https_url("https://evil.example/payload.zip") is False
 
@@ -273,3 +276,109 @@ async def test_files_updated_outside_the_app_only_need_a_restart(tmp_path, monke
     assert result["restart_required"] is True and updater.RESTART_MESSAGE in result["message"]
     assert steps == [expected]
     assert updater.restart_pending(tmp_path)  # the launcher stops the old server on the next start
+
+
+@pytest.mark.anyio
+async def test_apply_update_prefers_release_asset_with_prebuilt_frontend(tmp_path, monkeypatch):
+    updater._status_cache.clear()
+    # Existing stale built chunk that should be removed when the new prebuilt frontend/out arrives
+    (tmp_path / "frontend" / "out" / "_next").mkdir(parents=True)
+    (tmp_path / "frontend" / "out" / "_next" / "old-chunk.js").write_bytes(b"old")
+    (tmp_path / "frontend" / "out" / "index.html").write_bytes(b"<html>old</html>")
+
+    payload = _build_zip(
+        {
+            "backend/app/main.py": b'version="1.8.0"\n',
+            "backend/requirements.txt": b"fastapi>=0.115.0\n",
+            "frontend/package.json": b'{"name": "fe"}',
+            "frontend/src/app/page.tsx": b"export default function Page() { return null; }\n",
+            "frontend/out/index.html": b"<html>new</html>",
+            "frontend/out/_next/new-chunk.js": b"new",
+        },
+        top="PathOfAssistant",
+    )
+
+    asset_url = "https://github.com/ariftahab/path-of-assistant/releases/download/v1.8.0/PathOfAssistant-win.zip"
+
+    async def fake_fetch(_current):
+        return (
+            {
+                "tag_name": "v1.8.0",
+                "version": "1.8.0",
+                "html_url": "https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.0",
+                "asset_url": asset_url,
+                "zipball_url": "https://api.github.com/repos/ariftahab/path-of-assistant/zipball/v1.8.0",
+            },
+            None,
+        )
+
+    downloaded: list[str] = []
+
+    async def fake_download(url, _current):
+        downloaded.append(url)
+        return payload
+
+    monkeypatch.setattr(updater, "_fetch_latest_release", fake_fetch)
+    monkeypatch.setattr(updater, "_download_zipball", fake_download)
+    monkeypatch.setattr(updater.shutil, "which", lambda _name: None)
+
+    result = await updater.apply_update("1.7.6", root=tmp_path)
+    assert downloaded == [asset_url]
+    assert result["status"] == "updated"
+    assert result["version"] == "1.8.0"
+    assert result["warnings"] == []  # no "npm not found" warning when frontend/out was bundled
+    assert (tmp_path / "frontend" / "out" / "index.html").read_bytes() == b"<html>new</html>"
+    assert (tmp_path / "frontend" / "out" / "_next" / "new-chunk.js").read_bytes() == b"new"
+    assert not (tmp_path / "frontend" / "out" / "_next" / "old-chunk.js").exists()
+
+
+def test_source_only_zip_keeps_existing_frontend_out(tmp_path):
+    (tmp_path / "frontend" / "out").mkdir(parents=True)
+    (tmp_path / "frontend" / "out" / "index.html").write_bytes(b"<html>keep</html>")
+    payload = _build_zip({"backend/app/main.py": b"x", "frontend/package.json": b"{}"})
+    changed, prebuilt = updater._extract_and_apply_zip(payload, tmp_path)
+    assert prebuilt is False
+    assert "frontend/out/index.html" not in changed
+    assert (tmp_path / "frontend" / "out" / "index.html").read_bytes() == b"<html>keep</html>"
+
+
+@pytest.mark.anyio
+async def test_fetch_latest_release_reads_release_asset_url(monkeypatch):
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "tag_name": "v1.8.0",
+                "html_url": "https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.0",
+                "zipball_url": "https://api.github.com/repos/ariftahab/path-of-assistant/zipball/v1.8.0",
+                "assets": [
+                    {
+                        "name": "PathOfAssistant-Setup.exe",
+                        "browser_download_url": "https://github.com/ariftahab/path-of-assistant/releases/download/v1.8.0/PathOfAssistant-Setup.exe",
+                    },
+                    {
+                        "name": "PathOfAssistant-win.zip",
+                        "browser_download_url": "https://github.com/ariftahab/path-of-assistant/releases/download/v1.8.0/PathOfAssistant-win.zip",
+                    },
+                ],
+            }
+
+    class FakeClient:
+        def __init__(self, **_kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        async def get(self, *_a, **_kw):
+            return FakeResp()
+
+    monkeypatch.setattr(updater.httpx, "AsyncClient", FakeClient)
+    release, err = await updater._fetch_latest_release("1.7.6")
+    assert err is None
+    assert release is not None
+    assert release["asset_url"] == "https://github.com/ariftahab/path-of-assistant/releases/download/v1.8.0/PathOfAssistant-win.zip"
