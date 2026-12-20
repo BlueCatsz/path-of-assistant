@@ -69,7 +69,7 @@ import ChatItemComparison from "./ChatItemComparison";
 import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
 import SettingsModal from "./SettingsModal";
-import { SUPPORT_URL, checkForUpdates, registerAutoUpdateOnClose } from "@/lib/settings";
+import { CliSetting, SUPPORT_URL, checkForUpdates, getAppSettings, registerAutoUpdateOnClose } from "@/lib/settings";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
@@ -329,6 +329,7 @@ export default function ChatInterface() {
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updateBadge, setUpdateBadge] = useState<"update" | "restart" | null>(null);
+  const [activeCli, setActiveCli] = useState<CliSetting | null>(null);
 
   useEffect(() => {
     return registerAutoUpdateOnClose();
@@ -342,6 +343,11 @@ export default function ChatInterface() {
       else if (status.state === "restart_pending") setUpdateBadge("restart");
       else setUpdateBadge(null);
     });
+    getAppSettings()
+      .then((s) => {
+        if (!cancelled) setActiveCli(s.cli);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -1228,6 +1234,53 @@ export default function ChatInterface() {
 
   const treeClass = loadedBuild?.class_name || activeMemory.class_name || "";
   const treeAscendancy = loadedBuild?.ascendancy || activeMemory.ascendancy || "";
+  const isLocalModel = activeCli?.tier === "local" || activeCli?.provider === "ollama";
+  const activeProviderLabel =
+    activeCli?.options.find((o) => o.id === activeCli.provider)?.label ||
+    activeCli?.provider ||
+    "";
+  const activeModelName = activeCli
+    ? activeCli.models?.[activeCli.provider] ||
+      activeCli.active_models?.[mode] ||
+      activeCli.active_models?.auto ||
+      "default"
+    : "";
+  const activeFallbackLabel = activeCli?.fallback
+    ? activeCli.options.find((o) => o.id === activeCli.fallback)?.label || activeCli.fallback
+    : "None";
+  const modelPill = activeCli ? (
+    <button
+      type="button"
+      onClick={() => setSettingsOpen(true)}
+      className={`inline-flex max-w-[230px] shrink-0 items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition ${
+        isLocalModel
+          ? "border-emerald-700/60 bg-emerald-950/50 text-emerald-200 hover:border-emerald-500"
+          : "border-[#7a5a1e]/70 bg-[#1c1508] text-[#f3dca4] hover:border-[#dfba78]"
+      }`}
+      title={[
+        `Provider: ${activeProviderLabel} (${isLocalModel ? "Local / free" : "External CLI / subscription or API"})`,
+        `Model: ${activeModelName}`,
+        activeCli.base_url ? `Endpoint: ${activeCli.base_url}` : "",
+        activeCli.context_profile ? `Context profile: ${activeCli.context_profile}` : "",
+        `Fallback: ${activeFallbackLabel}`,
+        "Click to open Settings.",
+      ]
+        .filter(Boolean)
+        .join("\n")}
+      aria-label="Active AI model"
+    >
+      <span
+        className={`h-2 w-2 shrink-0 rounded-full ${
+          isLocalModel ? "bg-emerald-400" : "bg-[#e8c682]"
+        }`}
+      />
+      <span className="shrink-0 font-semibold uppercase tracking-wide">
+        {isLocalModel ? "LOCAL" : "CLI"}
+      </span>
+      <span className="truncate font-mono opacity-90">{activeModelName}</span>
+    </button>
+  ) : null;
+
   const memSummary = summarizeMemory(activeMemory);
   const activeVariant =
     loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0] || null;
@@ -1439,6 +1492,8 @@ export default function ChatInterface() {
                 <BookmarkCheck className="h-3.5 w-3.5" />
                 <span className="hidden [@container(min-width:820px)]:inline">{t("nav.build_memory")}</span>
               </button>
+
+              {modelPill}
 
               <button
                 onClick={() => setSettingsOpen(true)}
@@ -1967,6 +2022,7 @@ export default function ChatInterface() {
                     <Heart className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
                     <span>Support</span>
                   </a>
+                  {modelPill}
                   <button
                     onClick={() => setSettingsOpen(true)}
                     className="relative inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2 py-1 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"

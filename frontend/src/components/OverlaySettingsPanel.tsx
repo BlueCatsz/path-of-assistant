@@ -127,7 +127,7 @@ export default function OverlaySettingsPanel() {
     ? clientLog.zone +
       (clientLog.area_level ? ` (area level ${clientLog.area_level})` : "") +
       (clientLog.character_level
-        ? ` · ${clientLog.character_name}, level ${clientLog.character_level}`
+        ? ` · ${clientLog.character_name}, last logged lvl ${clientLog.character_level}`
         : "")
     : "Read-only: shows your current zone and level.";
 
@@ -143,7 +143,12 @@ export default function OverlaySettingsPanel() {
             {clientLog?.found ? "Connected" : "Not found"}
           </span>
         </div>
-        <p className="mt-1 text-[#9c8985]">{zoneText}</p>
+        <p
+          className="mt-1 text-[#9c8985]"
+          title="PoE 2 only writes your level to Client.txt when you level up on this install. If you leveled up on another OS/PC, your PoB2 build level is used instead."
+        >
+          {zoneText}
+        </p>
         <div className="mt-2 flex gap-1.5">
           <input
             value={logPath}

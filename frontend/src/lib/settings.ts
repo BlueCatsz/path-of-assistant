@@ -18,6 +18,10 @@ export interface CliSetting {
   /** The model picked for each CLI; a CLI that is missing chooses automatically.
    *  Absent until the server restarts after an update from v1.7. */
   models?: Record<string, string>;
+  tier?: "local" | "cloud_cli";
+  active_models?: { fast: string; auto: string; deep: string };
+  base_url?: string;
+  context_profile?: string;
   options: { id: string; label: string; installed: boolean }[];
 }
 

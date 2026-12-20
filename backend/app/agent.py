@@ -3531,6 +3531,13 @@ async def _answer_chat_turn(
 
     if game_state and game_state.get("zone"):
         where = {k: game_state[k] for k in ("zone", "area_level", "character_level") if game_state.get(k)}
+        # PoE 2 Client.txt only logs level-ups on this OS/install (not on login), so a logged level
+        # strictly lower than the loaded PoB2 build is stale (e.g. levels gained on another OS/PC).
+        if loaded_build and loaded_build.get("level") and "character_level" in where:
+            from app.build_guide import build_level
+
+            if int(where["character_level"]) < build_level(loaded_build):
+                where.pop("character_level", None)
         precomputed_blocks.append(
             "### WHERE THE PLAYER IS NOW (read from the game's Client.txt)\n"
             + json.dumps(where, ensure_ascii=False)

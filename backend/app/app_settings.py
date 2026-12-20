@@ -151,6 +151,10 @@ def current_settings() -> dict[str, Any]:
             "provider": settings.cli_provider,
             "fallback": settings.fallback_cli_provider() or "",
             "models": settings.selected_models,
+            "tier": "local" if settings.cli_provider == "ollama" else "cloud_cli",
+            "active_models": settings.active_cli_models(),
+            "base_url": settings.ollama_base_url if settings.cli_provider == "ollama" else "",
+            "context_profile": settings.context_profile,
             "options": [
                 {"id": cli, "label": CLI_LABELS[cli], "installed": _cli_installed(cli)}
                 for cli in get_args(CliProvider)
