@@ -74,10 +74,47 @@ jobs:
           daily = dict(sorted(daily.items()))
           total_clones = sum(int(v.get("count", 0)) for v in daily.values())
 
+          # Also fetch release asset download counts (PathOfAssistant-Setup.exe across all releases)
+          rel_req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases?per_page=100",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "path-of-assistant-stats-bot",
+              },
+          )
+          total_installer_downloads = int(existing.get("total_installer_downloads") or 0)
+          total_release_downloads = int(existing.get("total_release_downloads") or 0)
+          latest_installer_downloads = int(existing.get("latest_installer_downloads") or 0)
+          try:
+              with urllib.request.urlopen(rel_req, timeout=20) as rel_resp:
+                  releases = json.loads(rel_resp.read().decode("utf-8"))
+              inst_sum = 0
+              all_sum = 0
+              latest_inst = 0
+              for idx, rel in enumerate(releases or []):
+                  for asset in rel.get("assets") or []:
+                      name = str(asset.get("name") or "").lower()
+                      dl = int(asset.get("download_count") or 0)
+                      all_sum += dl
+                      if name.endswith("-setup.exe"):
+                          inst_sum += dl
+                          if idx == 0:
+                              latest_inst += dl
+              total_installer_downloads = max(total_installer_downloads, inst_sum)
+              total_release_downloads = max(total_release_downloads, all_sum)
+              latest_installer_downloads = latest_inst
+          except Exception as exc:
+              print(f"Warning: could not fetch release download counts: {exc}", file=sys.stderr)
+
           out = {
               "total_clones": total_clones,
               "last_14d_clones": int(data.get("count", 0)),
               "last_14d_unique_cloners": int(data.get("uniques", 0)),
+              "total_installer_downloads": total_installer_downloads,
+              "total_release_downloads": total_release_downloads,
+              "latest_installer_downloads": latest_installer_downloads,
               "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "daily": daily,
           }
@@ -87,14 +124,17 @@ jobs:
               existing.get("total_clones") == out["total_clones"]
               and existing.get("last_14d_clones") == out["last_14d_clones"]
               and existing.get("last_14d_unique_cloners") == out["last_14d_unique_cloners"]
+              and existing.get("total_installer_downloads") == out["total_installer_downloads"]
+              and existing.get("total_release_downloads") == out["total_release_downloads"]
+              and existing.get("latest_installer_downloads") == out["latest_installer_downloads"]
               and existing.get("daily") == out["daily"]
           )
           if same_metrics:
-              print("No change in clone stats; skipping write.")
+              print("No change in stats; skipping write.")
               sys.exit(0)
 
           stats_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-          print(f"Updated docs/stats.json: total_clones={total_clones}, 14d={out['last_14d_clones']} ({out['last_14d_unique_cloners']} unique)")
+          print(f"Updated docs/stats.json: total_clones={total_clones}, installer_downloads={total_installer_downloads}")
           PY
 
       - name: Commit and push updated stats

@@ -1781,12 +1781,17 @@
             class="btn btn-primary"
             href="#setup"
           >
-            <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3v12"/>
-              <path d="m7 10 5 5 5-5"/>
-              <path d="M5 20h14"/>
-            </svg>
-            <span>Download for Windows</span>
+            <span class="btn-label-row">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M5 20h14"/>
+              </svg>
+              <span>Download for Windows</span>
+            </span>
+            <span class="gh-stars" data-gh-downloads aria-label="Windows installer downloads">
+              <span data-gh-downloads-count></span>
+            </span>
           </a>
           <a
             class="btn btn-secondary"
@@ -2276,12 +2281,17 @@
               href="https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe"
               rel="noopener noreferrer"
             >
-              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3v12"/>
-                <path d="m7 10 5 5 5-5"/>
-                <path d="M5 20h14"/>
-              </svg>
-              <span>Download PathOfAssistant-Setup.exe</span>
+              <span class="btn-label-row">
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12"/>
+                  <path d="m7 10 5 5 5-5"/>
+                  <path d="M5 20h14"/>
+                </svg>
+                <span>Download PathOfAssistant-Setup.exe</span>
+              </span>
+              <span class="gh-stars" data-gh-downloads aria-label="Windows installer downloads">
+                <span data-gh-downloads-count></span>
+              </span>
             </a>
             <a
               class="btn btn-secondary"
@@ -2811,6 +2821,25 @@
         }
       }
 
+      // Windows installer download count badge (from stats.json + live releases API)
+      var downloadBadges = document.querySelectorAll("[data-gh-downloads]");
+      var bestDownloads = 0;
+      var renderDownloads = function (count) {
+        if (typeof count !== "number" || isNaN(count) || count <= 0 || count < bestDownloads) return;
+        bestDownloads = count;
+        var formatted = count >= 1000
+          ? (count / 1000).toFixed(count >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k"
+          : count.toLocaleString();
+        var label = formatted + (count === 1 ? " download" : " downloads");
+        var tooltip = count.toLocaleString() + " Windows installer downloads";
+        downloadBadges.forEach(function (badge) {
+          var countEl = badge.querySelector("[data-gh-downloads-count]");
+          if (countEl) countEl.textContent = label;
+          badge.setAttribute("title", tooltip);
+          badge.classList.add("visible");
+        });
+      };
+
       // Latest releases (the list in the page stays when GitHub cannot be reached)
       var releaseList = document.getElementById("release-list");
       if (releaseList) {
@@ -2822,6 +2851,16 @@
             return res.json();
           })
           .then(function (releases) {
+            var liveDownloads = 0;
+            releases.forEach(function (rel) {
+              (rel.assets || []).forEach(function (asset) {
+                if (String(asset.name || "").toLowerCase().endsWith("-setup.exe")) {
+                  liveDownloads += Number(asset.download_count || 0);
+                }
+              });
+            });
+            if (liveDownloads > 0) renderDownloads(liveDownloads);
+
             var el = function (tag, cls, text) {
               var node = document.createElement(tag);
               if (cls) node.className = cls;
@@ -2864,15 +2903,18 @@
           .catch(function () {});
       }
 
-      // GitHub clone count (updated automatically via GitHub Actions -> docs/stats.json)
+      // GitHub clone & installer download counts (updated automatically via GitHub Actions -> docs/stats.json)
       var cloneBadges = document.querySelectorAll("[data-gh-clones]");
-      if (cloneBadges.length > 0) {
+      if (cloneBadges.length > 0 || downloadBadges.length > 0) {
         fetch("stats.json", { cache: "no-cache" })
           .then(function (res) {
             if (!res.ok) throw new Error("stats.json unavailable");
             return res.json();
           })
           .then(function (stats) {
+            if (typeof stats.total_installer_downloads === "number" && stats.total_installer_downloads > 0) {
+              renderDownloads(stats.total_installer_downloads);
+            }
             var total = typeof stats.total_clones === "number" ? stats.total_clones : null;
             if (total === null || isNaN(total) || total <= 0) return;
             var formatted = total >= 1000

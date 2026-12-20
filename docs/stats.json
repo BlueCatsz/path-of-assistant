@@ -1,8 +1,11 @@
 {
-  "total_clones": 1488,
-  "last_14d_clones": 1488,
-  "last_14d_unique_cloners": 717,
-  "updated_at": "2026-12-19T11:54:25Z",
+  "total_clones": 1962,
+  "last_14d_clones": 1962,
+  "last_14d_unique_cloners": 955,
+  "total_installer_downloads": 9,
+  "total_release_downloads": 10,
+  "latest_installer_downloads": 9,
+  "updated_at": "2026-12-20T13:26:00Z",
   "daily": {
     "2026-12-14": {
       "count": 83,
@@ -23,6 +26,10 @@
     "2026-12-18": {
       "count": 653,
       "uniques": 307
+    },
+    "2026-12-19": {
+      "count": 474,
+      "uniques": 271
     }
   }
 }
