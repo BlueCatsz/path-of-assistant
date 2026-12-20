@@ -339,18 +339,30 @@ else
         echo "  A browser window will open so you can sign in with your free Google account."
         echo "  No paid AI subscription or API key is needed."
         echo ""
+        LOGIN_ARGS=(login)
         while [ "$SIGNED_IN" -eq 0 ]; do
-            "$AGY_BIN" login || true
+            "$AGY_BIN" "${LOGIN_ARGS[@]}" || true
             if "$AGY_BIN" login --status >/dev/null 2>&1; then
                 SIGNED_IN=1
                 ok_msg "Signed in to Google."
                 break
             fi
-            printf '  Sign-in did not finish. Try again? (Y/n): '
+            echo ""
+            echo "  Sign-in did not finish. What would you like to do?"
+            echo "    [Enter] Try again in the browser"
+            echo "    [C]     Sign in with a code (open a link yourself, then paste the code here)"
+            echo "    [N]     Skip for now"
+            printf '  Your choice: '
             read -r answer || answer="n"
             if [[ "$answer" =~ ^[nN] ]]; then
-                warn_msg "Skipped sign-in for now. You can sign in later by running 'agy login'."
+                warn_msg "Skipped sign-in for now. You can sign in later by running 'agy login' (or 'agy login --no-browser')."
                 break
+            fi
+            # Re-chosen on every failure, so Enter goes back to the browser after a code attempt
+            if [[ "$answer" =~ ^[[:space:]]*[cC] ]]; then
+                LOGIN_ARGS=(login --no-browser)
+            else
+                LOGIN_ARGS=(login)
             fi
         done
     fi

@@ -380,8 +380,9 @@ if ($signedIn) {
     Write-Host "  A browser window will open so you can sign in with your free Google account." -ForegroundColor Cyan
     Write-Host "  No paid AI subscription or API key is needed." -ForegroundColor Gray
     Write-Host ""
+    $loginArgs = @("login")
     while (-not $signedIn) {
-        & $agyExe login
+        & $agyExe @loginArgs
         try {
             & $agyExe login --status 2>&1 | Out-Null
             if ($LASTEXITCODE -eq 0) { $signedIn = $true }
@@ -394,11 +395,19 @@ if ($signedIn) {
             Write-WarnLine "Google sign-in was not completed. You can sign in later by running 'agy login'."
             break
         }
-        $answer = Read-Host "  Sign-in did not finish. Try again? (Y/n)"
+        Write-Host ""
+        Write-Host "  Sign-in did not finish. What would you like to do?" -ForegroundColor Yellow
+        Write-Host "    [Enter] Try again in the browser"
+        Write-Host "    [C]     Sign in with a code (open a link yourself, then paste the code here)"
+        Write-Host "    [N]     Skip for now"
+        $answer = Read-Host "  Your choice"
         if ($answer -match '^[nN]') {
-            Write-WarnLine "Skipped sign-in for now. The overlay still works, and you can sign in later by running 'agy login'."
+            Write-WarnLine "Skipped sign-in for now. The overlay still works, and you can sign in later by running 'agy login' (or 'agy login --no-browser')."
             break
         }
+        # Re-chosen on every failure, so Enter goes back to the browser after a code attempt
+        $loginArgs = @("login")
+        if ($answer -match '^\s*[cC]') { $loginArgs += "--no-browser" }
     }
 }
 

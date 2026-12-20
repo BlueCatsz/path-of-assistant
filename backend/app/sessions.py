@@ -38,6 +38,11 @@ def _title_from_text(text: str, limit: int = TITLE_MAX_CHARS) -> str:
     return head.rstrip(" ,;:.-") + "…"
 
 
+def _load_build(raw: str) -> dict[str, Any]:
+    """A stored build. Older imports could store Infinity (immune builds), which no response can carry."""
+    return json.loads(raw, parse_constant=lambda _: None)
+
+
 class SessionStore:
     """SQLite store for persistent personal PoE 2 build environments, sessions, and character memory."""
 
@@ -147,7 +152,7 @@ class SessionStore:
         }
         if include_build and raw_build:
             try:
-                out["loaded_build"] = json.loads(raw_build)
+                out["loaded_build"] = _load_build(raw_build)
             except Exception:
                 out["loaded_build"] = None
         elif include_build:
@@ -178,7 +183,7 @@ class SessionStore:
         if not row or not row["loaded_build_json"]:
             return None
         try:
-            return json.loads(row["loaded_build_json"])
+            return _load_build(row["loaded_build_json"])
         except Exception:
             return None
 

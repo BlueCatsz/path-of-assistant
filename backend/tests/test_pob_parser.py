@@ -3,8 +3,13 @@ import zlib
 
 import pytest
 
+from fastapi.testclient import TestClient
+
+import app.main as main_mod
+import app.pob_parser as pob_parser
 from app.agent import _format_compact_build
 from app.pob_parser import decode_pob_xml, parse_pob_xml
+from app.sessions import SessionStore
 
 SAMPLE_POB_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -198,3 +203,42 @@ def test_weapon_set_follows_the_main_skill_like_pob2(selected, main_skill, nodes
         f'<Tree activeSpec="1"><Spec nodes="{nodes}"/></Tree></PathOfBuilding2>'
     )
     assert parse_pob_xml(xml)["variants"][0]["weapon_set"] == calculated
+
+
+def _immune_build_xml() -> str:
+    """A Chaos Inoculation build: PoB2 saves the max chaos hit of an immune character as "inf"."""
+    stats = '<PlayerStat stat="ChaosMaximumHitTaken" value="inf" /><PlayerStat stat="FireMaximumHitTaken" value="-inf" />'
+    return SAMPLE_POB_XML.replace("</Build>", stats + "</Build>")
+
+
+def test_infinite_player_stats_are_left_out():
+    stats = parse_pob_xml(_immune_build_xml())["pob_stats"]
+    assert stats["defence"].get("chaos_max_hit") is None
+    assert "ChaosMaximumHitTaken" not in stats["raw"] and "FireMaximumHitTaken" not in stats["raw"]
+    assert stats["defence"]["life"] == 2450
+
+
+def test_importing_a_chaos_immune_build_returns_the_session(tmp_path, monkeypatch):
+    async def no_icons(parsed):
+        return None
+
+    monkeypatch.setattr(main_mod, "session_store", SessionStore(db_path=tmp_path / "sessions.db"))
+    monkeypatch.setattr(pob_parser, "cache_build_xml", lambda xml: None)
+    monkeypatch.setattr(pob_parser, "_enrich_pob_icons", no_icons)
+    client = TestClient(main_mod.app, raise_server_exceptions=False)
+    r = client.post("/api/pob/import", json={"code_or_url": base64.b64encode(zlib.compress(_immune_build_xml().encode())).decode()})
+    assert r.status_code == 200
+    assert client.get(f"/api/sessions/{r.json()['session']['id']}").status_code == 200
+
+
+def test_session_left_by_a_failed_import_opens_again(tmp_path, monkeypatch):
+    """Before the fix the import answered 500 after it had stored the build with Infinity in it."""
+    store = SessionStore(db_path=tmp_path / "sessions.db")
+    monkeypatch.setattr(main_mod, "session_store", store)
+    build = {"url": "pob2://x", "title": "X", "pob_stats": {"defence": {"life": 1, "chaos_max_hit": float("inf")}}}
+    sid = store.create_session(env_key="pob2://x", loaded_build=build)["id"]
+    r = TestClient(main_mod.app, raise_server_exceptions=False).get(f"/api/sessions/{sid}")
+    assert r.status_code == 200
+    assert r.json()["loaded_build"]["pob_stats"]["defence"] == {"life": 1, "chaos_max_hit": None}
+    latest = store.get_latest_build_for_env("pob2://x")
+    assert latest["pob_stats"]["defence"]["chaos_max_hit"] is None
