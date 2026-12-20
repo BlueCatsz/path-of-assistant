@@ -219,6 +219,14 @@ class ItemUpgradesRequest(ItemRatingsRequest):
     limit: int = Field(default=3, ge=1, le=10)
 
 
+class ItemFindBestRequest(ItemRatingsRequest):
+    total_budget: float = Field(..., gt=0)
+    currency: str = Field(default="divine", max_length=32)
+    slot: str | None = Field(default=None, max_length=40)
+    max_per_item: float | None = Field(default=None, gt=0)
+    max_candidates: int = Field(default=8, ge=1, le=10)
+
+
 class GuideUploadRequest(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=100)
     filename: str = Field(..., min_length=1, max_length=255)
@@ -520,15 +528,36 @@ async def item_upgrades_endpoint(req: ItemUpgradesRequest):
     upgrades = []
     for up in found[: req.limit]:
         spec = dict(up.pop("trade_spec"))
+        w_spec = dict(up.pop("weighted_trade_spec"))
         if req.max_price is not None:
             spec["max_price"] = req.max_price
             spec["price_currency"] = req.currency or "exalted"
+            w_spec["max_price"] = req.max_price
+            w_spec["price_currency"] = req.currency or "exalted"
         link = await build_trade_search_link(spec)
+        w_link = await build_trade_search_link(w_spec)
         up["trade_url"] = None if link.get("unresolved") else link.get("url")
+        up["weighted_trade_url"] = None if w_link.get("unresolved") else w_link.get("url")
         if link.get("unresolved"):
             up["trade_unresolved"] = link.get("unresolved")
         upgrades.append(up)
     return {"upgrades": upgrades}
+
+
+@app.post("/api/item-find-best")
+async def item_find_best_endpoint(req: ItemFindBestRequest):
+    """Fetch live weighted trade2 listings (opt-in), evaluate each in PoB2, return the #1 winner."""
+    from app.live_upgrades import find_best_live_upgrades
+
+    build_xml = _session_build_xml(req.session_id)
+    return await find_best_live_upgrades(
+        build_xml,
+        total_budget=req.total_budget,
+        currency=req.currency,
+        slot=req.slot,
+        max_per_item=req.max_per_item,
+        max_candidates=req.max_candidates,
+    )
 
 
 def _guide_session(session_id: str) -> dict[str, Any]:

@@ -282,8 +282,18 @@ def test_item_upgrades_endpoint_applies_budget_and_drops_unresolved_links(monkey
         app_main,
         "find_upgrades",
         lambda *_a, **_k: [
-            {"slot": "helmet", "gain": 12.0, "trade_spec": {"category": "helmet", "stats": []}},
-            {"slot": "boots", "gain": 8.0, "trade_spec": {"category": "boots", "stats": []}},
+            {
+                "slot": "helmet",
+                "gain": 12.0,
+                "trade_spec": {"category": "helmet", "stats": []},
+                "weighted_trade_spec": {"category": "helmet", "stat_mode": "weight", "sort_by_weight": True, "stats": []},
+            },
+            {
+                "slot": "boots",
+                "gain": 8.0,
+                "trade_spec": {"category": "boots", "stats": []},
+                "weighted_trade_spec": {"category": "boots", "stat_mode": "weight", "sort_by_weight": True, "stats": []},
+            },
         ],
     )
     monkeypatch.setattr(app_main, "build_trade_search_link", fake_link)
@@ -297,7 +307,82 @@ def test_item_upgrades_endpoint_applies_budget_and_drops_unresolved_links(monkey
     ups = resp.json()["upgrades"]
     assert len(ups) == 2
     assert ups[0]["trade_url"] == "https://www.pathofexile.com/trade2/search/poe2/x?q=1"
+    assert ups[0]["weighted_trade_url"] == "https://www.pathofexile.com/trade2/search/poe2/x?q=1"
     assert ups[1]["trade_url"] is None
     assert ups[1]["trade_unresolved"] == ["bad stat"]
     assert captured_specs[0]["max_price"] == 50
     assert captured_specs[0]["price_currency"] == "exalted"
+    assert captured_specs[1]["stat_mode"] == "weight"
+
+
+def test_weighted_trade_query_res_warnings_and_live_upgrade_ranking(monkeypatch):
+    from app import item_upgrades, live_upgrades
+    from app.tools import trade, trade_price
+
+    # 1. Weighted Sum query matches PoE2's official `type: "weight"` format and sorts by statgroup.0 desc
+    fake_data = {
+        "leagues": [{"id": "Test League", "text": "Test League", "realm": "poe2"}],
+        "stats": [
+            {
+                "id": "explicit",
+                "label": "Explicit",
+                "entries": [
+                    {"id": "explicit.stat_3299347043", "text": "# to maximum Life", "type": "explicit"},
+                    {"id": "explicit.stat_3372524247", "text": "#% to Fire Resistance", "type": "explicit"},
+                ],
+            }
+        ],
+        "items": [],
+        "filters": [
+            {
+                "id": "type_filters",
+                "filters": [
+                    {"id": "category", "option": {"options": [{"id": "accessory.ring", "text": "Ring"}]}}
+                ],
+            }
+        ],
+    }
+    w_spec = item_upgrades.weighted_trade_spec(
+        "Ring",
+        [
+            {"lines": ["+(60-79) to maximum Life"], "gain": 8.5},
+            {"lines": ["+(30-35)% to Fire Resistance"], "gain": 4.2},
+        ],
+        92,
+    )
+    built = trade.build_trade_query(w_spec, fake_data)
+    sg = built["query"]["query"]["stats"][0]
+    assert sg["type"] == "weight"
+    assert sg["filters"][0]["value"]["weight"] == 8.5
+    assert built["query"]["sort"] == {"statgroup.0": "desc"}
+
+    # 2. Resistance cap break warning flags Lightning dropping below 75%
+    res_warns = item_upgrades._res_cap_warnings(
+        {"FireResist": 80, "ColdResist": 75, "LightningResist": 75},
+        {"FireResist": 75, "ColdResist": 75, "LightningResist": 69},
+    )
+    assert res_warns == ["Lightning Res drops below cap: 75% -> 69% (needs +6%)"]
+
+    # 3. Listing -> PoE 2 clipboard text
+    text = live_upgrades.listing_to_item_text(
+        {
+            "item": {
+                "frameType": 2,
+                "name": "Storm Band",
+                "typeLine": "Prismatic Ring",
+                "ilvl": 82,
+                "implicitMods": ["+10% to all Elemental Resistances"],
+                "explicitMods": ["+78 to maximum Life", "+32% to Lightning Resistance"],
+            }
+        }
+    )
+    assert "Rarity: RARE" in text
+    assert "Storm Band" in text
+    assert "+78 to maximum Life" in text
+
+    # 4. Opt-in gate blocks live search when Live price check is OFF
+    monkeypatch.setattr(trade_price, "price_check_enabled", lambda: False)
+    gated = asyncio.run(
+        live_upgrades.find_best_live_upgrades("<PathOfBuilding2/>", total_budget=22, currency="divine")
+    )
+    assert gated["error"] == "price_check_disabled"

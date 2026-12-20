@@ -949,6 +949,8 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
     stat_candidates: list[dict[str, Any]] = []
     # One 'count' group (at least 1 of N) per mod the trade site lists under several IDs.
     either_groups: list[dict[str, Any]] = []
+    use_weight = str(spec.get("stat_mode") or "and").strip().lower() == "weight"
+    weight_filters: list[dict[str, Any]] = []
     raw_stats = spec.get("stats")
     if raw_stats is None:
         raw_stats = []
@@ -1026,11 +1028,20 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
                 min_value = first_number(english or lookup, hit["text"])
         value = _range(min_value, max_value)
         ids = hit.get("ids") or [hit["id"]]
-        members = [{"id": sid, "disabled": False, **({"value": value} if value else {})} for sid in ids]
-        if len(members) == 1:
-            query["stats"][0]["filters"].append(members[0])
+        if use_weight:
+            weight_val = number(item.get("weight"), f"stat weight ({text})")
+            if weight_val is None or weight_val <= 0:
+                weight_val = 1.0
+            for sid in ids:
+                weight_filters.append(
+                    {"id": sid, "value": {"weight": round(float(weight_val), 2)}, "disabled": False}
+                )
         else:
-            either_groups.append({"type": "count", "value": {"min": 1}, "filters": members, "disabled": False})
+            members = [{"id": sid, "disabled": False, **({"value": value} if value else {})} for sid in ids]
+            if len(members) == 1:
+                query["stats"][0]["filters"].append(members[0])
+            else:
+                either_groups.append({"type": "count", "value": {"min": 1}, "filters": members, "disabled": False})
         resolved_stats.append(
             {
                 "requested": text,
@@ -1060,7 +1071,17 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
                 "the only trade stat it can mean. Check that this is the mod that is meant."
             )
 
-    if not query["stats"][0]["filters"]:
+    if use_weight and weight_filters:
+        min_weight = number(spec.get("min_weight"), "minimum weight")
+        weight_group: dict[str, Any] = {
+            "type": "weight",
+            "filters": weight_filters,
+            "disabled": False,
+        }
+        if min_weight is not None:
+            weight_group["value"] = {"min": round(float(min_weight), 2)}
+        query["stats"] = [weight_group]
+    elif not query["stats"][0]["filters"]:
         query["stats"] = []
     query["stats"].extend(either_groups)
     if not filters:
@@ -1073,7 +1094,8 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
             f"about {stale.get('age_hours', '?')} h old; a mod or league added since then may be missing."
         )
 
-    payload = {"query": query, "sort": {"price": "asc"}}
+    sort_by_weight = bool(spec.get("sort_by_weight")) and use_weight and bool(weight_filters)
+    payload = {"query": query, "sort": {"statgroup.0": "desc"} if sort_by_weight else {"price": "asc"}}
     url = TRADE_SEARCH_URL.format(league=quote(league, safe="")) + "?q=" + quote(
         json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
     )
@@ -1089,7 +1111,11 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
         **({"stale_data": stale} if stale else {}),
         "note": (
             "Open the URL in a browser; the trade site applies every filter on load. "
-            "Results are sorted by price (cheapest first)."
+            + (
+                "Results are sorted by weighted mod score (best match first)."
+                if sort_by_weight
+                else "Results are sorted by price (cheapest first)."
+            )
         ),
     }
 

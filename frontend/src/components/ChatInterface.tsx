@@ -2388,10 +2388,10 @@ export default function ChatInterface() {
               onPrefill={prefillInput}
               onSuggestUpgrades={({ amount, currency }) => {
                 const budgetLine = amount
-                  ? `Budget: ${amount} ${currency} (cap trade links with --max-price ${amount} --currency ${currency} and skip unrealistic upgrades).`
-                  : "Budget: not set (ask me my currency budget if needed before recommending expensive items).";
+                  ? `Total budget: ${amount} ${currency} (do NOT spend it all on 1 item — cap ~40% per slot for 2-3 efficient upgrades). First try \`pob-find-best --id <id> --total-budget ${amount} --currency ${currency}\` to compare real live listings in PoB2 and pick ONE specific winning item + direct buy link/whisper; if Live price check is OFF, run \`pob-upgrades --id <id> --limit 3 --max-price ${Math.max(1, Math.round(Number(amount) * 0.4 * 100) / 100)} --currency ${currency}\` and share its \`weighted_trade_url\` (mention the Settings "Live price check" switch once).`
+                  : "Total budget: not set (ask me my currency budget if needed before recommending expensive items). Run `pob-upgrades --id <id> --limit 3` and prefer its `weighted_trade_url`.";
                 void sendMessage(
-                  `Suggest the highest-impact upgrades for my loaded build using the stats, gear, skills, passives, and guardrails already in context (do not repeat the full build). ${budgetLine} Run \`pob-upgrades\` with the PoB2 build id from context (\`--limit 3\`) for exact PoB2-verified slot upgrades + official trade2 links, then give the top 1-2 passive tree/skill/resistance fixes as a short ranked plan.`
+                  `Suggest the highest-impact upgrades for my loaded build using context already loaded (do not re-list the full build). ${budgetLine} Also check the top 1-2 passive tree/skill/resistance fixes and flag any res-cap drops. Reply with a concise ranked plan.`
                 );
               }}
             />

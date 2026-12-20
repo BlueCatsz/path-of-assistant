@@ -124,6 +124,17 @@ def main() -> None:
     p_pu.add_argument("--currency", dest="price_currency", default="exalted", help="exalted (default), divine, chaos")
     p_pu.add_argument("--limit", type=int, default=3, help="Max slots to return (1-10)")
 
+    p_fb = sub.add_parser(
+        "pob-find-best",
+        help="Fetch live trade2 listings (opt-in Live price check), run each through PoB2, return #1 item",
+    )
+    p_fb.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_fb.add_argument("--total-budget", type=float, required=True, help="Total currency budget (capped ~40%% per slot)")
+    p_fb.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
+    p_fb.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, amulet)")
+    p_fb.add_argument("--max-per-item", type=float, default=None, help="Optional explicit per-slot cap")
+    p_fb.add_argument("--max-candidates", type=int, default=8, help="Max live listings to compare in PoB2 (1-10)")
+
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)
     p_ts.add_argument("--type", default="all", choices=["all", "keystone", "notable", "ascendancy", "small"])
@@ -251,15 +262,42 @@ def main() -> None:
                     upgrades = []
                     for up in found[: max(1, min(args.limit, 10))]:
                         spec = dict(up.pop("trade_spec"))
+                        w_spec = dict(up.pop("weighted_trade_spec"))
                         if args.max_price is not None:
                             spec["max_price"] = args.max_price
                             spec["price_currency"] = args.price_currency or "exalted"
+                            w_spec["max_price"] = args.max_price
+                            w_spec["price_currency"] = args.price_currency or "exalted"
                         link = asyncio.run(build_trade_search_link(spec))
+                        w_link = asyncio.run(build_trade_search_link(w_spec))
                         up["trade_url"] = None if link.get("unresolved") else link.get("url")
+                        up["weighted_trade_url"] = None if w_link.get("unresolved") else w_link.get("url")
                         if link.get("unresolved"):
                             up["trade_unresolved"] = link.get("unresolved")
                         upgrades.append(up)
                     out = {"count": len(upgrades), "upgrades": upgrades}
+            finally:
+                pob_engine.shutdown()
+    elif args.cmd == "pob-find-best":
+        from app.live_upgrades import find_best_live_upgrades
+
+        bid = (args.id or "").strip().lower()
+        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
+        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
+            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
+        else:
+            try:
+                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
+                out = asyncio.run(
+                    find_best_live_upgrades(
+                        build_xml,
+                        total_budget=args.total_budget,
+                        currency=args.currency,
+                        slot=args.slot,
+                        max_per_item=args.max_per_item,
+                        max_candidates=args.max_candidates,
+                    )
+                )
             finally:
                 pob_engine.shutdown()
     elif args.cmd == "tree-search":
