@@ -162,6 +162,13 @@ textarea:focus-visible {
 }
 
 /* Buttons */
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
