@@ -1,0 +1,363 @@
+"""Tests for the OpenAI-compatible local LLM provider (Ollama / llama.cpp)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from unittest.mock import patch
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app import agent, app_settings, cli_models, local_llm
+from app.config import Settings
+from app.tools import trade_price
+
+
+class _FakeStreamResponse:
+    def __init__(self, status_code: int, lines: list[str] | None = None, body: str = "") -> None:
+        self.status_code = status_code
+        self._lines = lines or []
+        self._body = body.encode("utf-8")
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    async def aread(self) -> bytes:
+        return self._body
+
+    async def aiter_lines(self):
+        for line in self._lines:
+            yield line
+
+
+class _FakeAsyncClient:
+    def __init__(self, responses: list[_FakeStreamResponse], recorded_payloads: list[dict], **_kw) -> None:
+        self._responses = responses
+        self._recorded = recorded_payloads
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    def stream(self, _method: str, _url: str, json: dict):
+        self._recorded.append(json)
+        return self._responses.pop(0)
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload)}"
+
+
+def test_normalize_base_url_handles_ollama_and_llama_cpp():
+    assert local_llm.normalize_base_url("http://127.0.0.1:11434") == "http://127.0.0.1:11434/v1"
+    assert local_llm.normalize_base_url("http://127.0.0.1:11434/") == "http://127.0.0.1:11434/v1"
+    assert local_llm.normalize_base_url("http://127.0.0.1:11434/v1/") == "http://127.0.0.1:11434/v1"
+    assert local_llm.normalize_base_url("http://127.0.0.1:11434/api") == "http://127.0.0.1:11434/v1"
+    assert local_llm.normalize_base_url("http://127.0.0.1:8080/v1") == "http://127.0.0.1:8080/v1"
+
+
+def test_stream_tokens_and_usage(monkeypatch):
+    recorded: list[dict] = []
+    responses = [
+        _FakeStreamResponse(
+            200,
+            [
+                _sse({"choices": [{"delta": {"content": "Cap your "}}]}),
+                _sse({"choices": [{"delta": {"content": "elemental res."}}]}),
+                _sse({
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": 120,
+                        "completion_tokens": 18,
+                        "prompt_tokens_details": {"cached_tokens": 64},
+                    },
+                }),
+                "data: [DONE]",
+            ],
+        )
+    ]
+    monkeypatch.setattr(local_llm.httpx, "AsyncClient", lambda **kw: _FakeAsyncClient(responses, recorded, **kw))
+
+    async def _run():
+        return [
+            ev
+            async for ev in local_llm.run_ollama_turn(
+                "http://127.0.0.1:11434/v1",
+                model="qwen2.5-coder:7b",
+                messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
+            )
+        ]
+
+    events = asyncio.run(_run())
+    assert "".join(e["text"] for e in events if e["type"] == "token") == "Cap your elemental res."
+    result = [e for e in events if e["type"] == "_turn_result"][0]
+    assert result["response"] == "Cap your elemental res."
+    assert result["usage"] == {"input_tokens": 120, "output_tokens": 18, "cache_read_tokens": 64}
+    assert result["streamed_any_delta"] is True
+    assert recorded[0]["model"] == "qwen2.5-coder:7b"
+    assert recorded[0]["messages"][0]["role"] == "system"
+
+
+def test_native_tool_call_loop_executes_tree_search_and_pob_section(monkeypatch):
+    recorded: list[dict] = []
+    responses = [
+        _FakeStreamResponse(
+            200,
+            [
+                _sse({
+                    "choices": [{
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 0,
+                                "id": "call_1",
+                                "function": {"name": "poe2_tree_search", "arguments": '{"query": "Acrob'},
+                            }]
+                        }
+                    }]
+                }),
+                _sse({
+                    "choices": [{
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 0,
+                                "function": {"arguments": 'atics", "node_type": "keystone"}'},
+                            }]
+                        }
+                    }]
+                }),
+                _sse({
+                    "choices": [{
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 1,
+                                "id": "call_2",
+                                "function": {"name": "poe2_pob_build_section", "arguments": '{"build_id": "bad"}'},
+                            }]
+                        }
+                    }]
+                }),
+                "data: [DONE]",
+            ],
+        ),
+        _FakeStreamResponse(
+            200,
+            [
+                _sse({"choices": [{"delta": {"content": "Found Acrobatics."}}]}),
+                "data: [DONE]",
+            ],
+        ),
+    ]
+    monkeypatch.setattr(local_llm.httpx, "AsyncClient", lambda **kw: _FakeAsyncClient(responses, recorded, **kw))
+
+    async def _run():
+        return [
+            ev
+            async for ev in local_llm.run_ollama_turn(
+                "http://127.0.0.1:11434/v1",
+                model="qwen2.5-coder:14b",
+                messages=[{"role": "user", "content": "Find Acrobatics"}],
+            )
+        ]
+
+    events = asyncio.run(_run())
+    statuses = [e["tool"] for e in events if e["type"] == "status"]
+    assert statuses == ["poe2_tree_search", "poe2_pob_build_section"]
+    assert any(e["type"] == "_turn_result" and e["response"] == "Found Acrobatics." for e in events)
+    # Second round includes compact tool responses
+    tool_msgs = [m for m in recorded[1]["messages"] if m["role"] == "tool"]
+    assert len(tool_msgs) == 2
+    assert "Acrobatics" in tool_msgs[0]["content"]
+    assert "error" in tool_msgs[1]["content"]
+
+
+def test_http_400_tools_unsupported_retries_without_tools(monkeypatch):
+    recorded: list[dict] = []
+    responses = [
+        _FakeStreamResponse(400, body='{"error":"registry.ollama.ai/mistral:latest does not support tools"}'),
+        _FakeStreamResponse(
+            200,
+            [_sse({"choices": [{"delta": {"content": "Fallback answer"}}]}), "data: [DONE]"],
+        ),
+    ]
+    monkeypatch.setattr(local_llm.httpx, "AsyncClient", lambda **kw: _FakeAsyncClient(responses, recorded, **kw))
+
+    async def _run():
+        return [
+            ev
+            async for ev in local_llm.run_ollama_turn(
+                "http://127.0.0.1:11434/v1",
+                model="mistral:latest",
+                messages=[{"role": "user", "content": "hi"}],
+            )
+        ]
+
+    events = asyncio.run(_run())
+    assert "tools" in recorded[0]
+    assert "tools" not in recorded[1]
+    assert any(e["type"] == "status" and "does not support native tools" in e["label"] for e in events)
+    assert any(e["type"] == "_turn_result" and e["response"] == "Fallback answer" for e in events)
+
+
+def test_connection_error_triggers_cli_fallback(monkeypatch):
+    class _FailingClient:
+        def __init__(self, **_kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            return False
+
+        def stream(self, *_a, **_kw):
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(local_llm.httpx, "AsyncClient", _FailingClient)
+    settings = Settings(_env_file=None, cli_provider="ollama", cli_fallback_provider="claude")
+
+    async def fake_run_cli_turn(**kwargs):
+        if kwargs["provider"] == "ollama":
+            async for ev in local_llm.run_ollama_turn(
+                kwargs["bin_path"], model=kwargs["model"], messages=kwargs.get("messages"), prompt=kwargs["prompt"]
+            ):
+                yield ev
+        else:
+            yield {"type": "token", "text": "Handled by claude"}
+            yield {"type": "_turn_result", "conversation_id": "c-1", "response": "Handled by claude", "streamed_any_delta": True}
+
+    async def _run():
+        out = []
+        with (
+            patch("app.agent.get_settings", return_value=settings),
+            patch("app.agent.shutil.which", side_effect=lambda b: f"/bin/{b}"),
+            patch("app.agent._run_cli_turn", side_effect=fake_run_cli_turn),
+        ):
+            async for ev in agent.stream_poe2_chat(history=[{"role": "user", "content": "Hello"}]):
+                out.append(ev)
+        return out
+
+    events = asyncio.run(_run())
+    assert "".join(e["text"] for e in events if e["type"] == "token") == "Handled by claude"
+    assert any(e["type"] == "status" and "answering with claude" in e["label"] for e in events)
+    assert events[-1]["type"] == "done"
+
+
+def test_list_local_llm_models_supports_openai_and_ollama_tags(monkeypatch):
+    class _FakeResp:
+        def __init__(self, code: int, data: dict) -> None:
+            self.status_code = code
+            self._data = data
+
+        def json(self) -> dict:
+            return self._data
+
+    def make_client(mapping: dict[str, _FakeResp]):
+        class _Client:
+            def __init__(self, **_kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def get(self, url: str):
+                return mapping[url]
+
+        return _Client
+
+    # /v1/models (llama-server / Ollama OpenAI compat)
+    monkeypatch.setattr(
+        local_llm.httpx,
+        "Client",
+        make_client({"http://127.0.0.1:8080/v1/models": _FakeResp(200, {"data": [{"id": "qwen3-14b.gguf"}]})}),
+    )
+    assert local_llm.list_local_llm_models("http://127.0.0.1:8080/v1") == [
+        {"id": "qwen3-14b.gguf", "label": "qwen3-14b.gguf"}
+    ]
+
+    # Fallback to Ollama /api/tags
+    monkeypatch.setattr(
+        local_llm.httpx,
+        "Client",
+        make_client({
+            "http://127.0.0.1:11434/v1/models": _FakeResp(404, {}),
+            "http://127.0.0.1:11434/api/tags": _FakeResp(200, {"models": [{"name": "qwen2.5-coder:7b"}]}),
+        }),
+    )
+    assert local_llm.list_local_llm_models("http://127.0.0.1:11434") == [
+        {"id": "qwen2.5-coder:7b", "label": "qwen2.5-coder:7b"}
+    ]
+
+    # cli_models caches ollama results
+    monkeypatch.setattr(cli_models, "_cache", {})
+    monkeypatch.setattr(
+        cli_models, "get_settings", lambda: Settings(_env_file=None, ollama_base_url="http://127.0.0.1:11434")
+    )
+    assert cli_models.list_cli_models("ollama") == [{"id": "qwen2.5-coder:7b", "label": "qwen2.5-coder:7b"}]
+
+
+def test_app_settings_allows_ollama_when_reachable_without_binary(monkeypatch, tmp_path):
+    monkeypatch.delenv(trade_price.ENABLE_ENV, raising=False)
+    monkeypatch.setattr(trade_price, "ENV_FILE", tmp_path / "no.env")
+    monkeypatch.setattr(trade_price, "SETTINGS_FILE", tmp_path / "data" / "app_settings.json")
+    cli = Settings(_env_file=None, cli_provider="agy", ollama_base_url="http://127.0.0.1:8080/v1")
+    monkeypatch.setattr(app_settings, "get_settings", lambda: cli)
+    monkeypatch.setattr(app_settings.shutil, "which", lambda name: None if name == "ollama" else name)
+    monkeypatch.setattr(local_llm, "is_local_llm_reachable", lambda url: url == "http://127.0.0.1:8080/v1")
+
+    app = FastAPI()
+    app.include_router(app_settings.router)
+    client = TestClient(app)
+
+    res = client.put("/api/settings", json={"cli_provider": "ollama"})
+    assert res.status_code == 200
+    assert res.json()["cli"]["provider"] == "ollama"
+    assert any(o["id"] == "ollama" and o["installed"] is True for o in res.json()["cli"]["options"])
+
+
+def test_trade_price_stays_disabled_by_default_in_local_tools(monkeypatch, tmp_path):
+    monkeypatch.delenv(trade_price.ENABLE_ENV, raising=False)
+    monkeypatch.setattr(trade_price, "ENV_FILE", tmp_path / "no.env")
+    monkeypatch.setattr(trade_price, "SETTINGS_FILE", tmp_path / "no_settings.json")
+
+    names = [t["function"]["name"] for t in local_llm.get_local_llm_tools()]
+    assert "poe2_trade_search_link" in names
+    assert "poe2_trade_price" not in names
+
+    res = asyncio.run(local_llm.dispatch_local_tool("poe2_trade_price", {"category": "ring"}))
+    assert res["error"] == "price_check_disabled"
+
+
+def test_ollama_messages_preserve_kv_cache_prefix_order():
+    msgs = agent._build_ollama_messages(
+        [
+            {"role": "user", "content": "First Q"},
+            {"role": "assistant", "content": "First A"},
+            {"role": "user", "content": "Second Q"},
+        ],
+        sources_mode="wiki_only",
+        character_memory={"class_name": "Ranger"},
+        loaded_build={"title": "Test Build", "pob_stats": {"defence": {"life": 1200}}},
+        precomputed_blocks=["### Deterministic PoE 2 Item Parser Output\nDPS: 400"],
+    )
+    assert msgs[0]["role"] == "system"
+    assert "poe2_tree_search" in msgs[0]["content"]
+    assert msgs[1]["role"] == "system"
+    assert "Test Build" in msgs[1]["content"]
+    assert [m["role"] for m in msgs[2:]] == ["user", "assistant", "user"]
+    assert "PRECOMPUTED DETERMINISTIC DATA" in msgs[-1]["content"]
+    assert "Second Q" in msgs[-1]["content"]
+
+
+def test_default_provider_remains_agy():
+    assert Settings(_env_file=None).cli_provider == "agy"
