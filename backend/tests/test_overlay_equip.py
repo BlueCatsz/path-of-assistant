@@ -424,6 +424,31 @@ def test_sync_local_does_not_give_the_guide_to_another_character(env, monkeypatc
     assert env.store.get_guide(session) == {"name": "guide A"}
 
 
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Monk (Lv 80) — Character", "Monk (Lv 90) — Character"),
+        ("Monk (Lv 80) — New Chat", "Monk (Lv 90) — New Chat"),
+        ("Monk (Lv 75) — Character", "Monk (Lv 90) — Character"),  # left behind by an older version
+        ("Monk (Lv 80) — boss notes", "Monk (Lv 80) — boss notes"),
+        ("My monk", "My monk"),
+        ("Witch (Lv 80) — Character", "Witch (Lv 80) — Character"),
+    ],
+)
+def test_synced_title_follows_the_build_only_when_it_was_automatic(title, expected):
+    assert main_mod._synced_title(title, "Monk (Lv 80)", "Monk (Lv 90)") == expected
+
+
+def test_sync_local_updates_the_level_in_the_session_title(env, monkeypatch):
+    _save_in_pob2(env, monkeypatch, "Ranger", "Bow")
+    session = _sync(env, None)["session"]
+    assert session["title"] == "Ranger (Lv 20) — Character"
+    path = env.tmp / "Ranger.xml"
+    path.write_text(path.read_text(encoding="utf-8").replace('level="20"', 'level="21"'), encoding="utf-8")
+    synced = _sync(env, session["id"])["session"]
+    assert synced["id"] == session["id"] and synced["title"] == "Ranger (Lv 21) — Character"
+
+
 # -- the chat tool --------------------------------------------------------------------------------
 def test_chat_tool_equips_the_last_compared_item(env):
     session = env.new_session()

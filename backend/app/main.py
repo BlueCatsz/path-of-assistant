@@ -7,6 +7,7 @@ import hashlib
 import functools
 import json
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -544,6 +545,18 @@ def _session_for_synced_build(session_id: str | None, build: dict) -> dict | Non
     return None
 
 
+_AUTOMATIC_TITLE = re.compile(r"(.+) — (Character|New Chat|Chat 1)")
+_BUILD_LEVEL = re.compile(r" \(Lv \d+\)$")
+
+
+def _synced_title(title: str, old_env_title: str, env_title: str) -> str:
+    """The session title after a sync: an automatic one follows the build, the user's own is kept."""
+    match = _AUTOMATIC_TITLE.fullmatch(title)
+    if not match or _BUILD_LEVEL.sub("", match[1]) != _BUILD_LEVEL.sub("", old_env_title):
+        return title
+    return f"{env_title} — {match[2]}"
+
+
 @app.post("/api/pob/sync-local")
 async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
     try:
@@ -570,6 +583,7 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
         replaced_local_changes = len(_session_local_changes(existing["id"]))
         updated_session = session_store.update_session(
             existing["id"],
+            title=_synced_title(existing["title"], existing["env_title"], env_title),
             character_memory=merged_mem,
             env_key=env_key,
             env_title=env_title,
