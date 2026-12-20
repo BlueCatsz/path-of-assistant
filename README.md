@@ -9,10 +9,8 @@
 
 <p>
   <a href="https://github.com/ariftahab/path-of-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/ariftahab/path-of-assistant?style=flat-square&color=9a2c2c&labelColor=161113&label=release" alt="Latest release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/ariftahab/path-of-assistant?style=flat-square&color=c8a464&labelColor=161113" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2b2326?style=flat-square&labelColor=161113" alt="Platforms" />
-  <a href="https://pathofassistant.ariftahab.dev/"><img src="https://img.shields.io/badge/website-pathofassistant.ariftahab.dev-2b2326?style=flat-square&labelColor=161113" alt="Website" /></a>
-  <a href="https://buymeacoffee.com/ariftahab"><img src="https://img.shields.io/badge/support-%E2%99%A5%20Support-c8a464?style=flat-square&labelColor=161113" alt="Support Path of Assistant" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ariftahab/path-of-assistant?style=flat-square&color=5c1d23&labelColor=161113" alt="MIT License" /></a>
+  <a href="https://buymeacoffee.com/ariftahab"><img src="https://img.shields.io/badge/support-%E2%99%A5-c4272c?style=flat-square&labelColor=161113" alt="Support Path of Assistant" /></a>
 </p>
 
 <p>
