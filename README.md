@@ -2,9 +2,28 @@
 
 > ⭐ **Enjoying it? [Star the repo](https://github.com/ariftahab/path-of-assistant)** so other exiles can find it. ☕ **Want to support it? [Buy me a coffee](https://buymeacoffee.com/ariftahab).**
 
-**Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/)
+**Website:** [pathofassistant.ariftahab.dev](https://pathofassistant.ariftahab.dev/) · **Download (Windows):** [`PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)
 
 **Path of Assistant** is an open-source, local-first **Path of Exile 2 (PoE 2)** build guide workspace, Path of Building 2 (PoB2) companion, and AI mechanics advisor. Runs as a single-server desktop app (FastAPI + Next.js static export) with **zero paid LLM API keys required** — powered by your chosen local CLI (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) plus deterministic PoE 2 engines.
+
+## Quick Setup — Windows One-Click Installer
+
+> **⬇ [Download `PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)** *(Windows 10/11 — no terminal, Git, Node.js, admin rights, or paid API keys)*
+
+1. **Download and double-click `PathOfAssistant-Setup.exe`.**
+   *(Because this open-source app is unsigned, Windows may show **"Windows protected your PC"** — click **More info → Run anyway**.)*
+2. **Sign in with your free Google account** when your browser opens (Setup installs Python and the free Antigravity CLI automatically if missing).
+3. **Done.** Path of Assistant opens automatically and adds a Desktop icon. Updates install inside the app (**Settings → Update**).
+
+[![Watch the 20-second install guide for Path of Assistant](assets/install-thumbnail.jpg)](https://pathofassistant.ariftahab.dev/#setup)
+
+> **▶ [Watch the 20-second install guide](https://pathofassistant.ariftahab.dev/#setup)** — download one file, double-click, sign in with Google, ask.
+>
+> *Using macOS/Linux, MCP Server only, or another local CLI (`codex`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, `goose`, `claude`)? See [Advanced / Source Setup](#advanced-ai-coding-agent-or-source-setup-windows-macos-linux) below or [`SETUP.md`](SETUP.md).*
+
+---
+
+## Live Demos
 
 [![Watch the 1-Minute Path of Assistant Live Demo](assets/demo-thumbnail.jpg)](https://www.youtube.com/watch?v=Gkoc9WLpJpE)
 
@@ -78,22 +97,7 @@ A frameless, always-on-top window that sits over Path of Exile 2 and talks to th
 
 ---
 
-## Quick Setup
-
-### Windows Installer (Recommended — No Terminal, Git, or Node.js)
-
-[![Watch the 20-second install guide for Path of Assistant](assets/install-thumbnail.jpg)](https://pathofassistant.ariftahab.dev/#setup)
-
-> **▶ [New here? Watch the 20-second install guide](https://pathofassistant.ariftahab.dev/#setup)**: download one file, double-click, sign in with a free Google account, and ask your first question.
-
-1. **[Download `PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)** from the latest GitHub release and double-click it.
-   > **Windows SmartScreen note:** Because Path of Assistant is free, open-source, and unsigned, Windows may show **"Windows protected your PC"**. Click **More info → Run anyway** to continue.
-2. Wait while Setup installs Python and the free Antigravity CLI (if missing), then **sign in with your free Google account** when your browser opens. No paid AI subscription or API key is needed.
-3. Path of Assistant opens automatically and places a **Path of Assistant** icon on your Desktop. Future updates install inside the app (**Settings → Check for updates**).
-
-It installs to `%LOCALAPPDATA%\PathOfAssistant` without admin rights and is safe to run again (your settings and saved builds in `backend/.env` and `backend/data/` are never overwritten).
-
-### Advanced: AI Coding Agent or Source Setup (Windows, macOS, Linux)
+## Advanced: AI Coding Agent or Source Setup (Windows, macOS, Linux)
 
 Prefer to run from git, use another local CLI (`codex`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, `goose`, `claude`), or install on macOS/Linux?
 
@@ -102,6 +106,8 @@ Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cu
 > *"Read `SETUP.md` and set up the entire project for me."*
 
 Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, or Linux). With an agent it takes about 8 minutes, mostly waiting.
+
+*(On Windows, the [one-click installer above](#quick-setup--windows-one-click-installer) installs to `%LOCALAPPDATA%\PathOfAssistant` without admin rights and is safe to re-run — your `backend/.env` and `backend/data/` are never overwritten.)*
 
 ---
 
