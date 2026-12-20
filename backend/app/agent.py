@@ -1395,6 +1395,7 @@ Use the provided native function tools directly (do NOT output shell commands or
 - If `poe2_trade_price` is unavailable or returns `price_check_disabled`, use `poe2_trade_search_link` and never guess prices.
 
 ## Strict Rules
+- When `LOADED BUILD CONTEXT` is provided below, it IS the player's actual Path of Building 2 character (stats, resistances, Spirit, gear, skills, passives, guardrails). ALWAYS analyze it directly — NEVER claim you cannot see the build!
 - Never confuse PoE 1 with PoE 2 mechanics.
 - Trust deterministic DPS numbers, resistances, overcaps, Spirit, attributes, and passive path point totals from the build context and tools — never redo weapon DPS math mentally.
 - Respond in the same language as the user's latest message, keeping official PoE 2 item, skill, ascendancy, passive node, and league names in English.
@@ -2987,17 +2988,20 @@ async def _run_cli_turn(
     messages: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     if provider == "ollama":
-        from app.local_llm import run_ollama_turn
+        from app.local_llm import is_ollama_url, run_ollama_turn
 
         settings = get_settings()
+        target_url = bin_path or settings.ollama_base_url
         async for ev in run_ollama_turn(
-            bin_path or settings.ollama_base_url,
+            target_url,
             model=model,
             prompt=prompt,
             messages=messages,
             api_key=settings.ollama_api_key,
             timeout_seconds=timeout_seconds,
             use_tools=(messages is not None),
+            num_ctx=settings.ollama_num_ctx,
+            use_native_ollama=is_ollama_url(target_url),
         ):
             yield ev
         return

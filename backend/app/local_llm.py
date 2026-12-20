@@ -52,6 +52,12 @@ def normalize_base_url(base_url: str) -> str:
     return raw + "/v1"
 
 
+def is_ollama_url(base_url: str) -> bool:
+    """Heuristic check for native Ollama servers (port 11434 or ``/api`` path)."""
+    raw = (base_url or "").strip().lower().rstrip("/")
+    return ":11434" in raw or raw.endswith("/api")
+
+
 def _root_url(base_url: str) -> str:
     v1 = normalize_base_url(base_url)
     return v1[:-3] if v1.endswith("/v1") else v1
@@ -538,6 +544,18 @@ def _extract_text_tool_calls(text: str, allowed_names: set[str]) -> list[dict[st
     return calls
 
 
+def _could_be_text_tool_call(text: str) -> bool:
+    """True while buffered streaming text might still turn out to be a JSON/fenced tool call."""
+    s = text.lstrip()
+    if not s:
+        return True
+    return s.startswith("{") or s.startswith("[") or s.startswith("`")
+
+
+def _tool_signature(name: str, args: dict[str, Any]) -> tuple[str, str]:
+    return (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+
+
 async def run_ollama_turn(
     base_url: str,
     *,
@@ -547,8 +565,10 @@ async def run_ollama_turn(
     api_key: str = "",
     timeout_seconds: int = 180,
     use_tools: bool = True,
+    num_ctx: int = 32768,
+    use_native_ollama: bool = False,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Stream one turn from an OpenAI-compatible local server with optional native tool-call loop."""
+    """Stream one turn from Ollama (native ``/api/chat`` with ``num_ctx``) or an OpenAI-compatible server."""
     if not model:
         yield {
             "type": "_turn_error",
@@ -557,7 +577,11 @@ async def run_ollama_turn(
         }
         return
 
-    endpoint = f"{normalize_base_url(base_url)}/chat/completions"
+    endpoint = (
+        f"{_root_url(base_url)}/api/chat"
+        if use_native_ollama
+        else f"{normalize_base_url(base_url)}/chat/completions"
+    )
     headers = _auth_headers(api_key)
     conversation: list[dict[str, Any]] = (
         list(messages) if messages else [{"role": "user", "content": prompt}]
@@ -567,6 +591,7 @@ async def run_ollama_turn(
     allowed_tool_names = {t["function"]["name"] for t in tools}
     full_text_parts: list[str] = []
     tool_records: list[dict[str, Any]] = []
+    seen_calls: set[tuple[str, str]] = set()
     streamed_any = False
     usage_totals = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     timeout = httpx.Timeout(timeout_seconds, connect=10.0)
@@ -574,16 +599,27 @@ async def run_ollama_turn(
     try:
         async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
             for round_idx in range(MAX_TOOL_ROUNDS + 1):
-                payload: dict[str, Any] = {
-                    "model": model,
-                    "messages": conversation,
-                    "stream": True,
-                    "stream_options": {"include_usage": True},
-                }
+                if use_native_ollama:
+                    payload: dict[str, Any] = {
+                        "model": model,
+                        "messages": conversation,
+                        "stream": True,
+                        "options": {"num_ctx": int(num_ctx)},
+                    }
+                else:
+                    payload = {
+                        "model": model,
+                        "messages": conversation,
+                        "stream": True,
+                        "stream_options": {"include_usage": True},
+                    }
                 if tools and round_idx < MAX_TOOL_ROUNDS:
                     payload["tools"] = tools
 
                 round_text: list[str] = []
+                # Buffer leading text that looks like a JSON/fenced tool call so raw JSON never streams to UI.
+                buffering = bool(tools and round_idx < MAX_TOOL_ROUNDS)
+                pending_chunks: list[str] = []
                 tool_calls_acc: dict[int, dict[str, Any]] = {}
                 error_body = ""
                 status_code = 0
@@ -592,6 +628,47 @@ async def run_ollama_turn(
                     status_code = resp.status_code
                     if status_code >= 400:
                         error_body = (await resp.aread()).decode("utf-8", errors="replace")
+                    elif use_native_ollama:
+                        async for line in resp.aiter_lines():
+                            if not line:
+                                continue
+                            try:
+                                chunk = json.loads(line)
+                            except ValueError:
+                                continue
+                            if chunk.get("error"):
+                                error_body = str(chunk["error"])
+                                status_code = 500
+                                break
+                            if chunk.get("done"):
+                                usage_totals["input_tokens"] += int(chunk.get("prompt_eval_count") or 0)
+                                usage_totals["output_tokens"] += int(chunk.get("eval_count") or 0)
+                            msg = chunk.get("message") or {}
+                            content = msg.get("content") or ""
+                            if content:
+                                round_text.append(content)
+                                if buffering:
+                                    pending_chunks.append(content)
+                                    if not _could_be_text_tool_call("".join(pending_chunks)):
+                                        buffering = False
+                                        flushed = "".join(pending_chunks)
+                                        pending_chunks.clear()
+                                        streamed_any = True
+                                        full_text_parts.append(flushed)
+                                        yield {"type": "token", "text": flushed}
+                                else:
+                                    streamed_any = True
+                                    full_text_parts.append(content)
+                                    yield {"type": "token", "text": content}
+                            for tc_idx, tc in enumerate(msg.get("tool_calls") or []):
+                                fn = tc.get("function") or {}
+                                raw_args = fn.get("arguments", {})
+                                args_str = raw_args if isinstance(raw_args, str) else json.dumps(raw_args, ensure_ascii=False)
+                                tool_calls_acc[len(tool_calls_acc) + tc_idx] = {
+                                    "id": tc.get("id") or f"ollama_call_{tc_idx}",
+                                    "type": "function",
+                                    "function": {"name": str(fn.get("name") or ""), "arguments": args_str},
+                                }
                     else:
                         async for line in resp.aiter_lines():
                             if not line or not line.startswith("data:"):
@@ -619,10 +696,20 @@ async def run_ollama_turn(
 
                             content = delta.get("content")
                             if content:
-                                streamed_any = True
                                 round_text.append(content)
-                                full_text_parts.append(content)
-                                yield {"type": "token", "text": content}
+                                if buffering:
+                                    pending_chunks.append(content)
+                                    if not _could_be_text_tool_call("".join(pending_chunks)):
+                                        buffering = False
+                                        flushed = "".join(pending_chunks)
+                                        pending_chunks.clear()
+                                        streamed_any = True
+                                        full_text_parts.append(flushed)
+                                        yield {"type": "token", "text": flushed}
+                                else:
+                                    streamed_any = True
+                                    full_text_parts.append(content)
+                                    yield {"type": "token", "text": content}
 
                             for tc in delta.get("tool_calls") or []:
                                 idx = int(tc.get("index", 0))
@@ -652,6 +739,7 @@ async def run_ollama_turn(
                         "type": "_turn_error",
                         "message": f"Local LLM error ({status_code}): {error_body[:300]}",
                         "streamed_any_delta": streamed_any,
+                        "tool_calls": tool_records,
                     }
                     return
 
@@ -660,35 +748,81 @@ async def run_ollama_turn(
                     text_calls = _extract_text_tool_calls("".join(round_text), allowed_tool_names)
                     if text_calls:
                         ordered_calls = text_calls
-                        # Remove the raw JSON tool-call text from the final assistant reply.
-                        del full_text_parts[len(full_text_parts) - len(round_text) :]
+                        # Discard buffered JSON tool-call text so it never reaches the user.
+                        pending_chunks.clear()
                         round_text = []
+
                 if not ordered_calls or round_idx >= MAX_TOOL_ROUNDS:
+                    if pending_chunks:
+                        flushed = "".join(pending_chunks)
+                        pending_chunks.clear()
+                        streamed_any = True
+                        full_text_parts.append(flushed)
+                        yield {"type": "token", "text": flushed}
                     break
-                conversation.append(
-                    {
-                        "role": "assistant",
-                        "content": "".join(round_text) or None,
-                        "tool_calls": ordered_calls,
-                    }
-                )
+
+                if use_native_ollama:
+                    conversation.append(
+                        {
+                            "role": "assistant",
+                            "content": "".join(round_text),
+                        }
+                    )
+                else:
+                    conversation.append(
+                        {
+                            "role": "assistant",
+                            "content": "".join(round_text) or None,
+                            "tool_calls": ordered_calls,
+                        }
+                    )
+
+                fresh_calls = 0
                 for call in ordered_calls:
                     fn_name = call["function"]["name"]
                     raw_args = call["function"]["arguments"] or "{}"
                     try:
-                        parsed_args = json.loads(raw_args)
+                        parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                     except ValueError:
                         parsed_args = {}
-                    yield {"type": "status", "tool": fn_name, "label": f"Running {fn_name}..."}
-                    result = await dispatch_local_tool(fn_name, parsed_args)
-                    from app.debug_trace import make_tool_record
+                    if not isinstance(parsed_args, dict):
+                        parsed_args = {}
+                    sig = _tool_signature(fn_name, parsed_args)
+                    if sig in seen_calls:
+                        result: Any = {
+                            "error": "duplicate_call",
+                            "message": "Already called with these exact arguments. Do NOT repeat it; answer the player now.",
+                        }
+                    else:
+                        seen_calls.add(sig)
+                        fresh_calls += 1
+                        yield {"type": "status", "tool": fn_name, "label": f"Running {fn_name}..."}
+                        result = await dispatch_local_tool(fn_name, parsed_args)
+                        from app.debug_trace import make_tool_record
 
-                    tool_records.append(make_tool_record(fn_name, parsed_args, result))
+                        tool_records.append(make_tool_record(fn_name, parsed_args, result))
+
+                    if use_native_ollama:
+                        conversation.append({"role": "tool", "content": _compact_json(result)})
+                    else:
+                        conversation.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": call["id"] or fn_name,
+                                "content": _compact_json(result),
+                            }
+                        )
+
+                # Stop repetitive tool-call loops cleanly and force a plain-English final answer.
+                if fresh_calls == 0 or round_idx == MAX_TOOL_ROUNDS - 1:
+                    tools = []
                     conversation.append(
                         {
-                            "role": "tool",
-                            "tool_call_id": call["id"] or fn_name,
-                            "content": _compact_json(result),
+                            "role": "user",
+                            "content": (
+                                "Stop calling tools and do NOT output JSON. "
+                                "Write a clear, helpful answer for the player using the build context and tool results above."
+                            ),
                         }
                     )
 

@@ -380,3 +380,59 @@ def test_extract_text_tool_calls_handles_ollama_qwen_formats():
     # Reject unknown tool names or normal prose
     assert local_llm._extract_text_tool_calls('{"name": "rm_rf", "arguments": {}}', allowed) == []
     assert local_llm._extract_text_tool_calls("Normal answer about PoE 2.", allowed) == []
+
+
+def test_native_ollama_sends_num_ctx_buffers_json_and_blocks_duplicate_loops(monkeypatch):
+    recorded: list[dict] = []
+    responses = [
+        # Round 1: plain-text fenced JSON tool call -> must NOT stream raw JSON to UI
+        _FakeStreamResponse(
+            200,
+            [
+                json.dumps({"message": {"content": "```json\n{\"name\": \"poe2_tree_search\","}, "done": False}),
+                json.dumps({"message": {"content": " \"arguments\": {\"query\": \"Acrobatics\"}}\n```"}, "done": False}),
+                json.dumps({"done": True, "prompt_eval_count": 8500, "eval_count": 24}),
+            ],
+        ),
+        # Round 2: tries the exact same tool call again -> duplicate circuit-breaker stops loop
+        _FakeStreamResponse(
+            200,
+            [
+                json.dumps({"message": {"content": "{\"name\": \"poe2_tree_search\", \"arguments\": {\"query\": \"Acrobatics\"}}"}, "done": False}),
+                json.dumps({"done": True, "prompt_eval_count": 8700, "eval_count": 20}),
+            ],
+        ),
+        # Round 3: tools disabled with plain-English nudge -> clean answer streams through
+        _FakeStreamResponse(
+            200,
+            [
+                json.dumps({"message": {"content": "Cap your Fire Resistance first."}, "done": False}),
+                json.dumps({"done": True, "prompt_eval_count": 8900, "eval_count": 12}),
+            ],
+        ),
+    ]
+    monkeypatch.setattr(local_llm.httpx, "AsyncClient", lambda **kw: _FakeAsyncClient(responses, recorded, **kw))
+
+    async def _run():
+        return [
+            ev
+            async for ev in local_llm.run_ollama_turn(
+                "http://127.0.0.1:11434/v1",
+                model="qwen2.5-coder:14b",
+                messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "Check build"}],
+                num_ctx=32768,
+                use_native_ollama=True,
+            )
+        ]
+
+    events = asyncio.run(_run())
+    # num_ctx passed on every Ollama native /api/chat request
+    assert all(p.get("options", {}).get("num_ctx") == 32768 for p in recorded)
+    # Tool executed only ONCE (duplicate blocked)
+    assert [e["tool"] for e in events if e["type"] == "status"] == ["poe2_tree_search"]
+    # Round 3 has tools stripped so model MUST answer cleanly
+    assert "tools" not in recorded[2]
+    # ZERO raw JSON leaked into user-visible tokens
+    final_text = "".join(e["text"] for e in events if e["type"] == "token")
+    assert final_text == "Cap your Fire Resistance first."
+    assert '{"name"' not in final_text

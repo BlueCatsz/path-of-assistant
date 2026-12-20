@@ -97,6 +97,8 @@ class Settings(BaseSettings):
     ollama_auto_model: str = "qwen2.5-coder:14b"
     ollama_deep_model: str = "qwen2.5-coder:14b"
     ollama_timeout_seconds: int = 180
+    # Context window sent to Ollama native /api/chat (Ollama defaults to 2048 tokens otherwise!).
+    ollama_num_ctx: int = 32768
 
     # Optional external services
     redis_url: str = ""
