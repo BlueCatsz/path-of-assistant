@@ -509,6 +509,95 @@ def _guide_session(session_id: str) -> dict[str, Any]:
     return session
 
 
+@app.get("/api/setup/status")
+async def setup_status_endpoint(session_id: str | None = Query(None, max_length=100)):
+    """Return a live checklist of local PoB2, Client.txt, AI model, and loaded build/guide readiness."""
+    from app.pob_engine import find_pob2_install
+
+    settings = get_settings()
+    pob_install = find_pob2_install()
+    local_builds = find_local_pob2_builds()
+
+    session = (
+        session_store.get_session(session_id, include_messages=False, include_build=True)
+        if session_id
+        else None
+    )
+    loaded = (session or {}).get("loaded_build") or None
+    guide = session_store.get_guide(session) if session else None
+    b_lvl = build_level(loaded) if loaded else 0
+    guardrails = evaluate_build_guardrails(loaded, guide) if loaded else {"warnings": []}
+
+    client_log = overlay_hub.poll_client_log() or {}
+    log_lvl = client_log.get("character_level")
+    stale_vs_build = bool(log_lvl and b_lvl and int(log_lvl) < b_lvl)
+
+    provider = settings.cli_provider
+    tier = "local" if provider == "ollama" else "cloud_cli"
+    active_models = settings.cli_models_for(provider)
+    active_model = active_models.get("auto") or ""
+    available_models = list_cli_models(provider) if provider == "ollama" else []
+    ai_warning = ""
+    if provider == "ollama":
+        model_ids = [m.get("id", "") for m in available_models]
+        if not model_ids:
+            ai_warning = f"Could not reach local LLM server at {settings.ollama_base_url}."
+        elif any(tag in active_model.lower() for tag in (":7b", ":3b", ":4b", ":8b")) and any(
+            tag in m.lower() for m in model_ids for tag in (":14b", ":27b", ":32b", ":70b")
+        ):
+            larger = next(
+                m for m in model_ids if any(tag in m.lower() for tag in (":14b", ":27b", ":32b", ":70b"))
+            )
+            ai_warning = (
+                f"Active local model '{active_model}' is small and may struggle with full PoE 2 build reasoning. "
+                f"Consider switching to '{larger}' in Settings."
+            )
+
+    guide_stages = (guide or {}).get("stages") or []
+    return {
+        "platform": sys.platform,
+        "overlay_supported": sys.platform == "win32",
+        "pob2": {
+            "found": bool(pob_install),
+            "install_dir": str(pob_install) if pob_install else "",
+            "builds_count": len(local_builds),
+            "latest_build": local_builds[0] if local_builds else None,
+            "builds": local_builds[:25],
+        },
+        "client_log": {
+            "found": bool(client_log.get("found")),
+            "log_path": client_log.get("log_path") or "",
+            "zone": client_log.get("zone") or "",
+            "area_level": client_log.get("area_level"),
+            "character_name": client_log.get("character_name") or "",
+            "character_level": log_lvl,
+            "stale_vs_build": stale_vs_build,
+        },
+        "ai": {
+            "provider": provider,
+            "tier": tier,
+            "active_model": active_model,
+            "base_url": settings.ollama_base_url if provider == "ollama" else "",
+            "context_profile": settings.context_profile,
+            "available_models": available_models,
+            "warning": ai_warning,
+        },
+        "session": {
+            "session_id": session_id if session else None,
+            "has_build": bool(loaded),
+            "build_title": (loaded or {}).get("title") or "",
+            "build_level": b_lvl or None,
+            "source_url": (loaded or {}).get("url") or "",
+            "has_pob_xml": bool((loaded or {}).get("pob_xml_path")),
+            "has_guide": bool(guide),
+            "guide_name": (guide or {}).get("name") or "",
+            "guide_stages_count": len(guide_stages),
+            "guide_active_stage": (guide or {}).get("stage") if guide else None,
+            "guardrails_count": len(guardrails.get("warnings") or []),
+        },
+    }
+
+
 @app.get("/api/build-guide")
 async def get_build_guide_endpoint(session_id: str = Query(..., max_length=100), variant: int = Query(0, ge=0)):
     """The guide added to this build, with each wanted stat checked against the equipped items."""
@@ -824,6 +913,10 @@ def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -
     build = {k: v for k, v in loaded_build.items() if k not in ("pob_xml_path", "pob_skill_details")}
     if stored and stored.get("url") == loaded_build.get("url"):
         build = _overlay_build_from_session(build, stored)
+        # Preserve authoritative character metadata even when a client payload omits it
+        for meta_key in ("level", "class_name", "ascendancy", "local_file"):
+            if not build.get(meta_key) and stored.get(meta_key):
+                build[meta_key] = stored[meta_key]
     if stored.get("pob_xml_path") and stored.get("url") == loaded_build.get("url"):
         build["pob_xml_path"] = stored["pob_xml_path"]
         if stored.get("local_item_names"):

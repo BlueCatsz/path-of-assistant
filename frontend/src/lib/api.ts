@@ -1023,3 +1023,61 @@ export function setBuildGuideStage(sessionId: string, stage: number) {
 export function deleteBuildGuide(sessionId: string) {
   return guideRequest(`?session_id=${encodeURIComponent(sessionId)}`, { method: "DELETE" });
 }
+
+export interface SetupPoBBuildEntry {
+  name: string;
+  path: string;
+  modified_at: number;
+}
+
+export interface SetupStatus {
+  platform: string;
+  overlay_supported: boolean;
+  pob2: {
+    found: boolean;
+    install_dir: string;
+    builds_count: number;
+    latest_build: SetupPoBBuildEntry | null;
+    builds: SetupPoBBuildEntry[];
+  };
+  client_log: {
+    found: boolean;
+    log_path: string;
+    zone: string;
+    area_level: number | null;
+    character_name: string;
+    character_level: number | null;
+    stale_vs_build: boolean;
+  };
+  ai: {
+    provider: string;
+    tier: "local" | "cloud_cli";
+    active_model: string;
+    base_url: string;
+    context_profile: string;
+    available_models: { id: string; label: string }[];
+    warning: string;
+  };
+  session: {
+    session_id: string | null;
+    has_build: boolean;
+    build_title: string;
+    build_level: number | null;
+    source_url: string;
+    has_pob_xml: boolean;
+    has_guide: boolean;
+    guide_name: string;
+    guide_stages_count: number;
+    guide_active_stage: number | null;
+    guardrails_count: number;
+  };
+}
+
+export async function getSetupStatus(sessionId?: string | null): Promise<SetupStatus> {
+  const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+  const res = await fetch(`${API_BASE}/api/setup/status${qs}`);
+  if (!res.ok) {
+    throw new Error(`Could not check setup status (${res.status})`);
+  }
+  return res.json();
+}

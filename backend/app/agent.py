@@ -1472,6 +1472,14 @@ def _build_ollama_messages(
         content = str(msg.get("content") or "").strip()
         if not content:
             continue
+        # Drop poisoned prior assistant turns containing raw JSON tool-call vomit so small local
+        # models do not imitate broken formatting or repeat stale "cannot see build" refusals.
+        if role == "assistant" and (
+            content.startswith('{"name":')
+            or content.startswith('[{"name":')
+            or (content.startswith("```json") and '"arguments"' in content)
+        ):
+            continue
         if len(content) > max_turn_chars:
             content = content[: max_turn_chars - 16].rstrip() + " ... [trimmed]"
         messages.append({"role": role, "content": content})
@@ -3538,14 +3546,29 @@ async def _answer_chat_turn(
         where = {k: game_state[k] for k in ("zone", "area_level", "character_level") if game_state.get(k)}
         # PoE 2 Client.txt only logs level-ups on this OS/install (not on login), so a logged level
         # strictly lower than the loaded PoB2 build is stale (e.g. levels gained on another OS/PC).
-        if loaded_build and loaded_build.get("level") and "character_level" in where:
+        active_build_lvl = 0
+        if loaded_build:
             from app.build_guide import build_level
 
-            if int(where["character_level"]) < build_level(loaded_build):
-                where.pop("character_level", None)
+            if loaded_build.get("level"):
+                active_build_lvl = build_level(loaded_build)
+            if not active_build_lvl:
+                for source in [*(loaded_build.get("tags") or []), loaded_build.get("title") or ""]:
+                    m_lv = re.search(r"\bLv\.?\s*(\d+)\b", str(source), re.IGNORECASE)
+                    if m_lv:
+                        active_build_lvl = int(m_lv.group(1))
+                        break
+        stale_note = ""
+        if active_build_lvl and "character_level" in where and int(where["character_level"]) < active_build_lvl:
+            where.pop("character_level", None)
+            stale_note = (
+                f"\nThe loaded PoB2 build is Lv {active_build_lvl} (authoritative). "
+                "Ignore any older level from Client.txt history."
+            )
         precomputed_blocks.append(
             "### WHERE THE PLAYER IS NOW (read from the game's Client.txt)\n"
             + json.dumps(where, ensure_ascii=False)
+            + stale_note
             + "\nUse it only when it matters to the question (levelling, zone, resistances for the area). The zone name "
             "is in the game client's language. The character in game can be another one than the loaded build."
         )

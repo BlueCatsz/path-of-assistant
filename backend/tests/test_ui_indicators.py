@@ -70,3 +70,121 @@ def test_stale_client_txt_level_below_pob2_build_is_omitted():
 
     newer = asyncio.run(run_with_level(93))
     assert '"character_level": 93' in newer
+
+
+def test_tags_level_fallback_and_chat_build_metadata_inheritance():
+    from app.main import _chat_build_with_snapshot
+
+    stored = {
+        "url": "pob2-local://Build",
+        "title": "Witchhunter Crossbow Shot (Lv 92)",
+        "level": "92",
+        "class_name": "Mercenary",
+        "ascendancy": "Witchhunter",
+        "local_file": "CurrentBuild.xml",
+    }
+    client_payload = {"url": "pob2-local://Build", "title": "Witchhunter Crossbow Shot (Lv 92)"}
+    merged = _chat_build_with_snapshot(client_payload, {"loaded_build": stored})
+    assert merged["level"] == "92"
+    assert merged["class_name"] == "Mercenary"
+    assert merged["ascendancy"] == "Witchhunter"
+
+    captured_prompts: list[str] = []
+
+    async def fake_cli_turn(**kwargs):
+        captured_prompts.append(kwargs["prompt"])
+        yield {"type": "_turn_result", "conversation_id": "", "response": "ok", "streamed_any_delta": False}
+
+    settings = Settings(_env_file=None, cli_provider="agy")
+    with (
+        patch("app.agent.get_settings", return_value=settings),
+        patch("app.agent.shutil.which", return_value="/bin/agy"),
+        patch("app.agent._run_cli_turn", side_effect=fake_cli_turn),
+    ):
+        asyncio.run(
+            _collect_chat(
+                loaded_build={"title": "Witchhunter", "tags": ["Mercenary", "Lv 92"]},
+                game_state={"zone": "Shoreline Hideout", "area_level": 65, "character_level": 89},
+            )
+        )
+    assert '"character_level": 89' not in captured_prompts[-1]
+    assert "Lv 92 (authoritative)" in captured_prompts[-1]
+
+
+async def _collect_chat(**kwargs):
+    async for _ in agent.stream_poe2_chat(
+        history=[{"role": "user", "content": "Check my level"}],
+        **kwargs,
+    ):
+        pass
+
+
+def test_ollama_drops_poisoned_json_prior_turns_and_compacts_skill_prose():
+    from app import pob_details
+
+    history = [
+        {"role": "user", "content": "rate my build"},
+        {"role": "assistant", "content": '{"name": "poe2_wiki_search", "arguments": {"query": "test"}}'},
+        {"role": "assistant", "content": '```json\n{"name": "poe2_tree_search", "arguments": {}}\n```'},
+        {"role": "assistant", "content": "Your Fire Resistance is 72%."},
+        {"role": "user", "content": "What next?"},
+    ]
+    msgs = agent._build_ollama_messages(history, sources_mode="wiki_only")
+    assistant_msgs = [m["content"] for m in msgs if m["role"] == "assistant"]
+    assert assistant_msgs == ["Your Fire Resistance is 72%."]
+
+    skill_details = [
+        {
+            "main": True,
+            "enabled": True,
+            "stats": {"CombinedDPS": 12701.7, "ManaCost": 24},
+            "gems": [
+                {
+                    "name": "Crossbow Shot",
+                    "level": 20,
+                    "quality": 20,
+                    "description": "Fires a bolt from your crossbow dealing massive physical damage. " * 20,
+                    "effects": ["Deals 180% Attack Damage"],
+                }
+            ],
+        }
+    ]
+    on_demand: list[str] = []
+    compact_lines = "\n".join(pob_details._skills(skill_details, compact=True, on_demand=on_demand))
+    full_lines = "\n".join(pob_details._skills(skill_details, compact=False))
+    assert "Crossbow Shot" in compact_lines
+    assert "CombinedDPS=12701.7" in compact_lines
+    assert "Deals 180% Attack Damage" in compact_lines
+    assert "Fires a bolt" not in compact_lines
+    assert any("prose descriptions" in entry for entry in on_demand)
+    assert len(compact_lines) < len(full_lines) // 2
+
+
+def test_setup_status_endpoint_warns_on_small_local_model(monkeypatch):
+    from app import main as app_main
+
+    client = TestClient(app_main.app)
+    small_cfg = Settings(
+        _env_file=None,
+        cli_provider="ollama",
+        ollama_base_url="http://127.0.0.1:11434/v1",
+        ollama_auto_model="qwen2.5-coder:7b",
+        context_profile="compact",
+    )
+    monkeypatch.setattr(app_main, "get_settings", lambda: small_cfg)
+    monkeypatch.setattr(
+        app_main,
+        "list_cli_models",
+        lambda _p: [
+            {"id": "qwen2.5-coder:7b", "label": "qwen2.5-coder:7b"},
+            {"id": "qwen2.5-coder:14b", "label": "qwen2.5-coder:14b"},
+        ],
+    )
+    monkeypatch.setattr(app_main, "find_local_pob2_builds", lambda: [])
+    monkeypatch.setattr(app_main.overlay_hub, "poll_client_log", lambda: {"found": False})
+    data = client.get("/api/setup/status").json()
+    assert data["ai"]["tier"] == "local"
+    assert data["ai"]["active_model"] == "qwen2.5-coder:7b"
+    assert "qwen2.5-coder:14b" in data["ai"]["warning"]
+    assert data["pob2"]["builds_count"] == 0
+    assert data["session"]["has_build"] is False

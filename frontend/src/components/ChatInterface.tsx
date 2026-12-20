@@ -69,6 +69,7 @@ import ChatItemComparison from "./ChatItemComparison";
 import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
 import SettingsModal from "./SettingsModal";
+import SetupWizardModal, { ONBOARDING_STORAGE_KEY } from "./SetupWizardModal";
 import { CliSetting, SUPPORT_URL, checkForUpdates, getAppSettings, registerAutoUpdateOnClose } from "@/lib/settings";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
@@ -328,6 +329,17 @@ export default function ChatInterface() {
   const [overlayLaunching, setOverlayLaunching] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (!window.localStorage.getItem(ONBOARDING_STORAGE_KEY)) {
+        setSetupOpen(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [updateBadge, setUpdateBadge] = useState<"update" | "restart" | null>(null);
   const [activeCli, setActiveCli] = useState<CliSetting | null>(null);
 
@@ -995,6 +1007,9 @@ export default function ChatInterface() {
         ? {
             title: loadedBuild.title,
             url: loadedBuild.url,
+            level: loadedBuild.level,
+            class_name: loadedBuild.class_name,
+            ascendancy: loadedBuild.ascendancy,
             tags: loadedBuild.tags,
             guide_notes: loadedBuild.guide_notes,
             pob_stats: loadedBuild.pob_stats,
@@ -1215,19 +1230,28 @@ export default function ChatInterface() {
     setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${rawItemText}` : rawItemText));
   };
 
+  const loadedBuildLevel = Number.parseInt(String(loadedBuild?.level || ""), 10) || 0;
+  const clientLevelIsStale = Boolean(
+    clientLog?.character_level && loadedBuildLevel && clientLog.character_level < loadedBuildLevel
+  );
   const zoneChip = clientLog?.zone ? (
     <span
       className="inline-flex min-w-0 items-center gap-1 rounded border border-[#321e20] bg-[#190e10] px-2 py-1 text-[11px] text-[#d6c9bf]"
       title={
         "Current zone, read from Client.txt" +
-        (clientLog.character_name ? `\nCharacter: ${clientLog.character_name}` : "")
+        (clientLog.character_name ? `\nCharacter: ${clientLog.character_name}` : "") +
+        (clientLevelIsStale
+          ? `\nClient.txt last logged lvl ${clientLog.character_level} (older than loaded PoB2 build Lv ${loadedBuildLevel}; ignored)`
+          : "")
       }
     >
       <MapPin className="h-3 w-3 shrink-0 text-[#dfba78]" />
       <span className="max-w-[160px] truncate">{clientLog.zone}</span>
       {clientLog.area_level ? <span className="text-[#dfba78]">L{clientLog.area_level}</span> : null}
-      {clientLog.character_level ? (
+      {clientLog.character_level && !clientLevelIsStale ? (
         <span className="shrink-0 text-[#9c8985]">· Lv {clientLog.character_level}</span>
+      ) : loadedBuildLevel ? (
+        <span className="shrink-0 text-[#9c8985]">· Lv {loadedBuildLevel}</span>
       ) : null}
     </span>
   ) : null;
@@ -1491,6 +1515,16 @@ export default function ChatInterface() {
               >
                 <BookmarkCheck className="h-3.5 w-3.5" />
                 <span className="hidden [@container(min-width:820px)]:inline">{t("nav.build_memory")}</span>
+              </button>
+
+              <button
+                onClick={() => setSetupOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                title="Setup Checklist (PoB2 sync, Client.txt, full build guide, AI model)"
+                aria-label="Setup"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span className="hidden [@container(min-width:900px)]:inline">Setup</span>
               </button>
 
               {modelPill}
@@ -2022,6 +2056,15 @@ export default function ChatInterface() {
                     <Heart className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
                     <span>Support</span>
                   </a>
+                  <button
+                    onClick={() => setSetupOpen(true)}
+                    className="inline-flex items-center gap-1 rounded border border-[#5c4527]/70 bg-[#18110a] px-2 py-1 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                    title="Setup Checklist (PoB2 sync, Client.txt, full build guide, AI model)"
+                    aria-label="Setup"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span className="hidden lg:inline">Setup</span>
+                  </button>
                   {modelPill}
                   <button
                     onClick={() => setSettingsOpen(true)}
@@ -2573,6 +2616,32 @@ export default function ChatInterface() {
       />
 
       <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      <SetupWizardModal
+        isOpen={setupOpen}
+        sessionId={activeSessionId}
+        onClose={() => setSetupOpen(false)}
+        onBuildSynced={(parsed) => {
+          setLoadedBuild(parsed);
+          setBuildStageOpen(true);
+          setActiveVariantIdx(0);
+          setWorkspaceTab("equipment");
+          setAttachedElements([]);
+          if (parsed.session) {
+            const s = parsed.session;
+            setActiveSessionId(s.id);
+            setActiveEnvKey(s.env_key || parsed.url);
+            setActiveEnvTitle(s.env_title || parsed.title);
+            setActiveTitle(s.title);
+            setActiveMemory(s.character_memory || EMPTY_MEMORY);
+            setMessages((s.messages || []).map(toUIMessage));
+            setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
+          }
+        }}
+        onImportUrlOrCode={(source) => importBuild(source)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onStartFreshChat={() => handleNewSessionInEnv(activeEnvKey, activeEnvTitle)}
+      />
 
       <BuildMemoryModal
         isOpen={memoryModalOpen}

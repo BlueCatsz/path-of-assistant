@@ -271,11 +271,17 @@ def _skill_sets(
     return ["\n### Skills in PoB2 that are not in use", *out] if out else []
 
 
-def _skills(details: list[dict[str, Any]] | None) -> list[str]:
+def _skills(
+    details: list[dict[str, Any]] | None,
+    *,
+    compact: bool = False,
+    on_demand: list[str] | None = None,
+) -> list[str]:
     if not details:
         return []
     out = ["\n### What each skill does (PoB2 calculates each one as if it were the main skill; do not add them up)"]
     effects: dict[str, str] = {}
+    omitted_descs = 0
     for skill in details:
         gems = [g for g in skill.get("gems") or [] if g.get("name")]
         if not gems:
@@ -287,12 +293,22 @@ def _skills(details: list[dict[str, Any]] | None) -> list[str]:
         for gem in gems:
             # The same support in several skills is explained once
             quality = f", {gem['quality']}% quality" if gem.get("quality") else ""
-            text = " ".join(p for p in (gem.get("description"), "; ".join(gem.get("effects") or [])) if p)
+            # In compact mode, keep 100% of numeric gem effects inline and move prose descriptions
+            # behind on-demand lookups so zero mechanics are lost while cutting boilerplate.
+            parts = ("; ".join(gem.get("effects") or []),) if compact else (gem.get("description"), "; ".join(gem.get("effects") or []))
+            text = " ".join(p for p in parts if p)
             if text:
                 effects.setdefault(f"{gem['name']} (Lv {gem.get('level')}{quality})", " ".join(text.split()))
+            if compact and gem.get("description"):
+                omitted_descs += 1
     if effects:
         out.append("\n### What each equipped gem does, at its own level and quality")
         out += [f"- **{name}**: {text}" for name, text in effects.items()]
+    if compact and omitted_descs and on_demand is not None:
+        on_demand.append(
+            f"Skills: prose descriptions for {omitted_descs} gem slot(s) "
+            "(numeric effects kept above; fetch full text via poe2_search_gems / poe2_wiki_page)"
+        )
     return out
 
 
@@ -339,7 +355,7 @@ def build_details(
     on_demand: list[str] = []
     lines = [
         *_calculated_stats(root, compact=compact, summary_stats=summary_stats, on_demand=on_demand),
-        *_skills(skills),
+        *_skills(skills, compact=compact, on_demand=on_demand),
         *_config(root, compact=compact, on_demand=on_demand),
         *_items(root, compact=compact, on_demand=on_demand),
         *_skill_sets(root, compact=compact, on_demand=on_demand),
