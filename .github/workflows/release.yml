@@ -110,7 +110,14 @@ jobs:
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
-          NEXT_PUBLIC_API_URL="" npm run build
+          for attempt in 1 2 3; do
+            if NODE_OPTIONS="--dns-result-order=ipv4first" NEXT_PUBLIC_API_URL="" npm run build; then
+              exit 0
+            fi
+            echo "Frontend build attempt ${attempt} failed (e.g. transient next/font fetch); retrying..."
+            sleep 3
+          done
+          exit 1
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
