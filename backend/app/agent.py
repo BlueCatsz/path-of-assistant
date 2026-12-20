@@ -1639,9 +1639,21 @@ async def _run_codex_turn(
     conversation_id: str | None = None,
     image_paths: list[str] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Execute one turn via OpenAI Codex CLI (`codex --search exec --json --skip-git-repo-check -`)."""
+    """Execute one turn via OpenAI Codex CLI (`codex --search exec --json --sandbox workspace-write -`)."""
     del conversation_id  # Codex exec runs statelessly with recent history in prompt
-    cmd = [bin_path, "--search", "exec", "--json", "--skip-git-repo-check"]
+    cmd = [
+        bin_path,
+        "--search",
+        "exec",
+        "--json",
+        "--skip-git-repo-check",
+        # The default read-only sandbox has no network: poe2_tool.py could not reach the wiki or
+        # trade site, nor save its state in backend/data
+        "--sandbox",
+        "workspace-write",
+        "-c",
+        "sandbox_workspace_write.network_access=true",
+    ]
     if model:
         cmd.extend(["-m", model])
     for img_path in image_paths or []:
@@ -2281,9 +2293,10 @@ async def _run_copilot_turn(
     timeout_seconds: int,
     conversation_id: str | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Execute one turn via GitHub Copilot CLI (`copilot -p --allow-all-tools --silent`)."""
+    """Execute one turn via GitHub Copilot CLI (`copilot --allow-all-tools --allow-all-urls --silent`)."""
     del conversation_id
-    cmd = [bin_path, "-p", "--allow-all-tools", "--silent"]
+    # No -p: it takes the next argument as the prompt and makes Copilot ignore stdin, where ours goes
+    cmd = [bin_path, "--allow-all-tools", "--allow-all-urls", "--silent"]
     if model:
         cmd.extend(["--model", model])
 

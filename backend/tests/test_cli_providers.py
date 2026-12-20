@@ -227,7 +227,40 @@ def test_codex_final_message_after_progress(end_event):
     else:
         assert tokens == ["Upgrade fire resistance."]
         assert events[-1]["response"] == tokens[0]
-    assert spawn.call_args.args == ("codex", "--search", "exec", "--json", "--skip-git-repo-check", "-")
+
+
+def _spawned_turn(runner, name):
+    """The command line a runner starts its CLI with, and what it writes to stdin."""
+    proc = _FakeProcess([])
+
+    async def _collect():
+        return [ev async for ev in runner(name, "", "which supports fit?", 30)]
+
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=proc)) as spawn:
+        asyncio.run(_collect())
+    return list(spawn.call_args.args), proc.stdin.written.decode("utf-8")
+
+
+def test_codex_sandbox_lets_the_poe2_tools_reach_the_network():
+    # `codex exec` is read-only without network by default: wiki and trade lookups would fail
+    args, stdin = _spawned_turn(_run_codex_turn, "codex")
+    exec_args = args[args.index("exec"):]
+    assert exec_args[exec_args.index("--sandbox") + 1] == "workspace-write"
+    assert exec_args[exec_args.index("-c") + 1] == "sandbox_workspace_write.network_access=true"
+    assert args[-1] == "-"
+    assert stdin == "which supports fit?"
+
+
+def test_copilot_reads_the_prompt_from_stdin():
+    # With -p, Copilot takes the next argument as the prompt and ignores stdin
+    args, stdin = _spawned_turn(_run_copilot_turn, "copilot")
+    assert not {"-p", "--prompt"} & set(args)
+    assert stdin == "which supports fit?"
+
+
+def test_copilot_may_use_tools_and_open_urls():
+    args, _stdin = _spawned_turn(_run_copilot_turn, "copilot")
+    assert {"--allow-all-tools", "--allow-all-urls"} <= set(args)
 
 
 def test_claude_turn_streaming():
