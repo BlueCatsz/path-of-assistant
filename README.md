@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ariftahab/path-of-assistant?style=flat-square&color=c8a464&labelColor=161113" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2b2326?style=flat-square&labelColor=161113" alt="Platforms" />
   <a href="https://pathofassistant.ariftahab.dev/"><img src="https://img.shields.io/badge/website-pathofassistant.ariftahab.dev-2b2326?style=flat-square&labelColor=161113" alt="Website" /></a>
-  <a href="https://buymeacoffee.com/ariftahab"><img src="https://img.shields.io/badge/support-Buy%20Me%20a%20Coffee-c8a464?style=flat-square&labelColor=161113" alt="Buy Me a Coffee" /></a>
+  <a href="https://buymeacoffee.com/ariftahab"><img src="https://img.shields.io/badge/support-%E2%99%A5%20Support-c8a464?style=flat-square&labelColor=161113" alt="Support Path of Assistant" /></a>
 </p>
 
 <p>
@@ -259,7 +259,7 @@ path-of-assistant/
 
 <p align="center">
   <br />
-  If Path of Assistant helps your build, consider <a href="https://github.com/ariftahab/path-of-assistant"><strong>starring the repo</strong></a> or <a href="https://buymeacoffee.com/ariftahab"><strong>buying me a coffee</strong></a> ☕
+  If Path of Assistant helps your build, consider <a href="https://github.com/ariftahab/path-of-assistant"><strong>starring the repo</strong></a> or <a href="https://buymeacoffee.com/ariftahab"><strong>supporting the project</strong></a> ♥
   <br />
   <sub>Independent fan-made open-source project under the <a href="LICENSE">MIT License</a>. Not affiliated with or endorsed by Grinding Gear Games. Path of Exile 2 is a trademark of Grinding Gear Games.</sub>
 </p>

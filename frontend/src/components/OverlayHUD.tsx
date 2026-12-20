@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Clipboard,
-  Coffee,
   Eye,
   EyeOff,
   GripVertical,
+  Heart,
   Loader2,
   Lock,
   MapPin,
@@ -1673,7 +1673,7 @@ export default function OverlayHUD() {
           title="Support Path of Assistant (Buy me a coffee)"
           className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#b58a42]/80 bg-gradient-to-b from-[#24170c] to-[#150d07] px-3 py-1 text-xs font-semibold text-[#f2d291] shadow-[0_0_12px_rgba(223,186,120,0.12)] transition hover:border-[#ebd094] hover:text-[#fff0c9]"
         >
-          <Coffee className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
+          <Heart className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
           <span>Support</span>
         </button>
       </div>

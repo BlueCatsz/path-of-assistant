@@ -7,9 +7,9 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
-  Coffee,
   ExternalLink,
   FolderKanban,
+  Heart,
   ImagePlus,
   Layers,
   Link2,
@@ -1800,7 +1800,7 @@ export default function ChatInterface() {
                     className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-[#b58a42]/80 bg-gradient-to-b from-[#24170c] to-[#150d07] px-4 py-1.5 text-xs font-semibold text-[#f2d291] shadow-[0_0_18px_rgba(223,186,120,0.14)] transition hover:border-[#ebd094] hover:from-[#2f1e0f] hover:to-[#1d120a] hover:text-[#fff0c9] hover:shadow-[0_0_24px_rgba(223,186,120,0.26)]"
                     title="Support Path of Assistant (Buy me a coffee)"
                   >
-                    <Coffee className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
+                    <Heart className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
                     <span>Support Path of Assistant</span>
                   </a>
                 </div>
@@ -1939,7 +1939,7 @@ export default function ChatInterface() {
                     className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#b58a42]/80 bg-gradient-to-b from-[#24170c] to-[#150d07] px-3 py-1 text-xs font-semibold text-[#f2d291] transition hover:border-[#ebd094] hover:text-[#fff0c9]"
                     title="Support Path of Assistant (Buy me a coffee)"
                   >
-                    <Coffee className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
+                    <Heart className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
                     <span>Support</span>
                   </a>
                   <button
