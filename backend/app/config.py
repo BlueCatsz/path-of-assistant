@@ -107,6 +107,9 @@ class Settings(BaseSettings):
 
     cache_ttl_seconds: int = 43200  # 12 hours
     max_page_chars: int = 12000
+    # Context budget profile: "full" keeps upstream verbose dumps; "compact" enables lossless
+    # deduplication and on-demand indexing for local LLMs and token-conscious paid API use.
+    context_profile: Literal["full", "compact"] = "full"
 
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
