@@ -480,6 +480,9 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
     pob_stats = _parse_pob_player_stats(build_el)
     pob_config = _parse_pob_config(root)
+    # Set by PoB2 when the build was imported from a character; the same in every save of it
+    import_el = root.find("Import")
+    pob_character = (import_el.attrib.get("lastCharacterHash") if import_el is not None else "") or ""
 
     # 1. Parse Items & Active ItemSet slots
     items_by_id: dict[str, dict[str, Any]] = {}
@@ -662,6 +665,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
         "level": level,
         "pob_stats": pob_stats,
         "pob_config": pob_config,
+        "pob_character": pob_character,
         "variants": [
             {
                 "id": "pob-main",
@@ -1105,7 +1109,7 @@ async def import_local_pob2_xml(file_path: str | None = None) -> dict[str, Any]:
 # Longest a local equip waits for the wiki icon of the new item before going on without it
 LOCAL_CHANGE_ICON_TIMEOUT_S = 4.0
 # Session-build keys that are not derived from the XML and survive a local change
-_CARRIED_BUILD_KEYS = ("url", "title", "author", "local_file")
+_CARRIED_BUILD_KEYS = ("url", "title", "author", "local_file", "pob_character")
 
 
 async def rebuild_build_from_xml(xml_text: str, previous: dict[str, Any]) -> dict[str, Any]:
