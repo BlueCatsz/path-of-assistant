@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 import logging
+import math
 import os
 import re
 import sys
@@ -322,7 +323,8 @@ def _to_number(raw: str | None) -> int | float | None:
         return None
     try:
         val = float(s)
-        if not (val == val):  # NaN guard
+        # PoB2 writes "inf" for e.g. the max chaos hit of an immune build; JSON has no inf or NaN
+        if not math.isfinite(val):
             return None
         return int(val) if val.is_integer() else round(val, 2)
     except ValueError:
