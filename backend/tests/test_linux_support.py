@@ -146,7 +146,7 @@ def test_headless_lua_normalizes_backslashes_and_falls_back_on_missing_lua_utf8(
         "from app.pob_engine import worker as pob_worker\n"
         f"lua = pob_worker.LuaJit(Path({str(target_dir)!r}))\n"
         f"headless = Path({str(headless_path)!r}).read_text(encoding='utf-8')\n"
-        "bootstrap = headless.split('dofile(\"Launch.lua\")', 1)[0]\n"
+        "bootstrap = headless.split('local function _dofile_strip_directive', 1)[0]\n"
         "lua_tail = r'''\n"
         "local seen_loadfile = nil\n"
         "loadfile = function(path)\n"
@@ -430,3 +430,22 @@ end
 """
     lua.run(snippet)
     assert lua.call("test_utf8", "1234567") == "1,234,567"
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux") or pob_worker.find_luajit_library() is None,
+    reason="Requires Linux with libluajit-5.1 installed",
+)
+def test_headless_lua_strips_simplegraphic_directive_header(tmp_path: Path):
+    """Rusty PoB2's Launch.lua starts with `#@ SimpleGraphic`; LuaJIT must skip it cleanly."""
+    fake_launch = tmp_path / "Launch.lua"
+    fake_launch.write_text("#@ SimpleGraphic\nfunction test_loaded(x)\n    return 'ok:' .. x\nend\n", encoding="utf-8")
+
+    headless = (Path(__file__).resolve().parents[1] / "app" / "pob_engine" / "headless.lua").read_text(encoding="utf-8")
+    start = headless.index("local function _dofile_strip_directive(path)")
+    end = headless.index("-- Skip the update check:")
+    snippet = headless[start:end].replace('"Launch.lua"', f'[[{fake_launch}]]')
+
+    lua = pob_worker.LuaJit(tmp_path)
+    lua.run(snippet)
+    assert lua.call("test_loaded", "poe2") == "ok:poe2"
