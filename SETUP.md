@@ -232,6 +232,8 @@ NEXT_PUBLIC_API_URL="" npm run build
 
 Expected: Static files exported cleanly into `frontend/out/`.
 
+> **Do not create `frontend/.env` or `frontend/.env.local` for the desktop app.** If one exists and sets `NEXT_PUBLIC_API_URL`, remove that line and build again. Windows PowerShell 5.1 deletes a variable that is set to `""`, so the command above does not override the file, and the app and the overlay then show "Failed to fetch".
+
 ---
 
 ## 5. Launch the App
