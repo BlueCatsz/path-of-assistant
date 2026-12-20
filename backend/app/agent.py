@@ -1014,7 +1014,14 @@ def _format_pob_details(loaded_build: dict[str, Any]) -> str:
         xml_text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
-    return build_details(xml_text, loaded_build.get("pob_skill_details"), path.stem)
+    compact = get_settings().context_profile == "compact"
+    return build_details(
+        xml_text,
+        loaded_build.get("pob_skill_details"),
+        path.stem,
+        compact=compact,
+        summary_stats=loaded_build.get("pob_stats") if compact else None,
+    )
 
 
 def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 30000) -> str:
@@ -1085,6 +1092,7 @@ def _compute_context_hash(
 ) -> str:
     payload = {
         "sources_mode": sources_mode,
+        "context_profile": get_settings().context_profile,
         "memory": _format_character_memory(character_memory),
         "build": _format_compact_build(loaded_build),
     }
@@ -1375,6 +1383,12 @@ Use the provided native function tools directly (do NOT output shell commands or
 - {no_working_notes}
 """
 
+_COMPACT_TRADE_PRICE_DISABLED_LINE = (
+    "   - `trade-price` is currently OFF (undocumented API, not approved by GGG). "
+    "Do NOT call it or guess prices; use `trade-link` instead and tell the user they can enable "
+    '"Live price check" in Settings if desired.'
+)
+
 
 def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
     if provider == "ollama":
@@ -1384,12 +1398,24 @@ def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
         if sources_mode == "full"
         else " (do NOT search mobalytics.gg unless explicitly asked, since Wiki Only mode is active)"
     )
-    return BASE_SYSTEM_PROMPT.format(
+    prompt = BASE_SYSTEM_PROMPT.format(
         python_exe=_python_for_shell(),
         no_working_notes=_NO_WORKING_NOTES,
         mobalytics_hint=mobalytics_hint,
         **_CLI_TOOL_NAMES.get(provider, _GENERIC_TOOL_NAMES),
     ).strip()
+    if get_settings().context_profile == "compact":
+        from app.tools import trade_price
+
+        if not trade_price.price_check_enabled():
+            prompt = re.sub(
+                r"^   - `trade-price <same filters as trade-link>`.*$",
+                _COMPACT_TRADE_PRICE_DISABLED_LINE,
+                prompt,
+                count=1,
+                flags=re.MULTILINE,
+            )
+    return prompt
 
 
 def _build_ollama_messages(
