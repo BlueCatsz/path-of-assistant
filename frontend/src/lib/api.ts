@@ -131,6 +131,10 @@ export interface MobalyticsSkill {
 export interface MobalyticsPassives {
   total_selected: number;
   selected_ids: string[];
+  /** PoB2 imports: main-tree nodes shared across all weapon sets (allocMode = 0). */
+  shared_ids?: string[];
+  /** PoB2 imports: weapon-set-specific nodes keyed by set number ("1", "2", "3"). */
+  weapon_set_nodes?: Record<string, string[]>;
   keystones: { id?: string; name: string; stats: string[] }[];
   notables: { id?: string; name: string; stats: string[] }[];
   /** PoB2 imports: ids of "+5 to any Attribute" nodes by the attribute picked for them. */
@@ -271,6 +275,7 @@ export type StreamEvent =
   | { type: "token"; text: string }
   | { type: "citations"; sources: SourceCitation[] }
   | { type: "comparisons"; comparisons: ChatComparison[] }
+  | { type: "tree_diff"; tree_diff: TreeDiffPayload }
   | { type: "session_updated"; session: SessionSummary }
   /** The assistant equipped the compared item during this turn: the session build changed. */
   | {
@@ -1040,6 +1045,96 @@ export async function parseMobalyticsHtml(
     filename,
     session_id: sessionId || undefined,
   });
+}
+
+export interface PassiveRespecNode {
+  id: string;
+  name: string;
+  type: string;
+  alloc_mode: number;
+  alloc_mode_label: string;
+  stats: string[];
+  step?: number;
+}
+
+export interface PassiveRespecStats {
+  dps_stat: string;
+  dps: number;
+  ehp: number;
+  life: number;
+  energy_shield: number;
+  spirit: number;
+  spirit_unreserved: number;
+  fire_res: number;
+  cold_res: number;
+  lightning_res: number;
+  chaos_res: number;
+  str: number;
+  dex: number;
+  int: number;
+}
+
+export interface PassiveRespecOption {
+  target_id: string;
+  target_name: string;
+  target_type: string;
+  guide_aligned: boolean;
+  mode: "respec" | "next";
+  goal: "no_loss" | "dps" | "ehp";
+  follow_guide: boolean;
+  weapon_set: number;
+  weapon_set_label: string;
+  points_refunded: number;
+  points_added: number;
+  net_points: number;
+  dps_pct: number;
+  ehp_pct: number;
+  score: number;
+  remove_ids: string[];
+  add_ids: string[];
+  remove_nodes: PassiveRespecNode[];
+  add_nodes: PassiveRespecNode[];
+  before: PassiveRespecStats;
+  after: PassiveRespecStats;
+  summary: string;
+}
+
+export interface TreeDiffPayload extends PassiveRespecOption {
+  options?: PassiveRespecOption[];
+}
+
+export interface PassiveRespecPlan {
+  ok: boolean;
+  error?: string;
+  message?: string | null;
+  mode?: "respec" | "next";
+  points?: number;
+  weapon_set?: number;
+  weapon_set_label?: string;
+  calc_weapon_set?: number;
+  goal?: "no_loss" | "dps" | "ehp";
+  follow_guide?: boolean;
+  dps_stat?: string;
+  base?: PassiveRespecStats;
+  evaluated_branches?: number;
+  evaluated_targets?: number;
+  evaluated_swaps?: number;
+  recommendations?: PassiveRespecOption[];
+  tree_diff?: TreeDiffPayload | null;
+}
+
+/** Run headless PoB2 passive tree respec or next-points optimization (0 AI tokens). */
+export async function analyzePassiveRespec(
+  sessionId: string,
+  opts: {
+    mode?: "respec" | "next";
+    points?: number;
+    weapon_set?: number;
+    goal?: "no_loss" | "dps" | "ehp";
+    follow_guide?: boolean;
+  } = {}
+): Promise<PassiveRespecPlan> {
+  return postItemCheck("/api/passive-respec", { session_id: sessionId, ...opts });
 }
 
 /** Direct deterministic PoB2 Trader live listing search & comparison (0 LLM tokens). */

@@ -172,6 +172,17 @@ def main() -> None:
         help="Disable automatic Spirit/Resistance floor protection derived from the current build",
     )
 
+    p_pr = sub.add_parser(
+        "pob-respec",
+        help="Exact headless PoB2 passive tree respec or next-points optimizer (with Weapon Set 1/2 support)",
+    )
+    p_pr.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_pr.add_argument("--mode", default="respec", choices=["respec", "next"])
+    p_pr.add_argument("--points", type=int, default=5, help="Point budget (1-12)")
+    p_pr.add_argument("--weapon-set", type=int, default=0, choices=[0, 1, 2], help="0=Shared, 1=Set 1, 2=Set 2")
+    p_pr.add_argument("--goal", default="no_loss", choices=["no_loss", "dps", "ehp"])
+    p_pr.add_argument("--free-optimize", action="store_true", help="Ignore guide/keystone locks")
+
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)
     p_ts.add_argument("--type", default="all", choices=["all", "keystone", "notable", "ascendancy", "small"])
@@ -366,6 +377,26 @@ def main() -> None:
                 # Omit raw 33-filter query blob from CLI stdout to save LLM tokens
                 res.pop("query", None)
                 out = res
+            finally:
+                pob_engine.shutdown()
+    elif args.cmd == "pob-respec":
+        from app.passive_respec import analyze_passive_respec
+
+        bid = (args.id or "").strip().lower()
+        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
+        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
+            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
+        else:
+            try:
+                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
+                out = analyze_passive_respec(
+                    build_xml,
+                    mode=args.mode,
+                    points=args.points,
+                    weapon_set=args.weapon_set,
+                    goal=args.goal,
+                    follow_guide=not args.free_optimize,
+                )
             finally:
                 pob_engine.shutdown()
     elif args.cmd == "tree-search":

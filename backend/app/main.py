@@ -232,6 +232,14 @@ class ItemFindBestRequest(ItemRatingsRequest):
     auto_constraints: bool = True
 
 
+class PassiveRespecRequest(ItemRatingsRequest):
+    mode: Literal["respec", "next"] = "respec"
+    points: int = Field(default=5, ge=1, le=12)
+    weapon_set: int = Field(default=0, ge=0, le=2)
+    goal: Literal["no_loss", "dps", "ehp"] = "no_loss"
+    follow_guide: bool = True
+
+
 class PobTradeQueryRequest(ItemRatingsRequest):
     slot: str = Field(..., min_length=1, max_length=40)
     weights: str = Field(default="TotalDPS:1.0", max_length=200)
@@ -597,6 +605,28 @@ async def item_find_best_endpoint(req: ItemFindBestRequest):
         required_stats=req.required_stats,
         auto_constraints=req.auto_constraints,
         guide_slot=guide_slot_info,
+    )
+
+
+@app.post("/api/passive-respec")
+async def passive_respec_endpoint(req: PassiveRespecRequest):
+    """Run headless PoB2 passive tree respec or next-points optimization (0 AI tokens)."""
+    from app.passive_respec import analyze_passive_respec
+
+    build_xml = _session_build_xml(req.session_id)
+    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
+    loaded_build = session.get("loaded_build") if session else None
+    guide = session_store.get_guide(session) if session else None
+    return await asyncio.to_thread(
+        analyze_passive_respec,
+        build_xml,
+        mode=req.mode,
+        points=req.points,
+        weapon_set=req.weapon_set,
+        goal=req.goal,
+        follow_guide=req.follow_guide,
+        loaded_build=loaded_build,
+        guide=guide,
     )
 
 

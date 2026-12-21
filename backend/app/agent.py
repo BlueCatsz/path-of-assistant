@@ -93,6 +93,7 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
    - `gems [--name "<name>"] [--for-skill "<skill gem>"] [--query "<words>"] [--type support|skill|all]` → Every skill and support gem of the game with its exact effect, from the installed Path of Building 2. Use `--for-skill` for "which supports fit / are better for this skill": it lists only supports that can go on it, and recommend only from that list. The player's unsocketed gems are not known: say which ones to look for.
    - `pob-build --id <PoB2 build id> [--section Items|Skills|Tree|Config|Build]` → The raw PoB2 file of the loaded build, only for something the build context does not show.
    - `pob-trade-query --id <PoB2 build id> --slot "<slot>" --weights "TotalDPS:1.0[,TotalEHP:0.4,...]" [--max-price N --currency divine|exalted|chaos] [--require-stat "<mod>"]` → Runs PoB2's **REAL** `TradeQueryGenerator` headlessly (explicit/enchant/implicit/rune stat weights trimmed to stay under GGG's complexity limit, baseline `minWeight` cutoff, `securable` instant-buyout `H4sI...` URL, and AUTOMATIC Spirit/Resistance floor protection derived from the build so replacements never drop Spirit or break caps!). Twin stat IDs like `# to Spirit` are grouped safely automatically. Whenever returning an `H4sI...` link (not a `sorted_trade_url`), remind the user in one short line to click **`Sum` ↓** at the bottom of the trade page to sort by highest Weighted Sum.
+   - `pob-respec --id <PoB2 build id> [--mode respec|next] [--points 5] [--weapon-set 0|1|2] [--goal no_loss|dps|ehp] [--free-optimize]` → Exact headless PoB2 passive tree respec & next-points calculator respecting Shared / Weapon Set 1 / Weapon Set 2, tree connectivity (`node.depends`), Spirit/Res/Attribute safety rails, and guide locks. When a `Passive Tree Respec Plan` is precomputed in context, the UI ALREADY renders a **"Show Respec on Tree"** Red/Green interactive diagram button — NEVER claim you cannot interact with the passive tree; explain the exact removals/additions, Weapon Set labels, and Before → After PoB2 stats concisely.
    - `pob-upgrades --id <PoB2 build id> [--slot <slot>] [--max-price N --currency exalted|divine|chaos] [--limit 3]` → Headless PoB2 what-if upgrade finder returning exact DPS/EHP/res gains + cap warnings (call ONCE first to see WHICH slots improve most).
    - `pob-find-best --id <PoB2 build id> --total-budget N --currency divine|exalted|chaos [--slot "<slot>"] [--weights "..."] [--require-stat "<mod>"] [--max-per-item M]` → Opt-in (requires Live price check ON in Settings): uses PoB2's real `TradeQueryGenerator` + automatic Spirit/Res protection, fetches up to 20 real `securable` instant-buyout listings capped at ~40% of total budget per slot, runs EACH listing through PoB2, rejects Spirit/Res/Attribute breaks, and returns the **#1 winning item** with compact 1-item `H4sI...` buy link + whisper + `sorted_trade_url` (pre-sorted by Weighted Sum ↓!). For gear upgrade questions, keep tool calls tight (2–3 calls max: `pob-upgrades` once, then `pob-find-best` or `pob-trade-query` for the top 1–2 slots — do NOT call `read_file` or passive searches unless asked). When a user states a **total** budget (e.g. `22 div`), NEVER splurge it all on 1 item. If inviting the user to paste items from the trade site (Ctrl+C / Copy Item), always remind them to include each item's **price** (e.g. `4 div`) because Copy Item omits price — otherwise you cannot compare value per divine.
    - `trade-link [--category "Two-Handed Sword"] [--rarity rare] [--name "<unique or base>"] [--stat "+80 to maximum Life" ...] [--min-pdps 450] [--max-level <char level>] [--max-price 5 --currency exalted]` → Ready-to-open `pathofexile.com/trade2` search URL with filters applied (mod text is resolved to official trade stat IDs; prefix `pseudo:` for totals like `--stat "pseudo:total maximum Life 60"`). Whenever you recommend buying or upgrading an item, include the returned `url` as a Markdown link. Copy that `url` value character for character from the tool's JSON output: never retype, shorten, decode, re-encode or edit any part of it (not the league, not the `q=` query, not a price or a sort), and never build one from memory or from an earlier link. To change a search in any way, run the tool again with different filters and use the new `url`. Give exactly ONE link per search you ran; if a link you wrote looks wrong, do not write a corrected one by hand, run the tool again. NEVER hand-write trade URLs or stat IDs.
@@ -830,6 +831,32 @@ def _format_passive_tree(
         out.append("- **Small passives:** " + small)
     if summary["small_totals"]:
         out.append("- **Small passives add up to:** " + "; ".join(summary["small_totals"][:40]))
+    ws_nodes_map = passives.get("weapon_set_nodes") if isinstance(passives.get("weapon_set_nodes"), dict) else {}
+    if ws_nodes_map:
+        shared_count = len(passives.get("shared_ids") or [])
+        ws_parts = [f"Shared: {shared_count}"]
+        tree_obj = None
+        try:
+            from app.passive_tree import get_passive_tree
+
+            tree_obj = get_passive_tree()
+        except Exception:
+            tree_obj = None
+        for ws_key in sorted(ws_nodes_map.keys()):
+            ids = [str(n) for n in (ws_nodes_map.get(ws_key) or []) if str(n).isdigit()]
+            if not ids:
+                continue
+            notable_names: list[str] = []
+            if tree_obj:
+                for nid in ids:
+                    nd = tree_obj.nodes.get(nid)
+                    if nd and (nd.get("isNotable") or nd.get("isKeystone")) and nd.get("name"):
+                        notable_names.append(str(nd["name"]))
+            label = f"Weapon Set {ws_key}: {len(ids)} nodes"
+            if notable_names:
+                label += f" ({', '.join(notable_names[:10])})"
+            ws_parts.append(label)
+        out.append("- **Weapon Set passive split:** " + " | ".join(ws_parts))
     if summary["jewel_sockets"]:
         socketed = len([j for j in (passives.get("jewels") or []) if isinstance(j, dict)])
         filled = f" ({socketed} with a jewel, listed under Gear)" if socketed else ""
@@ -985,7 +1012,7 @@ def _fill_from_snapshot(build: dict[str, Any]) -> dict[str, Any]:
     if list(passives.get("selected_ids") or []) == list(snap_passives.get("selected_ids") or []):
         passives = {
             **passives,
-            **{k: snap_passives.get(k) for k in ("attribute_overrides", "jewels") if k not in passives},
+            **{k: snap_passives.get(k) for k in ("attribute_overrides", "jewels", "shared_ids", "weapon_set_nodes") if k not in passives},
         }
     out = {**build, "items": new_items, "skills": new_skills, "passives": passives}
     if not build.get("swap_items"):
@@ -3521,6 +3548,36 @@ async def _answer_chat_turn(
                     ]
                 )
             )
+
+    # Pre-compute exact PoB2 passive respec / next-points plan + visual Red/Green tree_diff event
+    if loaded_build and isinstance(loaded_build, dict):
+        from app.passive_respec import analyze_passive_respec, detect_respec_intent, format_respec_for_prompt
+
+        respec_intent = detect_respec_intent(latest_user_text)
+        if respec_intent:
+            xml_path = _snapshot_path(loaded_build.get("pob_xml_path"))
+            if xml_path is None and active_session:
+                stored_build = session_store.get_session(session_id, include_messages=False, include_build=True) if session_id else None
+                xml_path = _snapshot_path(((stored_build or {}).get("loaded_build") or {}).get("pob_xml_path"))
+            if xml_path is not None:
+                yield {"type": "status", "tool": "pob2", "label": "Calculating exact passive tree respec options in PoB2..."}
+                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
+                respec_guide = session_store.get_guide(active_session) if active_session else None
+                plan = await asyncio.to_thread(
+                    analyze_passive_respec,
+                    build_xml,
+                    mode=respec_intent["mode"],
+                    points=respec_intent["points"],
+                    weapon_set=respec_intent["weapon_set"],
+                    goal=respec_intent["goal"],
+                    follow_guide=respec_intent["follow_guide"],
+                    loaded_build=loaded_build,
+                    guide=respec_guide,
+                )
+                if plan.get("ok"):
+                    if plan.get("tree_diff"):
+                        yield {"type": "tree_diff", "tree_diff": plan["tree_diff"]}
+                    precomputed_blocks.append(format_respec_for_prompt(plan))
 
     parsed_items: list[dict[str, Any]] = []
     if is_poe_item_text(latest_user_text):

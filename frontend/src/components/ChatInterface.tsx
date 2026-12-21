@@ -29,11 +29,13 @@ import {
   Square,
   Swords,
   Trash2,
+  Waypoints,
   X,
 } from "lucide-react";
 import {
   AttachedBuildElement,
   CharacterMemory,
+  TreeDiffPayload,
   ChatComparison,
   ClientLogState,
   MobalyticsBuild,
@@ -87,6 +89,7 @@ interface UIMessage {
   statuses?: string[];
   sources?: SourceCitation[];
   comparisons?: ChatComparison[];
+  tree_diff?: TreeDiffPayload;
   isStreaming?: boolean;
   error?: string;
 }
@@ -371,6 +374,7 @@ export default function ChatInterface() {
   const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
+  const [activeTreeDiff, setActiveTreeDiff] = useState<TreeDiffPayload | null>(null);
 
   // Resizable Right Chat Panel State (clamped so Build Stage never collapses)
   const [chatWidth, setChatWidth] = useState(DEFAULT_CHAT_WIDTH);
@@ -1074,6 +1078,10 @@ export default function ChatInterface() {
               if (event.type === "comparisons") {
                 return { ...msg, comparisons: event.comparisons };
               }
+              if (event.type === "tree_diff") {
+                setActiveTreeDiff(event.tree_diff);
+                return { ...msg, tree_diff: event.tree_diff };
+              }
               if (event.type === "citations") {
                 return { ...msg, sources: event.sources };
               }
@@ -1666,6 +1674,10 @@ export default function ChatInterface() {
                   characterClass={treeClass}
                   ascendancy={treeAscendancy}
                   selectedIds={activeVariant?.passives?.selected_ids || []}
+                  weaponSetNodes={activeVariant?.passives?.weapon_set_nodes}
+                  treeDiff={activeTreeDiff}
+                  onApplyDiff={setActiveTreeDiff}
+                  sessionId={activeSessionId}
                   onSelectElement={attachElement}
                 />
                 <div className="flex justify-center pb-2 pt-1">
@@ -2317,6 +2329,24 @@ export default function ChatInterface() {
                         />
                       ))}
 
+                      {msg.tree_diff && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTreeDiff(msg.tree_diff || null);
+                            setBuildStageOpen(true);
+                            setWorkspaceTab("tree");
+                          }}
+                          className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-emerald-700/70 bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:border-emerald-400"
+                        >
+                          <Waypoints className="h-3.5 w-3.5 text-emerald-400" />
+                          <span>Show Respec on Tree (Red/Green)</span>
+                          <span className="ml-1 rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-[#f2d291]">
+                            DPS {msg.tree_diff.dps_pct >= 0 ? "+" : ""}{msg.tree_diff.dps_pct}% · EHP {msg.tree_diff.ehp_pct >= 0 ? "+" : ""}{msg.tree_diff.ehp_pct}%
+                          </span>
+                        </button>
+                      )}
+
                       {msg.content ? (
                         <MarkdownRenderer content={msg.content} />
                       ) : msg.isStreaming ? (
@@ -2393,6 +2423,11 @@ export default function ChatInterface() {
               onCompareItem={() => setItemModalOpen(true)}
               onUndo={handleUndoLocalChanges}
               onPrefill={prefillInput}
+              onRespec={() => {
+                void sendMessage(
+                  "What should I respec on my passive tree right now (strict no-loss, keeping resistances/Spirit/attributes safe)? Highlight what to remove and what to add, including Weapon Set 1/2 if applicable."
+                );
+              }}
               onSuggestUpgrades={({ amount, currency }) => {
                 const cap = amount ? Math.max(1, Math.round(Number(amount) * 0.4 * 100) / 100) : null;
                 const budgetLine = amount

@@ -24,6 +24,8 @@ interface ChatToolbarProps {
   onPrefill: (text: string) => void;
   /** Send a compact, token-efficient build upgrade request with optional currency budget. */
   onSuggestUpgrades?: (budget: { amount: string; currency: string }) => void;
+  /** Ask the AI for exact PoB2 passive respec / next-points advice with Red/Green tree diff. */
+  onRespec?: () => void;
 }
 
 /** Item and build questions, one click away from the chat input. */
@@ -116,6 +118,14 @@ export default function ChatToolbar(props: ChatToolbarProps) {
           <Search className={icon} />,
           () => props.onPrefill(t("toolbar.trade_prefill"))
         )}
+        {props.hasBuild && props.onRespec &&
+          tool(
+            "Respec / Next pts",
+            "Run exact PoB2 passive respec analysis and show Red/Green diff on the Passive Tree",
+            <Waypoints className={icon} />,
+            props.onRespec,
+            props.isStreaming
+          )}
         {tool(
           t("toolbar.passive_path"),
           t("toolbar.passive_path_tip"),

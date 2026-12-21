@@ -604,6 +604,8 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
     # 3. Parse Passive Tree Selected Nodes & Resolve Against Local tree.json
     selected_ids: list[str] = []
+    weapon_set_nodes: dict[str, list[str]] = {}
+    shared_ids: list[str] = []
     attribute_overrides: dict[str, list[str]] = {}
     jewels: list[dict[str, Any]] = []
     tree = get_passive_tree()
@@ -621,6 +623,17 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                 )
             raw_nodes = spec.attrib.get("nodes") or ""
             selected_ids = [n.strip() for n in raw_nodes.split(",") if n.strip().isdigit()]
+            # PoB2 stores weapon-set-specific passives in <WeaponSet1>, <WeaponSet2>, <WeaponSet3>
+            for child in spec:
+                ws_match = re.fullmatch(r"WeaponSet(\d+)", child.tag)
+                if ws_match:
+                    ws_key = ws_match.group(1)
+                    ws_raw = child.attrib.get("nodes") or ""
+                    ws_ids = [n.strip() for n in ws_raw.split(",") if n.strip().isdigit()]
+                    if ws_ids:
+                        weapon_set_nodes[ws_key] = ws_ids
+            ws_all = {nid for ids in weapon_set_nodes.values() for nid in ids}
+            shared_ids = [nid for nid in selected_ids if nid not in ws_all]
             override_el = spec.find("Overrides/AttributeOverride")
             if override_el is not None:
                 for key, attr in (("str", "strNodes"), ("dex", "dexNodes"), ("int", "intNodes")):
@@ -686,6 +699,8 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                 "passives": {
                     "total_selected": len(selected_ids),
                     "selected_ids": selected_ids,
+                    "shared_ids": shared_ids,
+                    "weapon_set_nodes": weapon_set_nodes,
                     "keystones": keystones,
                     "notables": notables[:40],
                     "attribute_overrides": attribute_overrides,

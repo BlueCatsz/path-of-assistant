@@ -707,3 +707,427 @@ function poa_trade_query(argJson)
 		slot = slotName,
 	})
 end
+
+-- Exact headless PoB2 passive tree respec / next-points optimizer.
+-- Never permanently mutates spec.allocNodes or node.allocMode: evaluates candidate swaps
+-- strictly via calcFunc({ addNodes = ..., removeNodes = ..., weaponSet = ws }) overrides
+-- and restores any temporary allocMode edits inside pcall.
+function poa_passive_respec(argJson)
+	local build = currentBuild()
+	if not build or not build.spec or not build.calcsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	local okArg, args = pcall(json.decode, argJson or "{}")
+	if not okArg or type(args) ~= "table" then args = { } end
+
+	local mode = args.mode == "next" and "next" or "respec"
+	local points = math.floor(tonumber(args.points) or 5)
+	if points < 1 then points = 1 end
+	if points > 12 then points = 12 end
+	local reqWs = math.floor(tonumber(args.weaponSet) or 0)
+	if reqWs ~= 1 and reqWs ~= 2 then reqWs = 0 end
+	local goal = args.goal or "no_loss"
+	if goal ~= "dps" and goal ~= "ehp" then goal = "no_loss" end
+	local lockKeystones = args.lockKeystones ~= false
+
+	local lockedIds = { }
+	if type(args.lockedIds) == "table" then
+		for _, id in ipairs(args.lockedIds) do
+			local num = tonumber(id)
+			if num then lockedIds[num] = true end
+		end
+	end
+	local preferredIds = { }
+	if type(args.preferredIds) == "table" then
+		for _, id in ipairs(args.preferredIds) do
+			local num = tonumber(id)
+			if num then preferredIds[num] = true end
+		end
+	end
+
+	local spec = build.spec
+	spec:BuildAllDependsAndPaths()
+	local activeWs = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or 1
+	local ws = reqWs > 0 and reqWs or activeWs
+
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	if not calcFunc or not calcBase then
+		return json.encode({ ok = false, error = "PoB2 calculator unavailable." })
+	end
+	local useFullDPS = (calcBase.FullDPS or 0) > 0
+	local dpsKey = useFullDPS and "FullDPS" or "CombinedDPS"
+
+	local okBase, baseOut = pcall(calcFunc, { weaponSet = ws }, useFullDPS)
+	if not okBase or not baseOut then
+		return json.encode({ ok = false, error = "Could not compute baseline stats." })
+	end
+	local baseStats = pickStats(baseOut)
+	local baseDps = baseStats[dpsKey] or 0
+	local baseEhp = baseStats.TotalEHP or 0
+
+	local function pctDelta(before, after)
+		if before and before > 0 then
+			return ((after or 0) / before - 1) * 100
+		end
+		return 0
+	end
+
+	local function nodeInfo(node, overrideMode)
+		local m = overrideMode
+		if m == nil then m = node.allocMode or 0 end
+		return {
+			id = tostring(node.id),
+			name = node.dn or node.name or tostring(node.id),
+			type = node.type or "Normal",
+			alloc_mode = m,
+		}
+	end
+
+	local function canAllocInWs(node, targetWs)
+		if targetWs == 0 then return true end
+		if node.ascendancyName or node.type == "Keystone" or node.type == "Socket" or node.containJewelSocket then
+			return false
+		end
+		return true
+	end
+
+	local function checkRails(after)
+		-- Resistances: never drop a capped res below 75, never lower an already-uncapped res
+		for _, rk in ipairs({ "FireResist", "ColdResist", "LightningResist", "ChaosResist" }) do
+			local b = baseStats[rk]
+			local a = after[rk]
+			if type(b) == "number" and type(a) == "number" then
+				if rk ~= "ChaosResist" and b >= 75 and a < 75 then return false end
+				if (rk == "ChaosResist" or b < 75) and a < b - 0.01 then return false end
+			end
+		end
+		-- Spirit: never worsen negative unreserved spirit or create a new deficit
+		local bSp = baseStats.SpiritUnreserved
+		local aSp = after.SpiritUnreserved
+		if type(bSp) == "number" and type(aSp) == "number" then
+			if bSp < 0 and aSp < bSp - 0.01 then return false end
+			if bSp >= 0 and aSp < 0 then return false end
+		end
+		-- Attributes: never introduce a new req deficit or worsen an existing one
+		for _, pair in ipairs({ { "Str", "ReqStr" }, { "Dex", "ReqDex" }, { "Int", "ReqInt" } }) do
+			local ak, rk = pair[1], pair[2]
+			local bCur, bReq = baseStats[ak] or 0, baseStats[rk] or 0
+			local aCur, aReq = after[ak] or 0, after[rk] or 0
+			if aCur < aReq then
+				local bDef = math.max(0, bReq - bCur)
+				local aDef = aReq - aCur
+				if aDef > bDef + 0.01 then return false end
+			end
+		end
+		return true
+	end
+
+	local function scoreGoal(dpsPct, ehpPct, isPreferred)
+		if goal == "no_loss" then
+			if dpsPct < -0.05 or ehpPct < -0.05 then return nil end
+			if (dpsPct + ehpPct) <= 0.05 then return nil end
+			return (dpsPct + ehpPct) + (isPreferred and 15 or 0)
+		elseif goal == "dps" then
+			if dpsPct <= 0.05 or ehpPct < -2.0 then return nil end
+			return (1.5 * dpsPct + 0.5 * ehpPct) + (isPreferred and 15 or 0)
+		else
+			if ehpPct <= 0.05 or dpsPct < -2.0 then return nil end
+			return (0.5 * dpsPct + 1.5 * ehpPct) + (isPreferred and 15 or 0)
+		end
+	end
+
+	local function evalDelta(addList, removeList)
+		local addSet = { }
+		local remSet = { }
+		local savedModes = { }
+		for _, n in ipairs(addList) do
+			addSet[n] = true
+			savedModes[n] = n.allocMode
+			if reqWs > 0 and canAllocInWs(n, reqWs) then
+				n.allocMode = reqWs
+			else
+				n.allocMode = 0
+			end
+		end
+		for _, n in ipairs(removeList) do
+			remSet[n] = true
+		end
+		local ok, out = pcall(calcFunc, { addNodes = addSet, removeNodes = remSet, weaponSet = ws }, useFullDPS)
+		for n, oldMode in pairs(savedModes) do
+			n.allocMode = oldMode
+		end
+		if not ok or not out then return nil end
+		return pickStats(out)
+	end
+
+	-- Collect unallocated reachable candidate targets (preferred guide nodes first, then closest)
+	local candidates = { }
+	for _, node in pairs(spec.nodes) do
+		if not node.alloc
+			and not node.ascendancyName
+			and not node.isFreeAllocate
+			and (node.type == "Notable" or node.type == "Keystone" or node.type == "Socket")
+			and node.path
+			and node.pathDist
+			and node.pathDist >= 1
+			and node.pathDist <= points
+			and canAllocInWs(node, reqWs)
+		then
+			local revPath = { }
+			for i = #node.path, 1, -1 do
+				revPath[#revPath + 1] = node.path[i]
+			end
+			if #revPath >= 1 and #revPath <= points then
+				local pref = preferredIds[node.id] and true or false
+				candidates[#candidates + 1] = {
+					node = node,
+					path = revPath,
+					root = node.pathRoot,
+					dist = #revPath,
+					preferred = pref,
+				}
+			end
+		end
+	end
+	table.sort(candidates, function(a, b)
+		if a.preferred ~= b.preferred then return a.preferred end
+		if a.dist ~= b.dist then return a.dist < b.dist end
+		return (a.node.id or 0) < (b.node.id or 0)
+	end)
+
+	local maxTargets = mode == "next" and 80 or 40
+	if #candidates > maxTargets then
+		local trimmed = { }
+		for i = 1, maxTargets do trimmed[i] = candidates[i] end
+		candidates = trimmed
+	end
+
+	local function serializeList(list, overrideMode)
+		local out = { }
+		for i, n in ipairs(list) do
+			local info = nodeInfo(n, overrideMode)
+			info.step = i
+			out[#out + 1] = info
+		end
+		return out
+	end
+
+	if mode == "next" then
+		local results = { }
+		for _, cand in ipairs(candidates) do
+			local after = evalDelta(cand.path, { })
+			if after and checkRails(after) then
+				local dPct = pctDelta(baseDps, after[dpsKey] or 0)
+				local ePct = pctDelta(baseEhp, after.TotalEHP or 0)
+				local sc = scoreGoal(dPct, ePct, cand.preferred)
+				if sc then
+					results[#results + 1] = {
+						target_id = tostring(cand.node.id),
+						target_name = cand.node.dn or cand.node.name or tostring(cand.node.id),
+						target_type = cand.node.type or "Notable",
+						guide_aligned = cand.preferred,
+						remove_nodes = { },
+						add_nodes = serializeList(cand.path, reqWs),
+						points_refunded = 0,
+						points_added = #cand.path,
+						net_points = #cand.path,
+						weapon_set = reqWs,
+						dps_pct = math.floor(dPct * 100 + 0.5) / 100,
+						ehp_pct = math.floor(ePct * 100 + 0.5) / 100,
+						score = math.floor((sc / #cand.path) * 100 + 0.5) / 100,
+						before = baseStats,
+						after = after,
+					}
+				end
+			end
+		end
+		table.sort(results, function(a, b) return a.score > b.score end)
+		local top = { }
+		for i = 1, math.min(5, #results) do top[i] = results[i] end
+		return json.encode({
+			ok = true,
+			mode = "next",
+			weapon_set = reqWs,
+			calc_weapon_set = ws,
+			goal = goal,
+			dps_stat = dpsKey,
+			base = baseStats,
+			evaluated_branches = 0,
+			evaluated_targets = #candidates,
+			recommendations = top,
+		})
+	end
+
+	-- RESPEC MODE: Step A — Find weakest connected refundable branches via node.depends
+	local seenSigs = { }
+	local branches = { }
+	for _, node in pairs(spec.allocNodes) do
+		local nMode = node.allocMode or 0
+		if not node.ascendancyName
+			and node.type ~= "ClassStart"
+			and node.type ~= "AscendClassStart"
+			and node.type ~= "Socket"
+			and not node.isFreeAllocate
+			and (not lockKeystones or node.type ~= "Keystone")
+			and nMode == reqWs
+			and type(node.depends) == "table"
+			and #node.depends >= 1
+			and #node.depends <= points
+		then
+			local okBranch = true
+			local ids = { }
+			for _, dep in ipairs(node.depends) do
+				local dMode = dep.allocMode or 0
+				if lockedIds[dep.id]
+					or dep.ascendancyName
+					or dep.type == "ClassStart"
+					or dep.type == "AscendClassStart"
+					or dep.type == "Socket"
+					or dep.isFreeAllocate
+					or (lockKeystones and dep.type == "Keystone")
+					or dMode ~= reqWs
+				then
+					okBranch = false
+					break
+				end
+				ids[#ids + 1] = dep.id
+			end
+			if okBranch then
+				table.sort(ids)
+				local sig = table.concat(ids, ",")
+				if not seenSigs[sig] then
+					seenSigs[sig] = true
+					branches[#branches + 1] = {
+						nodes = node.depends,
+						idSet = { },
+						size = #node.depends,
+						root = node,
+					}
+					for _, id in ipairs(ids) do
+						branches[#branches].idSet[id] = true
+					end
+				end
+			end
+		end
+	end
+	table.sort(branches, function(a, b)
+		if a.size ~= b.size then return a.size < b.size end
+		return (a.root.id or 0) < (b.root.id or 0)
+	end)
+	if #branches > 50 then
+		local trimmed = { }
+		for i = 1, 50 do trimmed[i] = branches[i] end
+		branches = trimmed
+	end
+
+	local scoredBranches = { }
+	for _, br in ipairs(branches) do
+		local after = evalDelta({ }, br.nodes)
+		if after then
+			local dLoss = math.max(0, -pctDelta(baseDps, after[dpsKey] or 0))
+			local eLoss = math.max(0, -pctDelta(baseEhp, after.TotalEHP or 0))
+			scoredBranches[#scoredBranches + 1] = {
+				br = br,
+				lossPerPt = (dLoss + eLoss) / br.size,
+			}
+		end
+	end
+	table.sort(scoredBranches, function(a, b) return a.lossPerPt < b.lossPerPt end)
+	local weakBranches = { }
+	for i = 1, math.min(12, #scoredBranches) do weakBranches[i] = scoredBranches[i].br end
+
+	-- Step B — Score reachable add targets individually to pick top 12
+	local scoredTargets = { }
+	for _, cand in ipairs(candidates) do
+		local after = evalDelta(cand.path, { })
+		if after then
+			local dGain = pctDelta(baseDps, after[dpsKey] or 0)
+			local eGain = pctDelta(baseEhp, after.TotalEHP or 0)
+			local w = (goal == "dps") and (1.5 * dGain + 0.5 * eGain)
+				or ((goal == "ehp") and (0.5 * dGain + 1.5 * eGain) or (dGain + eGain))
+			if cand.preferred then w = w + 15 end
+			scoredTargets[#scoredTargets + 1] = {
+				cand = cand,
+				gainPerPt = w / cand.dist,
+			}
+		end
+	end
+	table.sort(scoredTargets, function(a, b) return a.gainPerPt > b.gainPerPt end)
+	local topTargets = { }
+	for i = 1, math.min(12, #scoredTargets) do topTargets[i] = scoredTargets[i].cand end
+
+	-- Step C — Exact combined swap evaluation (guaranteeing connectivity & safety rails)
+	local swaps = { }
+	local evalCount = 0
+	for _, br in ipairs(weakBranches) do
+		for _, cand in ipairs(topTargets) do
+			if cand.dist <= br.size and evalCount < 45 then
+				-- Ensure addPath anchor is not inside the refunded branch (preserves tree connectivity)
+				local connected = true
+				if cand.root and br.idSet[cand.root.id] then
+					connected = false
+				end
+				if connected then
+					for _, n in ipairs(cand.path) do
+						if br.idSet[n.id] then
+							connected = false
+							break
+						end
+					end
+				end
+				if connected then
+					evalCount = evalCount + 1
+					local after = evalDelta(cand.path, br.nodes)
+					if after and checkRails(after) then
+						local dPct = pctDelta(baseDps, after[dpsKey] or 0)
+						local ePct = pctDelta(baseEhp, after.TotalEHP or 0)
+						local sc = scoreGoal(dPct, ePct, cand.preferred)
+						if sc then
+							swaps[#swaps + 1] = {
+								target_id = tostring(cand.node.id),
+								target_name = cand.node.dn or cand.node.name or tostring(cand.node.id),
+								target_type = cand.node.type or "Notable",
+								guide_aligned = cand.preferred,
+								remove_nodes = serializeList(br.nodes, nil),
+								add_nodes = serializeList(cand.path, reqWs),
+								points_refunded = br.size,
+								points_added = cand.dist,
+								net_points = cand.dist - br.size,
+								weapon_set = reqWs,
+								dps_pct = math.floor(dPct * 100 + 0.5) / 100,
+								ehp_pct = math.floor(ePct * 100 + 0.5) / 100,
+								score = math.floor(sc * 100 + 0.5) / 100,
+								before = baseStats,
+								after = after,
+							}
+						end
+					end
+				end
+			end
+		end
+	end
+	table.sort(swaps, function(a, b) return a.score > b.score end)
+	local topSwaps = { }
+	local seenTarget = { }
+	for _, sw in ipairs(swaps) do
+		if not seenTarget[sw.target_id] then
+			seenTarget[sw.target_id] = true
+			topSwaps[#topSwaps + 1] = sw
+			if #topSwaps >= 3 then break end
+		end
+	end
+
+	return json.encode({
+		ok = true,
+		mode = "respec",
+		weapon_set = reqWs,
+		calc_weapon_set = ws,
+		goal = goal,
+		dps_stat = dpsKey,
+		base = baseStats,
+		evaluated_branches = #branches,
+		evaluated_targets = #candidates,
+		evaluated_swaps = evalCount,
+		recommendations = topSwaps,
+	})
+end

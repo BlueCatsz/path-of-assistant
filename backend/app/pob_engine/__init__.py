@@ -432,6 +432,37 @@ class PobEngine:
             params["blockedMods"] = blocked_mods
         return self._run_item_op(build_xml, {"op": "trade_query", "params": params}, SKILLS_TIMEOUT_S, "generate trade query with")
 
+    def passive_respec(
+        self,
+        build_xml: str,
+        *,
+        mode: str = "respec",
+        points: int = 5,
+        weapon_set: int = 0,
+        goal: str = "no_loss",
+        locked_ids: list[str] | None = None,
+        preferred_ids: list[str] | None = None,
+        lock_keystones: bool = True,
+    ) -> dict[str, Any] | None:
+        """Analyze passive tree respec swaps or next-point allocations using PoB2's calculator."""
+        if not build_xml or not self.available():
+            return None
+        params: dict[str, Any] = {
+            "mode": mode,
+            "points": points,
+            "weaponSet": weapon_set,
+            "goal": goal,
+            "lockKeystones": lock_keystones,
+            "lockedIds": locked_ids or [],
+            "preferredIds": preferred_ids or [],
+        }
+        return self._run_item_op(
+            build_xml,
+            {"op": "passive_respec", "params": params},
+            AUDIT_TIMEOUT_S,
+            "analyze passive respec with",
+        )
+
     def try_mods(self, build_xml: str, slot: str, variants: list[list[str]]) -> list[dict[str, Any] | None] | None:
         """Stats of ``build_xml`` with the item in ``slot`` rebuilt from each list of explicit mod lines.
 
