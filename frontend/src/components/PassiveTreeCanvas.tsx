@@ -1,13 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Crosshair, Loader2, Minus, Plus } from "lucide-react";
+import { Crosshair, Loader2, Minus, Plus, X } from "lucide-react";
 import {
   AttachedBuildElement,
   TreeLayoutData,
   TreeLayoutNode,
-  getPassiveTreeLayout,
 } from "@/lib/api";
+import {
+  type PassiveNodeHighlight,
+  findShortestPathToNode,
+  getCachedPassiveTreeLayout,
+  loadPassiveTreeLayout,
+} from "@/lib/passiveTreeLookup";
 import { useI18n } from "@/lib/i18n";
 
 interface PassiveTreeCanvasProps {
@@ -15,41 +20,49 @@ interface PassiveTreeCanvasProps {
   ascendancy: string;
   selectedIds: string[];
   onSelectElement: (el: AttachedBuildElement) => void;
+  layoutData?: TreeLayoutData | null;
+  highlightedNode?: PassiveNodeHighlight | null;
+  onClearHighlight?: () => void;
 }
-
-let cachedLayout: {
-  characterClass: string;
-  ascendancy: string;
-  lang: string;
-  data: TreeLayoutData;
-} | null = null;
 
 export default function PassiveTreeCanvas({
   characterClass,
   ascendancy,
   selectedIds,
   onSelectElement,
+  layoutData,
+  highlightedNode,
+  onClearHighlight,
 }: PassiveTreeCanvasProps) {
   const { lang, t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const cached =
-    cachedLayout?.characterClass === characterClass &&
-    cachedLayout.ascendancy === ascendancy &&
-    cachedLayout.lang === lang
-      ? cachedLayout.data
-      : null;
-  const [layout, setLayout] = useState<TreeLayoutData | null>(cached);
-  const [loading, setLoading] = useState(!cached);
+  const initialLayout =
+    layoutData ?? getCachedPassiveTreeLayout(characterClass, ascendancy, lang);
+  const [layout, setLayout] = useState<TreeLayoutData | null>(initialLayout);
+  const [loading, setLoading] = useState(!initialLayout);
   const [hovered, setHovered] = useState<{
     node: TreeLayoutNode;
     screenX: number;
     screenY: number;
   } | null>(null);
 
+  // Sync if parent passes layoutData after initial mount
+  useEffect(() => {
+    if (layoutData && layoutData !== layout) {
+      setLayout(layoutData);
+      setLoading(false);
+    }
+  }, [layoutData, layout]);
+
   // Camera transform: world -> screen: sx = (wx - cam.x) * cam.scale + W/2
   const camRef = useRef({ x: 0, y: 0, scale: 0.032 });
+  const savedCamRef = useRef<{ x: number; y: number; scale: number } | null>(null);
+  const camAnimRef = useRef<number | null>(null);
+  const pulseAnimRef = useRef<number | null>(null);
+  const pulsePhaseRef = useRef<number>(0);
+
   const dragRef = useRef<{ active: boolean; lastX: number; lastY: number; moved: boolean }>({
     active: false,
     lastX: 0,
@@ -59,31 +72,47 @@ export default function PassiveTreeCanvas({
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
-  const nodeMap = useMemo(() => {
+  const { nodeMap, adj } = useMemo(() => {
     const map = new Map<string, TreeLayoutNode>();
+    const adjacency = new Map<string, string[]>();
     if (layout) {
       for (const n of layout.nodes) map.set(n.id, n);
+      for (const [a, b] of layout.edges) {
+        let la = adjacency.get(a);
+        if (!la) {
+          la = [];
+          adjacency.set(a, la);
+        }
+        la.push(b);
+        let lb = adjacency.get(b);
+        if (!lb) {
+          lb = [];
+          adjacency.set(b, lb);
+        }
+        lb.push(a);
+      }
     }
-    return map;
+    return { nodeMap: map, adj: adjacency };
   }, [layout]);
 
+  const previewPath = useMemo(() => {
+    if (!highlightedNode || highlightedNode.action !== "add") return null;
+    if (selectedSet.size === 0) return null;
+    return findShortestPathToNode(adj, selectedSet, highlightedNode.node.id);
+  }, [highlightedNode, adj, selectedSet]);
+
+  const previewPathSet = useMemo(() => {
+    if (!previewPath) return null;
+    return new Set(previewPath.path);
+  }, [previewPath]);
+
   useEffect(() => {
-    if (
-      cachedLayout?.characterClass === characterClass &&
-      cachedLayout.ascendancy === ascendancy &&
-      cachedLayout.lang === lang
-    ) {
-      setLayout(cachedLayout.data);
-      setLoading(false);
-      return;
-    }
+    if (layout) return;
     let cancelled = false;
-    setLoading(true);
     (async () => {
       try {
-        const data = await getPassiveTreeLayout(characterClass, ascendancy, lang);
+        const data = await loadPassiveTreeLayout(characterClass, ascendancy, lang);
         if (cancelled) return;
-        cachedLayout = { characterClass, ascendancy, lang, data };
         setLayout(data);
       } finally {
         if (!cancelled) setLoading(false);
@@ -92,7 +121,7 @@ export default function PassiveTreeCanvas({
     return () => {
       cancelled = true;
     };
-  }, [characterClass, ascendancy, lang]);
+  }, [characterClass, ascendancy, lang, layout]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -104,7 +133,10 @@ export default function PassiveTreeCanvas({
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     if (width === 0 || height === 0) return;
-    if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+    if (
+      canvas.width !== Math.floor(width * dpr) ||
+      canvas.height !== Math.floor(height * dpr)
+    ) {
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
     }
@@ -151,6 +183,27 @@ export default function PassiveTreeCanvas({
       ctx.restore();
     }
 
+    // 2b. Draw shortest-path preview edges for suggested add node (glowing dashed emerald)
+    if (previewPath && previewPath.path.length >= 2) {
+      ctx.save();
+      ctx.shadowColor = "rgba(52, 211, 153, 0.85)";
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = Math.max(2.2, scale * 36);
+      ctx.strokeStyle = "#34d399";
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = -pulsePhaseRef.current * 24;
+      ctx.beginPath();
+      for (let i = 0; i < previewPath.path.length - 1; i++) {
+        const a = nodeMap.get(previewPath.path[i]);
+        const b = nodeMap.get(previewPath.path[i + 1]);
+        if (!a || !b) continue;
+        ctx.moveTo(toScreenX(a.x), toScreenY(a.y));
+        ctx.lineTo(toScreenX(b.x), toScreenY(b.y));
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 3. Draw center PoE emblem ring
     const centerSx = toScreenX(0);
     const centerSy = toScreenY(0);
@@ -172,6 +225,7 @@ export default function PassiveTreeCanvas({
       if (sx < -20 || sx > width + 20 || sy < -20 || sy > height + 20) continue;
 
       const isSel = selectedSet.has(n.id);
+      const isOnPreviewPath = Boolean(previewPathSet?.has(n.id) && !isSel);
       let radius = 1.9;
       if (n.t === "keystone") radius = 5.4;
       else if (n.t === "notable") radius = 3.6;
@@ -188,6 +242,12 @@ export default function PassiveTreeCanvas({
         ctx.fill();
         ctx.lineWidth = 1.2;
         ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      } else if (isOnPreviewPath) {
+        ctx.fillStyle = "#34d399";
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = "#d1fae5";
         ctx.stroke();
       } else if (n.t === "keystone") {
         ctx.fillStyle = "#4d3519";
@@ -206,9 +266,145 @@ export default function PassiveTreeCanvas({
         ctx.fill();
       }
     }
-  }, [layout, nodeMap, selectedSet]);
+
+    // 5. Draw live highlighted node beacon(s) (from hovering/clicking a chat node link)
+    if (highlightedNode) {
+      const targets =
+        highlightedNode.nodes && highlightedNode.nodes.length > 0
+          ? highlightedNode.nodes
+          : [highlightedNode.node];
+      const pulse = pulsePhaseRef.current % 1;
+
+      const palette =
+        highlightedNode.action === "remove"
+          ? {
+              ring: "#f87171",
+              fill: "#fecaca",
+              glow: "rgba(248, 113, 113, 0.85)",
+              haloRgb: "248, 113, 113",
+            }
+          : highlightedNode.action === "add"
+          ? {
+              ring: "#34d399",
+              fill: "#a7f3d0",
+              glow: "rgba(52, 211, 153, 0.85)",
+              haloRgb: "52, 211, 153",
+            }
+          : {
+              ring: "#fbbf24",
+              fill: "#fef08a",
+              glow: "rgba(251, 191, 36, 0.85)",
+              haloRgb: "251, 191, 36",
+            };
+
+      ctx.save();
+      for (const rawTarget of targets) {
+        const target = nodeMap.get(rawTarget.id) ?? rawTarget;
+        const sx = toScreenX(target.x);
+        const sy = toScreenY(target.y);
+        if (sx < -30 || sx > width + 30 || sy < -30 || sy > height + 30) continue;
+
+        let baseR = 2.4;
+        if (target.t === "keystone") baseR = 5.4;
+        else if (target.t === "notable") baseR = 3.6;
+        else if (target.t === "jewel") baseR = 3.8;
+        const r = Math.max(baseR * Math.min(1.6, Math.max(0.9, scale * 26)), 3.2);
+
+        // Subtle expanding pulse wave
+        const outerR = r + 3 + pulse * 10;
+        const outerAlpha = Math.max(0, 0.75 * (1 - pulse));
+        ctx.beginPath();
+        ctx.arc(sx, sy, outerR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${palette.haloRgb}, ${outerAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+
+        // Tight steady halo ring
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${palette.haloRgb}, 0.18)`;
+        ctx.fill();
+        ctx.strokeStyle = palette.ring;
+        ctx.lineWidth = 1.5;
+        ctx.shadowColor = palette.glow;
+        ctx.shadowBlur = 8;
+        ctx.stroke();
+
+        // Highlighted target node core
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fillStyle = palette.fill;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+
+        // Crisp X mark for suggested remove
+        if (highlightedNode.action === "remove") {
+          const d = r * 0.55;
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = "#7f1d1d";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(sx - d, sy - d);
+          ctx.lineTo(sx + d, sy + d);
+          ctx.moveTo(sx + d, sy - d);
+          ctx.lineTo(sx - d, sy + d);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }, [layout, nodeMap, selectedSet, highlightedNode, previewPath, previewPathSet]);
+
+  const stopCameraAnimation = useCallback(() => {
+    if (camAnimRef.current != null) {
+      cancelAnimationFrame(camAnimRef.current);
+      camAnimRef.current = null;
+    }
+  }, []);
+
+  const animateCameraTo = useCallback(
+    (targetX: number, targetY: number, targetScale: number) => {
+      stopCameraAnimation();
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (prefersReduced) {
+        camRef.current = { x: targetX, y: targetY, scale: targetScale };
+        draw();
+        return;
+      }
+
+      const start = { ...camRef.current };
+      const startTime = performance.now();
+      const duration = 260;
+
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startTime) / duration);
+        const ease = 1 - Math.pow(1 - t, 3);
+        camRef.current = {
+          x: start.x + (targetX - start.x) * ease,
+          y: start.y + (targetY - start.y) * ease,
+          scale: start.scale + (targetScale - start.scale) * ease,
+        };
+        draw();
+        if (t < 1) {
+          camAnimRef.current = requestAnimationFrame(step);
+        } else {
+          camAnimRef.current = null;
+        }
+      };
+
+      camAnimRef.current = requestAnimationFrame(step);
+    },
+    [draw, stopCameraAnimation]
+  );
 
   const centerOnBuild = useCallback(() => {
+    stopCameraAnimation();
+    savedCamRef.current = null;
     if (!layout) return;
     if (selectedIds.length > 0) {
       let sx = 0;
@@ -230,11 +426,98 @@ export default function PassiveTreeCanvas({
     }
     camRef.current = { x: 0, y: 0, scale: 0.028 };
     draw();
-  }, [layout, nodeMap, selectedIds, draw]);
+  }, [layout, nodeMap, selectedIds, draw, stopCameraAnimation]);
+
+  // Center on build when layout or selectedIds first load (unless a node is already pinned)
+  useEffect(() => {
+    if (layout && !highlightedNode) {
+      centerOnBuild();
+    }
+    // Only re-center when layout or selectedIds change, not when highlightedNode clears
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, selectedIds]);
+
+  // Smoothly pan to highlightedNode(s) on hover/click, and glide back when hover ends
+  useEffect(() => {
+    if (!layout) return;
+    if (highlightedNode) {
+      const targets =
+        highlightedNode.nodes && highlightedNode.nodes.length > 0
+          ? highlightedNode.nodes
+          : [highlightedNode.node];
+      let sumX = 0;
+      let sumY = 0;
+      let count = 0;
+      for (const raw of targets) {
+        const t = nodeMap.get(raw.id) ?? raw;
+        sumX += t.x;
+        sumY += t.y;
+        count++;
+      }
+      const cx = count > 0 ? sumX / count : highlightedNode.node.x;
+      const cy = count > 0 ? sumY / count : highlightedNode.node.y;
+      if (highlightedNode.pinned) {
+        savedCamRef.current = null;
+      } else if (!savedCamRef.current) {
+        savedCamRef.current = { ...camRef.current };
+      }
+      const targetScale = Math.max(camRef.current.scale, 0.05);
+      animateCameraTo(cx, cy, targetScale);
+    } else if (savedCamRef.current) {
+      const prev = savedCamRef.current;
+      savedCamRef.current = null;
+      animateCameraTo(prev.x, prev.y, prev.scale);
+    } else {
+      draw();
+    }
+  }, [highlightedNode, layout, nodeMap, animateCameraTo, draw]);
+
+  // Pulse animation loop while a node is highlighted
+  useEffect(() => {
+    if (!highlightedNode || !layout) {
+      if (pulseAnimRef.current != null) {
+        cancelAnimationFrame(pulseAnimRef.current);
+        pulseAnimRef.current = null;
+      }
+      draw();
+      return;
+    }
+
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) {
+      pulsePhaseRef.current = 0.25;
+      draw();
+      return;
+    }
+
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      pulsePhaseRef.current = (pulsePhaseRef.current + dt * 0.85) % 1000;
+      draw();
+      pulseAnimRef.current = requestAnimationFrame(tick);
+    };
+    pulseAnimRef.current = requestAnimationFrame(tick);
+
+    return () => {
+      if (pulseAnimRef.current != null) {
+        cancelAnimationFrame(pulseAnimRef.current);
+        pulseAnimRef.current = null;
+      }
+    };
+  }, [highlightedNode, layout, draw]);
 
   useEffect(() => {
-    if (layout) centerOnBuild();
-  }, [layout, selectedIds, centerOnBuild]);
+    return () => {
+      stopCameraAnimation();
+      if (pulseAnimRef.current != null) {
+        cancelAnimationFrame(pulseAnimRef.current);
+      }
+    };
+  }, [stopCameraAnimation]);
 
   useEffect(() => {
     let rafId: number | null = null;
@@ -288,12 +571,16 @@ export default function PassiveTreeCanvas({
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
+    stopCameraAnimation();
+    savedCamRef.current = null;
     const factor = e.deltaY < 0 ? 1.18 : 0.85;
     camRef.current.scale = Math.min(0.25, Math.max(0.015, camRef.current.scale * factor));
     draw();
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    stopCameraAnimation();
+    savedCamRef.current = null;
     dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY, moved: false };
   };
 
@@ -340,14 +627,49 @@ export default function PassiveTreeCanvas({
               : "Passive Node",
           data: { id: hit.id, name: hit.n, type: hit.t, stats: hit.s },
         });
+      } else if (highlightedNode?.pinned) {
+        onClearHighlight?.();
       }
     }
   };
 
   const zoomBy = (factor: number) => {
+    stopCameraAnimation();
+    savedCamRef.current = null;
     camRef.current.scale = Math.min(0.25, Math.max(0.015, camRef.current.scale * factor));
     draw();
   };
+
+  const matchCount = highlightedNode?.nodes?.length ?? 1;
+  const countTag =
+    matchCount > 1 ? ` ${t("tree.nodes_count", { count: matchCount })}` : "";
+  const highlightedBadge = highlightedNode
+    ? highlightedNode.action === "remove"
+      ? {
+          label: `${t("tree.suggested_remove")}${countTag}`,
+          border: "border-rose-500/60",
+          pill: "bg-rose-500/20 text-rose-200 border border-rose-400/40",
+          title: "text-rose-200",
+        }
+      : highlightedNode.action === "add"
+      ? {
+          label: previewPath
+            ? t("tree.suggested_add_pts", {
+                pts: previewPath.points,
+                unit: previewPath.points === 1 ? t("tree.pt_one") : t("tree.pt_many"),
+              })
+            : t("tree.suggested_add"),
+          border: "border-emerald-500/60",
+          pill: "bg-emerald-500/20 text-emerald-200 border border-emerald-400/40",
+          title: "text-emerald-200",
+        }
+      : {
+          label: `${t("tree.allocated")}${countTag}`,
+          border: "border-[#dfba78]/65",
+          pill: "bg-[#dfba78]/15 text-[#f3dca4] border border-[#dfba78]/40",
+          title: "text-[#f3dca4]",
+        }
+    : null;
 
   return (
     <div
@@ -378,7 +700,10 @@ export default function PassiveTreeCanvas({
           <Minus className="h-4 w-4" />
         </button>
         <button
-          onClick={centerOnBuild}
+          onClick={() => {
+            onClearHighlight?.();
+            centerOnBuild();
+          }}
           className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1e20] bg-[#160d10]/90 text-[#dfba78] transition hover:border-[#dfba78]"
           title={t("tree.center")}
         >
@@ -408,7 +733,53 @@ export default function PassiveTreeCanvas({
         className="h-full w-full cursor-grab active:cursor-grabbing"
       />
 
-      {/* Hover Tooltip */}
+      {/* Chat-Linked Highlighted Node Card (compact bottom-left) */}
+      {highlightedNode && highlightedBadge && (
+        <div
+          className={`absolute bottom-3 left-3 z-20 max-w-[230px] rounded-md border ${highlightedBadge.border} bg-[#0e090a]/95 px-2.5 py-2 shadow-xl backdrop-blur-sm`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className={`font-display text-[11px] font-semibold leading-tight ${highlightedBadge.title}`}>
+                  {highlightedNode.node.ln || highlightedNode.node.n}
+                </span>
+                <span className="rounded bg-[#1e130b] px-1 py-0.5 text-[8.5px] uppercase text-[#e2b66d]">
+                  {highlightedNode.node.t}
+                </span>
+              </div>
+              {highlightedNode.node.ln && (
+                <div className="text-[9.5px] text-[#9c8985]">({highlightedNode.node.n})</div>
+              )}
+              <span
+                className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[9.5px] font-medium ${highlightedBadge.pill}`}
+              >
+                {highlightedBadge.label}
+              </span>
+            </div>
+            {onClearHighlight && (
+              <button
+                type="button"
+                onClick={onClearHighlight}
+                className="rounded p-0.5 text-[#9c8985] transition hover:bg-[#241214] hover:text-[#f3e9dc]"
+                title={t("tree.close_highlight")}
+                aria-label={t("tree.close_highlight")}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {highlightedNode.node.s.length > 0 && (
+            <ul className="mt-1.5 space-y-0.5 text-[10px] leading-snug text-[#dfd8cf]">
+              {highlightedNode.node.s.slice(0, 4).map((st, i) => (
+                <li key={i}>• {st}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Canvas Hover Tooltip */}
       {hovered && (
         <div
           style={{

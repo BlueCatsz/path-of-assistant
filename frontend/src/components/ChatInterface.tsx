@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   BookmarkCheck,
@@ -45,6 +45,7 @@ import {
   OverlayLocalChangeResponse,
   SourcesMode,
   StoredMessage,
+  TreeLayoutData,
   askAboutComparison,
   createSession,
   deleteSession,
@@ -75,6 +76,13 @@ import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
 import SkillsGrid from "./SkillsGrid";
 import { resourceWarnings } from "@/lib/resourceWarnings";
+import {
+  type PassiveNodeHighlight,
+  buildPassiveNodeLookup,
+  computeDistancesFromAllocated,
+  getCachedPassiveTreeLayout,
+  loadPassiveTreeLayout,
+} from "@/lib/passiveTreeLookup";
 import { useI18n } from "@/lib/i18n";
 
 interface UIMessage {
@@ -310,7 +318,7 @@ const MAX_ATTACHED_IMAGES = 4;
 const MAX_IMAGE_DATA_URL_CHARS = 12_000_000;
 
 export default function ChatInterface() {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [activeEnvKey, setActiveEnvKey] = useState("general");
@@ -351,6 +359,9 @@ export default function ChatInterface() {
   const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
+  const [treeLayout, setTreeLayout] = useState<TreeLayoutData | null>(null);
+  const [hoveredPassive, setHoveredPassive] = useState<PassiveNodeHighlight | null>(null);
+  const [pinnedPassive, setPinnedPassive] = useState<PassiveNodeHighlight | null>(null);
 
   // Resizable Right Chat Panel State (clamped so Build Stage never collapses)
   const [chatWidth, setChatWidth] = useState(DEFAULT_CHAT_WIDTH);
@@ -1233,6 +1244,76 @@ export default function ChatInterface() {
     loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0] || null;
   const isWideChat = chatWidth >= Math.min(540, computeMaxChatWidth(sidebarOpen) - 20);
 
+  useEffect(() => {
+    const cached = getCachedPassiveTreeLayout(treeClass, treeAscendancy, lang);
+    if (cached) {
+      setTreeLayout(cached);
+      return;
+    }
+    let cancelled = false;
+    loadPassiveTreeLayout(treeClass, treeAscendancy, lang)
+      .then((data) => {
+        if (!cancelled) setTreeLayout(data);
+      })
+      .catch(() => {
+        // Non-fatal: PassiveTreeCanvas retries if the user opens the tree tab.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [treeClass, treeAscendancy, lang]);
+
+  const passiveLookup = useMemo(
+    () => (treeLayout ? buildPassiveNodeLookup(treeLayout) : null),
+    [treeLayout]
+  );
+
+  const selectedPassiveIds = activeVariant?.passives?.selected_ids;
+  const allocatedNodeIdSet = useMemo(
+    () => new Set(selectedPassiveIds || []),
+    [selectedPassiveIds]
+  );
+
+  const allocatedDistances = useMemo(
+    () =>
+      passiveLookup && allocatedNodeIdSet.size > 0
+        ? computeDistancesFromAllocated(passiveLookup.adj, allocatedNodeIdSet)
+        : undefined,
+    [passiveLookup, allocatedNodeIdSet]
+  );
+
+  const handleHoverPassiveNode = useCallback((hl: PassiveNodeHighlight | null) => {
+    setHoveredPassive(hl);
+  }, []);
+
+  const handleClickPassiveNode = useCallback((hl: PassiveNodeHighlight) => {
+    setPinnedPassive((prev) =>
+      prev?.node.id === hl.node.id ? null : { ...hl, pinned: true }
+    );
+    setHoveredPassive(null);
+    setBuildStageOpen(true);
+    setWorkspaceTab("tree");
+  }, []);
+
+  const handleClearPassiveHighlight = useCallback(() => {
+    setPinnedPassive(null);
+    setHoveredPassive(null);
+  }, []);
+
+  useEffect(() => {
+    if (!pinnedPassive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPinnedPassive(null);
+        setHoveredPassive(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pinnedPassive]);
+
+  const activePassiveHighlight = hoveredPassive ?? pinnedPassive;
+
   return (
     <div className="vaal-bg flex h-screen overflow-hidden">
       {/* Left Environments & Sessions Sidebar */}
@@ -1559,6 +1640,9 @@ export default function ChatInterface() {
                   ascendancy={treeAscendancy}
                   selectedIds={activeVariant?.passives?.selected_ids || []}
                   onSelectElement={attachElement}
+                  layoutData={treeLayout}
+                  highlightedNode={activePassiveHighlight}
+                  onClearHighlight={handleClearPassiveHighlight}
                 />
                 <div className="flex justify-center pb-2 pt-1">
                   <a
@@ -2200,7 +2284,16 @@ export default function ChatInterface() {
                       ))}
 
                       {msg.content ? (
-                        <MarkdownRenderer content={msg.content} />
+                        <MarkdownRenderer
+                          content={msg.content}
+                          passiveLookup={passiveLookup}
+                          allocatedNodeIds={allocatedNodeIdSet}
+                          allocatedDistances={allocatedDistances}
+                          pinnedPassiveNodeId={pinnedPassive?.node.id ?? null}
+                          isTreeTabOpen={buildStageOpen && workspaceTab === "tree"}
+                          onHoverPassiveNode={handleHoverPassiveNode}
+                          onClickPassiveNode={handleClickPassiveNode}
+                        />
                       ) : msg.isStreaming ? (
                         <div className="flex items-center gap-2 text-xs text-[#9e8c88]">
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
