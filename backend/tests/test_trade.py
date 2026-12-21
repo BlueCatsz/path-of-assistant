@@ -352,6 +352,7 @@ def test_spanish_game_names_and_mods_translate():
     assert translate_game_name("Anillos", "category") == "Rings"
     assert translate_game_name("Anillo", "category") == "Rings"
     assert translate_game_name("Casco", "category") == "Helmets"
+    assert translate_game_name("Cinturón", "category") == "Belts"
     assert translate_game_name("Arco de doble cuerda", "item") == "Dualstring Bow"
     assert translate_game_mod("+60 a la vida máxima") == "+60 to maximum Life"
     assert translate_game_mod("+30% a la resistencia al fuego") == "+30% to Fire Resistance"

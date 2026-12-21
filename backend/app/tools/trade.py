@@ -332,7 +332,8 @@ def translate_game_name(text: str, kind: str) -> str | None:
     key = _tr_key(text)
     candidates = [key, _TURKISH_PLURAL_RE.sub("", key)]
     if kind == "category":
-        candidates.extend((f"{key}s", f"{key}es"))
+        plain = key.translate(str.maketrans("áéíóú", "aeiou"))
+        candidates.extend((f"{key}s", f"{key}es", f"{plain}s", f"{plain}es"))
     for candidate in dict.fromkeys(candidates):
         if candidate in mapping:
             return mapping[candidate]
