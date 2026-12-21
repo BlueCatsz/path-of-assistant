@@ -3,10 +3,13 @@
   "last_14d_clones": 1962,
   "last_14d_unique_cloners": 955,
   "total_app_downloads": 638,
+  "windows_downloads": 605,
+  "linux_downloads": 33,
+  "macos_downloads": 0,
   "total_installer_downloads": 548,
   "total_release_downloads": 672,
   "latest_installer_downloads": 13,
-  "updated_at": "2026-12-21T09:23:26Z",
+  "updated_at": "2026-12-21T09:24:57Z",
   "daily": {
     "2026-12-14": {
       "count": 83,
