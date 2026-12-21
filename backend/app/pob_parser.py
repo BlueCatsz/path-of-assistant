@@ -604,6 +604,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
     # 3. Parse Passive Tree Selected Nodes & Resolve Against Local tree.json
     selected_ids: list[str] = []
+    weapon_set_nodes: dict[str, list[str]] = {}
     attribute_overrides: dict[str, list[str]] = {}
     jewels: list[dict[str, Any]] = []
     tree = get_passive_tree()
@@ -621,6 +622,14 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                 )
             raw_nodes = spec.attrib.get("nodes") or ""
             selected_ids = [n.strip() for n in raw_nodes.split(",") if n.strip().isdigit()]
+            # ``nodes`` also lists every weapon-set passive; PoB2 keeps which set each belongs to in
+            # <WeaponSet1> / <WeaponSet2> (and 3) children. Only one set applies at a time.
+            for child in spec:
+                ws_match = re.fullmatch(r"WeaponSet(\d)", child.tag)
+                if ws_match:
+                    ws_ids = [n.strip() for n in (child.attrib.get("nodes") or "").split(",") if n.strip().isdigit()]
+                    if ws_ids:
+                        weapon_set_nodes[ws_match.group(1)] = ws_ids
             override_el = spec.find("Overrides/AttributeOverride")
             if override_el is not None:
                 for key, attr in (("str", "strNodes"), ("dex", "dexNodes"), ("int", "intNodes")):
@@ -635,6 +644,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
     tree = tree.for_character(class_name, ascendancy)
     selected_ids = [tree.canonical_id(nid) for nid in selected_ids]
+    weapon_set_nodes = {key: [tree.canonical_id(nid) for nid in ids] for key, ids in weapon_set_nodes.items()}
     keystones: list[dict[str, Any]] = []
     notables: list[dict[str, Any]] = []
     for nid in selected_ids:
@@ -690,6 +700,8 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                     "notables": notables[:40],
                     "attribute_overrides": attribute_overrides,
                     "jewels": jewels,
+                    "weapon_set_nodes": weapon_set_nodes,
+                    "active_weapon_set": weapon_set,
                 },
                 "swap_items": swap_items,
                 "weapon_set": weapon_set,
