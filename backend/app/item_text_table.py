@@ -167,7 +167,7 @@ class ItemTextTable:
         def swap(mm: re.Match) -> str:
             word = mm.group(1).lower()
             hit = self.labels.get(word)
-            return f"({hit})" if hit else mm.group(0)
+            return f"({hit.lower()})" if hit and hit.lower() in MOD_TAGS else mm.group(0)
 
         return line[: m.start()] + re.sub(r"\(([^()]+)\)", swap, m.group(0))
 

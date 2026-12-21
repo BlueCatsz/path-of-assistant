@@ -545,5 +545,37 @@ def test_spanish_trailing_mod_tags_and_unscalable_value_are_translated():
     table = load_table("spanish")
     mod = table.mod_line("+52 a la armadura (implícito)")
     assert mod == "+52 to Armour (implicit)", mod
+    for es_tag, en_tag in (
+        ("runa", "rune"),
+        ("encantamiento", "enchant"),
+        ("fracturado", "fractured"),
+        ("profanado", "desecrated"),
+        ("fabricado", "crafted"),
+        ("aumentado", "augmented"),
+    ):
+        assert table.mod_line(f"+52 a la armadura ({es_tag})") == f"+52 to Armour ({en_tag})"
+    # Parenthesised labels that are NOT mod tags must not be substituted
+    assert table._tags_to_english("+52 a la armadura (Vida)") == "+52 a la armadura (Vida)"
     fixed = table.mod_line("+100 a la armadura — Valor fijo")
     assert fixed == "+100 to Armour — Unscalable Value", fixed
+
+
+def test_detect_language_uses_header_fast_path_without_scanning_lines(monkeypatch):
+    from app.item_translate import _with_known_lines, detect_language
+
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("header fast path should not scan all lines")
+
+    monkeypatch.setattr(item_translate, "_known_line_count", _boom)
+    assert detect_language(SPANISH_HELM) == "spanish"
+    assert detect_language(TURKISH_HELM) == "turkish"
+    assert detect_language(ENGLISH_HELM) is None
+
+    # When language is None, _with_known_lines returns early without loading a table
+    loaded: list[str] = []
+    import app.item_text_table as table_mod
+
+    orig_load = table_mod.load_table
+    monkeypatch.setattr(table_mod, "load_table", lambda lang="turkish": loaded.append(lang) or orig_load(lang))
+    assert _with_known_lines("src", "translated", None) == "translated"
+    assert loaded == []

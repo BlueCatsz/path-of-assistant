@@ -346,6 +346,32 @@ def test_turkish_names_ignore_dotted_and_dotless_i_case():
     assert translate_game_name("YEŞİLDİŞ", "item") == "Greentusk"
 
 
+def test_spanish_game_names_and_mods_translate():
+    from app.tools.trade import translate_game_mod, translate_game_name
+
+    assert translate_game_name("Anillos", "category") == "Rings"
+    assert translate_game_name("Anillo", "category") == "Rings"
+    assert translate_game_name("Casco", "category") == "Helmets"
+    assert translate_game_name("Arco de doble cuerda", "item") == "Dualstring Bow"
+    assert translate_game_mod("+60 a la vida máxima") == "+60 to maximum Life"
+    assert translate_game_mod("+30% a la resistencia al fuego") == "+30% to Fire Resistance"
+
+    out = build_trade_query(
+        {
+            "category": "Anillo",
+            "stats": ["+60 a la vida máxima", "+30% a la resistencia al fuego"],
+        },
+        DATA,
+    )
+    payload = _decoded_payload(out["url"])
+    assert payload["query"]["filters"]["type_filters"]["filters"]["category"] == {"option": "accessory.ring"}
+    assert payload["query"]["stats"][0]["filters"] == [
+        {"id": "explicit.stat_3299347043", "disabled": False, "value": {"min": 60}},
+        {"id": "explicit.stat_3372524247", "disabled": False, "value": {"min": 30}},
+    ]
+    assert out["unresolved"] == []
+
+
 def _stat_ids(out: dict) -> list[str]:
     stats = out["query"]["query"]["stats"]
     return [f["id"] for f in stats[0]["filters"]] if stats else []

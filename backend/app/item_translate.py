@@ -209,29 +209,47 @@ def _known_line_count(source: str, language: str) -> int:
 
 
 def detect_language(item_text: str) -> str | None:
-    """Client language of a non-English Ctrl+C copy: the table that knows the most lines.
+    """Client language of a non-English Ctrl+C copy.
 
-    Ties keep the first language alphabetically, so the result is stable. None when no
-    language table recognises the copy at all.
+    Checks localized ``Item Class`` / ``Rarity`` header labels in O(1) first; falls back to the
+    table that knows the most lines when the header is missing or shared. Ties keep the first
+    language alphabetically, so the result is stable. None when no table recognises the copy.
     """
-    from app.item_text_table import available_languages
+    from app.item_text_table import available_languages, load_table
 
     source = strip_advanced_headers(item_text)
     if not source or is_english_item(source):
         return None
+    languages = available_languages()
+    header_lines = [ln.strip() for ln in source.split(SECTION_SEP, 1)[0].split("\n") if ln.strip()][:2]
+    header_labels = [ln.split(":", 1)[0].strip().lower() for ln in header_lines if ":" in ln]
+    candidates = languages
+    if header_labels:
+        header_matches = [
+            lang
+            for lang in languages
+            if (table := load_table(lang)) is not None
+            and any(table.labels.get(lbl) in ("Item Class", "Rarity") for lbl in header_labels)
+        ]
+        if len(header_matches) == 1:
+            return header_matches[0]
+        if header_matches:
+            candidates = header_matches
     best, best_known = None, 0
-    for language in available_languages():
+    for language in candidates:
         known = _known_line_count(source, language)
         if known > best_known:
             best, best_known = language, known
     return best
 
 
-def _with_known_lines(source: str, translated: str, language: str) -> str:
+def _with_known_lines(source: str, translated: str, language: str | None) -> str:
     """The AI CLI's answer with every line the game text table knows taken from the table.
 
     The CLI is only needed for the unknown lines; a base type it made up is one PoB2 cannot read.
     """
+    if not language:
+        return translated
     from app.item_text_table import load_table
 
     table = load_table(language)
@@ -321,7 +339,7 @@ def translate_item_offline(item_text: str, language: str | None = None) -> dict[
     return {"ok": True, "text": translated, "source": "game data", **({"note": note} if note else {})}
 
 
-def english_text_for_metrics(item_text: str, language: str = "turkish") -> str | None:
+def english_text_for_metrics(item_text: str, language: str | None = None) -> str | None:
     """English text to read an item's life / resistance mods from, without starting the AI CLI.
 
     None for an English item (nothing to do). Otherwise the full translation when there is one
@@ -368,7 +386,7 @@ async def translate_item_to_english(item_text: str, runner: Runner | None = None
     key = _cache_key(source)
     hit = _cache_get(key)
     if hit:
-        hit = _with_known_lines(source, hit, language or "english")  # also repairs answers cached before this check
+        hit = _with_known_lines(source, hit, language)  # also repairs answers cached before this check
         note = _cache_get(_note_key(key))
         return {"ok": True, "text": hit, "cached": True, "source": "ai cli", **({"note": note} if note else {})}
 
@@ -383,7 +401,7 @@ async def translate_item_to_english(item_text: str, runner: Runner | None = None
     problems = validate_translation(source, translated)
     note = None
     if not problems:
-        translated = _with_known_lines(source, translated, language or "english")
+        translated = _with_known_lines(source, translated, language)
         translated, note, base_problem = verify_weapon_base(translated)
         if base_problem:
             problems.append(base_problem)

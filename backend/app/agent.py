@@ -1221,7 +1221,7 @@ def _looks_turkish(text: str) -> bool:
 _SPANISH_CHARS_RE = re.compile(r"[ñ¿¡Ñ]")
 _SPANISH_WORDS_RE = re.compile(
     r"\b(qu[eé]|c[oó]mo|cu[aá]l|d[oó]nde|gracias|hola|quiero|necesito|puedo|tengo|mejor|vida|"
-    r"da[nñ]o|resistencia|objeto|[ií]tem|arma|casco|botas|guantes|anillo|amuleto|cintur[oó]n|"
+    r"da[nñ]o|resistencia|objeto|ítem|arma|casco|botas|guantes|anillo|amuleto|cintur[oó]n|"
     r"gema|pasiva|ascendencia|da[nñ]ado|escudo|varita|arco|br[uú]jula)\b",
     re.IGNORECASE,
 )

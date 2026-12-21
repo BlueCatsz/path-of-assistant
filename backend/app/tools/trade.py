@@ -292,11 +292,6 @@ def _game_tables():
     return [t for t in (load_table(lang) for lang in available_languages()) if t is not None]
 
 
-def _game_table():
-    tables = _game_tables()
-    return tables[0] if tables else None
-
-
 def _tr_key(text: str) -> str:
     """Case-fold Turkish text so 'İşlenmemiş', 'işlenmemiş' and 'IŞLENMEMIŞ' compare equal.
 
@@ -330,11 +325,15 @@ def translate_game_mod(text: str) -> str | None:
 
 def translate_game_name(text: str, kind: str) -> str | None:
     """Item class ('Yüzük', 'Anillo'), unique name or base type in any known client language -> English."""
-    if not _game_tables():
+    tables = _game_tables()
+    if not tables:
         return None
-    mapping = _name_maps(tuple(id(t) for t in _game_tables()))["category" if kind == "category" else "item"]
+    mapping = _name_maps(tuple(id(t) for t in tables))["category" if kind == "category" else "item"]
     key = _tr_key(text)
-    for candidate in dict.fromkeys((key, _TURKISH_PLURAL_RE.sub("", key))):
+    candidates = [key, _TURKISH_PLURAL_RE.sub("", key)]
+    if kind == "category":
+        candidates.extend((f"{key}s", f"{key}es"))
+    for candidate in dict.fromkeys(candidates):
         if candidate in mapping:
             return mapping[candidate]
     return None

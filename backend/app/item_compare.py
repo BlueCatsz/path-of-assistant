@@ -607,14 +607,20 @@ def character_impact_from_pob(
 
 
 def apply_english_metrics(item: dict[str, Any], english_text: str) -> None:
-    """Replace a parsed non-English item's life / resistance numbers with those of its English text."""
+    """Populate a parsed non-English item's structural fields and metrics from its English text."""
     english_item = (parse_poe2_items(english_text) or [parse_single_item(english_text)])[0]
     if "error" in english_item:
         return
-    for key in ("resistances", "highlights"):
+    if not item.get("name") and english_item.get("name"):
+        item["name"] = english_item["name"]
+    for key in ("item_class", "rarity", "base_type", "item_level", "quality", "sockets", "empty_sockets"):
+        val = english_item.get(key)
+        if val is not None and (key != "quality" or val != 0):
+            item[key] = val
+    for key in ("properties", "dps", "defences", "resistances", "highlights", "rune_mods"):
         if english_item.get(key):
             item[key] = english_item[key]
-        else:
+        elif key in ("resistances", "highlights"):
             item.pop(key, None)
 
 

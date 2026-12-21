@@ -41,7 +41,7 @@ RES_PATTERNS = {
     ),
 }
 
-ITEM_CLASS_PREFIXES = ("Item Class:", "Eşya Sınıfı:")
+ITEM_CLASS_PREFIXES = ("Item Class:", "Eşya Sınıfı:", "Clase de objeto:")
 RARITY_PREFIXES = (
     "Rarity:",
     "Nadirlik:",
@@ -62,6 +62,11 @@ RARITY_NORMALIZE = {
     "para birimi": "Currency",
     "mücevher": "Gem",
     "taş": "Gem",
+    "raro": "Rare",
+    "único": "Unique",
+    "mágico": "Magic",
+    "objetos monetarios": "Currency",
+    "gema": "Gem",
 }
 
 DEFENCE_PREFIX_MAP = {
@@ -236,12 +241,13 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
 
     # Section 0: Header (Item Class, Rarity, Name, Base Type)
     header = sections[0]
+    item_class_labels, rarity_labels = _known_header_labels()
     remaining_header: list[str] = []
     for line in header:
-        if line.startswith(ITEM_CLASS_PREFIXES):
-            result["item_class"] = line.split(":", 1)[1].strip()
-        elif line.startswith(RARITY_PREFIXES):
-            raw_rarity = line.split(":", 1)[1].strip()
+        if _has_label(line, item_class_labels):
+            result["item_class"] = re.split(r"[:：]", line, maxsplit=1)[1].strip()
+        elif _has_label(line, rarity_labels):
+            raw_rarity = re.split(r"[:：]", line, maxsplit=1)[1].strip()
             result["rarity"] = RARITY_NORMALIZE.get(raw_rarity.lower(), raw_rarity)
         else:
             remaining_header.append(line)
@@ -469,8 +475,14 @@ def parse_poe2_items_with_text(raw_text: str) -> list[tuple[str, dict[str, Any]]
     if not normalized:
         return []
 
-    # Split when multiple items are pasted sequentially (each starts with Item Class: or Eşya Sınıfı:)
-    chunks = re.split(r"(?=(?:^|\n)(?:Item Class|Eşya Sınıfı):)", normalized)
+    # Split when multiple items are pasted sequentially (any known Item Class header label)
+    item_class_labels, _ = _known_header_labels()
+    split_pattern = (
+        r"(?=(?:^|\n)(?:"
+        + "|".join(re.escape(lbl) for lbl in sorted(item_class_labels, key=len, reverse=True))
+        + r")\s*[:：])"
+    )
+    chunks = re.split(split_pattern, normalized, flags=re.IGNORECASE)
     items: list[tuple[str, dict[str, Any]]] = []
     for chunk in chunks:
         chunk, _typed = split_typed_text(chunk)
