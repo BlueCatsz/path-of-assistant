@@ -1842,7 +1842,7 @@
               </svg>
               <span>Download for Windows</span>
             </span>
-            <span class="gh-stars" data-gh-downloads aria-label="Windows installer downloads">
+            <span class="gh-stars" data-gh-downloads aria-label="Total app downloads">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3v12"/>
                 <path d="m7 10 5 5 5-5"/>
@@ -2363,7 +2363,7 @@
                 </svg>
                 <span>Download PathOfAssistant-Setup.exe</span>
               </span>
-              <span class="gh-stars" data-gh-downloads aria-label="Windows installer downloads">
+              <span class="gh-stars" data-gh-downloads aria-label="Total app downloads">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 3v12"/>
                   <path d="m7 10 5 5 5-5"/>
@@ -2970,7 +2970,7 @@
         }
       }
 
-      // Windows installer download count badge (from stats.json + live releases API)
+      // App download count badge (from stats.json + live releases API)
       var downloadBadges = document.querySelectorAll("[data-gh-downloads]");
       var bestDownloads = 0;
       var renderDownloads = function (count) {
@@ -2980,7 +2980,7 @@
           ? (count / 1000).toFixed(count >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k"
           : count.toLocaleString();
         var label = formatted + (count === 1 ? " download" : " downloads");
-        var tooltip = count.toLocaleString() + " Windows installer downloads";
+        var tooltip = count.toLocaleString() + " downloads across Windows, macOS & Linux";
         downloadBadges.forEach(function (badge) {
           var countEl = badge.querySelector("[data-gh-downloads-count]");
           if (countEl) countEl.textContent = label;
@@ -2992,7 +2992,7 @@
       // Latest releases (the list in the page stays when GitHub cannot be reached)
       var releaseList = document.getElementById("release-list");
       if (releaseList) {
-        fetch("https://api.github.com/repos/ariftahab/path-of-assistant/releases?per_page=4", {
+        fetch("https://api.github.com/repos/ariftahab/path-of-assistant/releases?per_page=100", {
           headers: { Accept: "application/vnd.github+json" }
         })
           .then(function (res) {
@@ -3003,7 +3003,13 @@
             var liveDownloads = 0;
             releases.forEach(function (rel) {
               (rel.assets || []).forEach(function (asset) {
-                if (String(asset.name || "").toLowerCase().endsWith("-setup.exe")) {
+                var assetName = String(asset.name || "").toLowerCase();
+                if (
+                  assetName.endsWith("-setup.exe") ||
+                  assetName.endsWith("-win.zip") ||
+                  assetName.endsWith("-linux.tar.gz") ||
+                  assetName.endsWith("-macos.tar.gz")
+                ) {
                   liveDownloads += Number(asset.download_count || 0);
                 }
               });
@@ -3017,7 +3023,7 @@
               return node;
             };
             var rows = document.createDocumentFragment();
-            releases.forEach(function (rel) {
+            releases.slice(0, 4).forEach(function (rel) {
               // "Path of Assistant v1.7.6 — Title", and a body that starts "**Path of Assistant v1.7.6: Title.** Summary"
               var title = String(rel.name || rel.tag_name).replace(/^.*?v[\d.]+\s*[—:–-]\s*/, "");
               var summary = String(rel.body || "").trim().split(/\r?\n/)[0]
@@ -3061,8 +3067,11 @@
             return res.json();
           })
           .then(function (stats) {
-            if (typeof stats.total_installer_downloads === "number" && stats.total_installer_downloads > 0) {
-              renderDownloads(stats.total_installer_downloads);
+            var statDownloads = typeof stats.total_app_downloads === "number" && stats.total_app_downloads > 0
+              ? stats.total_app_downloads
+              : stats.total_installer_downloads;
+            if (typeof statDownloads === "number" && statDownloads > 0) {
+              renderDownloads(statDownloads);
             }
             var total = typeof stats.total_clones === "number" ? stats.total_clones : null;
             if (total === null || isNaN(total) || total <= 0) return;
