@@ -14,12 +14,14 @@
 </p>
 
 <p>
-  <a href="https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe"><strong>⬇ Download for Windows</strong></a>
-  &nbsp;·&nbsp;
-  <a href="#linux">Linux (<code>.tar.gz</code> &amp; one-line install)</a>
-  &nbsp;·&nbsp;
-  <a href="#macos">macOS (<code>.tar.gz</code> &amp; one-line install)</a>
-  &nbsp;·&nbsp;
+  <a href="https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe"><img src="https://img.shields.io/badge/Windows-Setup.exe-9a2c2c?style=for-the-badge&logo=windows&logoColor=white&labelColor=161113" alt="Download for Windows" /></a>
+  &nbsp;
+  <a href="#macos"><img src="https://img.shields.io/badge/macOS-One--Line_Install-5c1d23?style=for-the-badge&logo=apple&logoColor=white&labelColor=161113" alt="Download for macOS" /></a>
+  &nbsp;
+  <a href="#linux"><img src="https://img.shields.io/badge/Linux-One--Line_Install-5c1d23?style=for-the-badge&logo=linux&logoColor=white&labelColor=161113" alt="Download for Linux" /></a>
+</p>
+
+<p>
   <a href="https://pathofassistant.ariftahab.dev/">Website</a>
   &nbsp;·&nbsp;
   <a href="https://www.youtube.com/watch?v=Gkoc9WLpJpE">1-Min Demo</a>
@@ -43,24 +45,38 @@
 
 ## Quick Install
 
-### Windows — One-Click Installer *(Recommended)*
+| Platform | Recommended | Archive | Headless PoB2 Engine |
+| :--- | :--- | :--- | :--- |
+| **Windows 10/11** | **[⬇ `PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)** *(1-click)* | [`PathOfAssistant-win.zip`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-win.zip) | Built-in (`lua51.dll`) |
+| **macOS** | **[One-line install](#macos)** *(creates `.app`)* | [`PathOfAssistant-macos.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-macos.tar.gz) | Optional: `brew install luajit` |
+| **Linux** | **[One-line install](#linux)** *(no `sudo`)* | [`PathOfAssistant-linux.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz) | Optional: `libluajit-5.1` |
 
-> **⬇ [Download `PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe)** — *Windows 10/11 · No terminal, Git, Node.js, admin rights, or paid API keys.*
+### Windows
 
-1. **Download and double-click `PathOfAssistant-Setup.exe`.**
-   *(Because this open-source app is unsigned, Windows SmartScreen may show **"Windows protected your PC"** — click **More info → Run anyway**.)*
+<sub>No terminal, Git, Node.js, admin rights, or paid API keys required.</sub>
+
+1. **Download and double-click [`PathOfAssistant-Setup.exe`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe).**
+   *(Unsigned open-source app — if Windows SmartScreen shows **"Windows protected your PC"**, click **More info → Run anyway**.)*
 2. **Sign in with your free Google account** when your browser opens (Setup installs Python and the free Antigravity CLI automatically if missing).
 3. **Done.** Launches automatically, adds a Desktop shortcut, and updates inside the app (**Settings → Update**).
 
+### macOS
+
+<sub>No Node.js, Git, or <code>sudo</code> required (Python 3.11+). Installs to <code>~/Library/Application Support/PathOfAssistant</code> and creates <code>~/Applications/Path of Assistant.app</code> (Spotlight / Finder / Dock). Safe to re-run — never overwrites <code>backend/.env</code> or <code>backend/data/</code>.</sub>
+
+```bash
+curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-macos.sh | bash
+```
+
+<sub>Optional: run <code>brew install luajit</code> for headless PoB2 Item Ratings, Upgrades &amp; exact character DPS swaps.</sub>
+
 ### Linux
 
-<sub>No Node.js, Git, or <code>sudo</code> required (Python 3.11+). Installs to <code>~/.local/share/PathOfAssistant</code> and is safe to re-run — never overwrites <code>backend/.env</code> or <code>backend/data/</code>.</sub>
+<sub>No Node.js, Git, or <code>sudo</code> required (Python 3.11+). Installs to <code>~/.local/share/PathOfAssistant</code> and adds an Applications menu entry. Safe to re-run — never overwrites <code>backend/.env</code> or <code>backend/data/</code>.</sub>
 
 ```bash
 curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-linux.sh | bash
 ```
-
-Prefer manual extract? Download **[`PathOfAssistant-linux.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz)**, extract it, and run `./installer/setup.sh`.
 
 <details>
 <summary>Optional on Linux: enable PoB2 Item Ratings, Upgrades &amp; exact character DPS swaps (<code>libluajit-5.1</code>)</summary>
@@ -74,18 +90,6 @@ Path of Assistant can run your installed Path of Building 2 (**Rusty Path of Bui
 | **Fedora / Bazzite** | `sudo dnf install luajit` |
 
 </details>
-
-### macOS
-
-<sub>No Node.js, Git, or <code>sudo</code> required (Python 3.11+). Installs to <code>~/Library/Application Support/PathOfAssistant</code>, creates <code>~/Applications/Path of Assistant.app</code> (Spotlight/Finder/Dock), and is safe to re-run — never overwrites <code>backend/.env</code> or <code>backend/data/</code>.</sub>
-
-```bash
-curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-macos.sh | bash
-```
-
-Prefer manual extract? Download **[`PathOfAssistant-macos.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-macos.tar.gz)**, extract it, and run `./installer/setup.sh`.
-
-<sub>Optional on macOS: install LuaJIT via Homebrew (`brew install luajit`) to enable headless PoB2 Item Ratings, Upgrades &amp; exact character DPS swaps.</sub>
 
 <details>
 <summary>MCP Server only, other local CLIs, or AI coding agent setup</summary>
