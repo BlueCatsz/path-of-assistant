@@ -33,7 +33,14 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           $env:NEXT_PUBLIC_API_URL = ""
-          npm run build
+          $env:NODE_OPTIONS = "--dns-result-order=ipv4first"
+          foreach ($attempt in 1..3) {
+            npm run build
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "Frontend build attempt $attempt failed (e.g. transient next/font fetch); retrying..."
+            Start-Sleep -Seconds 3
+          }
+          exit 1
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
