@@ -85,7 +85,11 @@ jobs:
               },
           )
           APP_ASSET_SUFFIXES = ("-setup.exe", "-win.zip", "-linux.tar.gz", "-macos.tar.gz")
+          WINDOWS_ASSET_SUFFIXES = ("-setup.exe", "-win.zip")
           total_app_downloads = int(existing.get("total_app_downloads") or 0)
+          windows_downloads = int(existing.get("windows_downloads") or 0)
+          linux_downloads = int(existing.get("linux_downloads") or 0)
+          macos_downloads = int(existing.get("macos_downloads") or 0)
           total_installer_downloads = int(existing.get("total_installer_downloads") or 0)
           total_release_downloads = int(existing.get("total_release_downloads") or 0)
           latest_installer_downloads = int(existing.get("latest_installer_downloads") or 0)
@@ -93,6 +97,9 @@ jobs:
               with urllib.request.urlopen(rel_req, timeout=20) as rel_resp:
                   releases = json.loads(rel_resp.read().decode("utf-8"))
               app_sum = 0
+              win_sum = 0
+              linux_sum = 0
+              macos_sum = 0
               inst_sum = 0
               all_sum = 0
               latest_inst = 0
@@ -103,11 +110,20 @@ jobs:
                       all_sum += dl
                       if name.endswith(APP_ASSET_SUFFIXES):
                           app_sum += dl
+                      if name.endswith(WINDOWS_ASSET_SUFFIXES):
+                          win_sum += dl
+                      elif name.endswith("-linux.tar.gz"):
+                          linux_sum += dl
+                      elif name.endswith("-macos.tar.gz"):
+                          macos_sum += dl
                       if name.endswith("-setup.exe"):
                           inst_sum += dl
                           if idx == 0:
                               latest_inst += dl
               total_app_downloads = max(total_app_downloads, app_sum)
+              windows_downloads = max(windows_downloads, win_sum)
+              linux_downloads = max(linux_downloads, linux_sum)
+              macos_downloads = max(macos_downloads, macos_sum)
               total_installer_downloads = max(total_installer_downloads, inst_sum)
               total_release_downloads = max(total_release_downloads, all_sum)
               latest_installer_downloads = latest_inst
@@ -119,6 +135,9 @@ jobs:
               "last_14d_clones": int(data.get("count", 0)),
               "last_14d_unique_cloners": int(data.get("uniques", 0)),
               "total_app_downloads": total_app_downloads,
+              "windows_downloads": windows_downloads,
+              "linux_downloads": linux_downloads,
+              "macos_downloads": macos_downloads,
               "total_installer_downloads": total_installer_downloads,
               "total_release_downloads": total_release_downloads,
               "latest_installer_downloads": latest_installer_downloads,
@@ -132,6 +151,9 @@ jobs:
               and existing.get("last_14d_clones") == out["last_14d_clones"]
               and existing.get("last_14d_unique_cloners") == out["last_14d_unique_cloners"]
               and existing.get("total_app_downloads") == out["total_app_downloads"]
+              and existing.get("windows_downloads") == out["windows_downloads"]
+              and existing.get("linux_downloads") == out["linux_downloads"]
+              and existing.get("macos_downloads") == out["macos_downloads"]
               and existing.get("total_installer_downloads") == out["total_installer_downloads"]
               and existing.get("total_release_downloads") == out["total_release_downloads"]
               and existing.get("latest_installer_downloads") == out["latest_installer_downloads"]
@@ -142,7 +164,7 @@ jobs:
               sys.exit(0)
 
           stats_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-          print(f"Updated docs/stats.json: total_clones={total_clones}, app_downloads={total_app_downloads}, installer_downloads={total_installer_downloads}")
+          print(f"Updated docs/stats.json: total_clones={total_clones}, app_downloads={total_app_downloads} (win={windows_downloads}, linux={linux_downloads}, macos={macos_downloads})")
           PY
 
       - name: Commit and push updated stats

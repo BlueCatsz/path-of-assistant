@@ -1842,7 +1842,46 @@
               </svg>
               <span>Download for Windows</span>
             </span>
-            <span class="gh-stars" data-gh-downloads aria-label="Total app downloads">
+            <span class="gh-stars" data-gh-downloads="windows" aria-label="Windows downloads">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M5 20h14"/>
+              </svg>
+              <span data-gh-downloads-count></span>
+            </span>
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="#linux-setup"
+          >
+            <span class="btn-label-row">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 17 10 11 4 5"/>
+                <line x1="12" y1="19" x2="20" y2="19"/>
+              </svg>
+              <span>Linux</span>
+            </span>
+            <span class="gh-stars" data-gh-downloads="linux" aria-label="Linux downloads">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M5 20h14"/>
+              </svg>
+              <span data-gh-downloads-count></span>
+            </span>
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="#macos-setup"
+          >
+            <span class="btn-label-row">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.09-.52 2.72-1.3Z"/>
+              </svg>
+              <span>macOS</span>
+            </span>
+            <span class="gh-stars" data-gh-downloads="macos" aria-label="macOS downloads">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3v12"/>
                 <path d="m7 10 5 5 5-5"/>
@@ -1875,22 +1914,7 @@
               </span>
             </span>
           </a>
-          <a
-            class="btn btn-secondary"
-            href="dps-calculator/"
-          >
-            Try Item DPS Calculator
-          </a>
-          <a
-            class="btn btn-secondary"
-            href="mcp/"
-          >
-            PoE 2 MCP Server
-          </a>
         </div>
-        <p class="hero-linux-hint">
-          On macOS or Linux? <a href="#macos-setup">macOS installer &amp; .tar.gz</a> &middot; <a href="#linux-setup">Linux installer &amp; .tar.gz</a>
-        </p>
 
         <div class="stage-wrap" id="workspace">
           <div class="stage-tabs" role="tablist" aria-label="Workspace Views">
@@ -2363,7 +2387,7 @@
                 </svg>
                 <span>Download PathOfAssistant-Setup.exe</span>
               </span>
-              <span class="gh-stars" data-gh-downloads aria-label="Total app downloads">
+              <span class="gh-stars" data-gh-downloads="windows" aria-label="Windows downloads">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 3v12"/>
                   <path d="m7 10 5 5 5-5"/>
@@ -2970,18 +2994,28 @@
         }
       }
 
-      // App download count badge (from stats.json + live releases API)
+      // Per-platform download count badges (from stats.json + live releases API)
       var downloadBadges = document.querySelectorAll("[data-gh-downloads]");
-      var bestDownloads = 0;
-      var renderDownloads = function (count) {
-        if (typeof count !== "number" || isNaN(count) || count <= 0 || count < bestDownloads) return;
-        bestDownloads = count;
+      var bestDownloads = { windows: -1, linux: -1, macos: -1, all: -1 };
+      var platformLabels = {
+        windows: "Windows",
+        linux: "Linux",
+        macos: "macOS",
+        all: "Windows, macOS & Linux"
+      };
+      var renderDownloads = function (platform, count) {
+        var key = platform || "all";
+        if (typeof count !== "number" || isNaN(count) || count < 0) return;
+        if (count < (bestDownloads[key] !== undefined ? bestDownloads[key] : -1)) return;
+        bestDownloads[key] = count;
         var formatted = count >= 1000
           ? (count / 1000).toFixed(count >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k"
           : count.toLocaleString();
         var label = formatted + (count === 1 ? " download" : " downloads");
-        var tooltip = count.toLocaleString() + " downloads across Windows, macOS & Linux";
+        var tooltip = count.toLocaleString() + " " + (platformLabels[key] || "app") + " downloads";
         downloadBadges.forEach(function (badge) {
+          var target = badge.getAttribute("data-gh-downloads") || "all";
+          if (target !== key) return;
           var countEl = badge.querySelector("[data-gh-downloads-count]");
           if (countEl) countEl.textContent = label;
           badge.setAttribute("title", tooltip);
@@ -3000,21 +3034,27 @@
             return res.json();
           })
           .then(function (releases) {
-            var liveDownloads = 0;
+            var live = { windows: 0, linux: 0, macos: 0, all: 0 };
             releases.forEach(function (rel) {
               (rel.assets || []).forEach(function (asset) {
                 var assetName = String(asset.name || "").toLowerCase();
-                if (
-                  assetName.endsWith("-setup.exe") ||
-                  assetName.endsWith("-win.zip") ||
-                  assetName.endsWith("-linux.tar.gz") ||
-                  assetName.endsWith("-macos.tar.gz")
-                ) {
-                  liveDownloads += Number(asset.download_count || 0);
+                var dl = Number(asset.download_count || 0);
+                if (assetName.endsWith("-setup.exe") || assetName.endsWith("-win.zip")) {
+                  live.windows += dl;
+                  live.all += dl;
+                } else if (assetName.endsWith("-linux.tar.gz")) {
+                  live.linux += dl;
+                  live.all += dl;
+                } else if (assetName.endsWith("-macos.tar.gz")) {
+                  live.macos += dl;
+                  live.all += dl;
                 }
               });
             });
-            if (liveDownloads > 0) renderDownloads(liveDownloads);
+            renderDownloads("windows", live.windows);
+            renderDownloads("linux", live.linux);
+            renderDownloads("macos", live.macos);
+            renderDownloads("all", live.all);
 
             var el = function (tag, cls, text) {
               var node = document.createElement(tag);
@@ -3067,12 +3107,16 @@
             return res.json();
           })
           .then(function (stats) {
-            var statDownloads = typeof stats.total_app_downloads === "number" && stats.total_app_downloads > 0
+            var winStat = typeof stats.windows_downloads === "number"
+              ? stats.windows_downloads
+              : stats.total_installer_downloads;
+            if (typeof winStat === "number") renderDownloads("windows", winStat);
+            if (typeof stats.linux_downloads === "number") renderDownloads("linux", stats.linux_downloads);
+            if (typeof stats.macos_downloads === "number") renderDownloads("macos", stats.macos_downloads);
+            var allStat = typeof stats.total_app_downloads === "number"
               ? stats.total_app_downloads
               : stats.total_installer_downloads;
-            if (typeof statDownloads === "number" && statDownloads > 0) {
-              renderDownloads(statDownloads);
-            }
+            if (typeof allStat === "number") renderDownloads("all", allStat);
             var total = typeof stats.total_clones === "number" ? stats.total_clones : null;
             if (total === null || isNaN(total) || total <= 0) return;
             var formatted = total >= 1000
