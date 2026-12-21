@@ -202,3 +202,16 @@ def test_guardrails_api_endpoint(monkeypatch, tmp_path):
     assert any(w["category"] == "resistances" and "60%" in w["message"] for w in data["warnings"])
     assert any(w["category"] == "uniques" for w in data["warnings"])
     assert client.get("/api/build-guide/guardrails", params={"session_id": "missing"}).status_code == 404
+
+
+def test_chaos_inoculation_suppresses_negative_chaos_res_warning():
+    stats = {"resistances": {"fire": 75, "fire_overcap": 20, "chaos": -60}}
+    ci_flat = {"pob_stats": stats, "passives": {"keystones": [{"id": "1", "name": "Chaos Inoculation"}]}}
+    ci_variant = {"pob_stats": stats, "variants": [{"passives": {"keystones": [{"name": "Chaos Inoculation"}]}}]}
+    for build in (ci_flat, ci_variant):
+        report = evaluate_build_guardrails(build)
+        assert not any("Chaos Resistance" in w["message"] for w in report["warnings"])
+        assert report["resistances"]["chaos"]["immune"] is True
+
+    plain = evaluate_build_guardrails({"pob_stats": stats, "passives": {"keystones": [{"name": "Iron Reflexes"}]}})
+    assert any("Chaos Resistance negative: -60%" in w["message"] for w in plain["warnings"])
