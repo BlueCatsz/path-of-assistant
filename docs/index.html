@@ -76,8 +76,8 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "softwareVersion": "1.8.4",
-        "dateModified": "2026-12-20",
+        "softwareVersion": "1.8.6",
+        "dateModified": "2026-12-21",
         "softwareHelp": "https://github.com/ariftahab/path-of-assistant/blob/main/SETUP.md",
         "downloadUrl": "https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-Setup.exe",
         "sameAs": [
@@ -2278,6 +2278,18 @@
         <!-- Filled from the GitHub API by the script below; this list is shown when GitHub cannot be reached -->
         <ul class="release-list" id="release-list">
           <li>
+            <a class="release-item" href="https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.6" target="_blank" rel="noopener noreferrer">
+              <span class="release-meta"><strong>v1.8.6</strong><time datetime="2026-12-21">Dec 21, 2026</time></span>
+              <span class="release-text"><strong>Traditional Chinese (zh-TW) &amp; macOS Support</strong><span>Official Traditional Chinese Ctrl+C item translation, CJK parsing, Chinese chat replies, and a one-command macOS installer (PathOfAssistant-macos.tar.gz) with native ~/Applications/Path of Assistant.app launcher.</span></span>
+            </a>
+          </li>
+          <li>
+            <a class="release-item" href="https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.5" target="_blank" rel="noopener noreferrer">
+              <span class="release-meta"><strong>v1.8.5</strong><time datetime="2026-12-21">Dec 21, 2026</time></span>
+              <span class="release-text"><strong>Spanish Client Support, Class Passive Tree Variants &amp; PoB2 Sync Fixes</strong><span>Full offline Spanish Ctrl+C item translation and chat replies, class- and ascendancy-specific passive tree variant resolution across imports, chat and the canvas, and PoB2 local sync session fixes.</span></span>
+            </a>
+          </li>
+          <li>
             <a class="release-item" href="https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.4" target="_blank" rel="noopener noreferrer">
               <span class="release-meta"><strong>v1.8.4</strong><time datetime="2026-12-20">Dec 20, 2026</time></span>
               <span class="release-text"><strong>PoB2 Import &amp; Sign-In Fixes</strong><span>Builds that are immune to chaos damage import correctly, and Setup offers sign-in with a code when the browser sign-in does not finish.</span></span>
@@ -2319,7 +2331,7 @@
         <div class="section-head">
           <h2>Download &amp; setup</h2>
           <p>
-            Install in one click on Windows with a free Google account, or set up from source with an AI coding agent on Windows, macOS, and Linux.
+            Install in one click on Windows, macOS, or Linux with a free Google account, or set up from source with an AI coding agent.
           </p>
         </div>
 
@@ -2389,6 +2401,25 @@
             </div>
             <p class="installer-linux-sub">
               Requires Python 3.11+. Optional for PoB2 Item Ratings, Upgrades &amp; character DPS swaps on Linux: install <code>libluajit-5.1-2</code> (Debian/Ubuntu) or <code>luajit</code> (Arch/Fedora).
+            </p>
+          </div>
+          <div class="installer-linux-bar" id="macos-setup">
+            <div class="installer-linux-head">
+              <span class="installer-linux-label">macOS (one-command install, no Node.js / Git / sudo)</span>
+              <a
+                class="installer-linux-dl"
+                href="https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-macos.tar.gz"
+                rel="noopener noreferrer"
+              >
+                Download PathOfAssistant-macos.tar.gz
+              </a>
+            </div>
+            <div class="installer-linux-cmd">
+              <code id="macos-install-cmd">curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-macos.sh | bash</code>
+              <button type="button" class="btn-linux-copy" id="copy-macos-cmd-btn">Copy</button>
+            </div>
+            <p class="installer-linux-sub">
+              Requires Python 3.11+. Creates <code>~/Applications/Path of Assistant.app</code>. Optional for PoB2 Item Ratings, Upgrades &amp; character DPS swaps on macOS: run <code>brew install luajit</code>.
             </p>
           </div>
         </div>
@@ -2757,6 +2788,22 @@
               copyLinuxBtn.textContent = "Copied";
               setTimeout(function () {
                 copyLinuxBtn.textContent = "Copy";
+              }, 1800);
+            });
+          }
+        });
+      }
+
+      var copyMacosBtn = document.getElementById("copy-macos-cmd-btn");
+      var macosCmdEl = document.getElementById("macos-install-cmd");
+      if (copyMacosBtn && macosCmdEl) {
+        var macosCmdText = macosCmdEl.textContent.trim();
+        copyMacosBtn.addEventListener("click", function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(macosCmdText).then(function () {
+              copyMacosBtn.textContent = "Copied";
+              setTimeout(function () {
+                copyMacosBtn.textContent = "Copy";
               }, 1800);
             });
           }

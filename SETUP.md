@@ -6,7 +6,10 @@
 > **Linux users (easiest way — no Git or Node.js):**
 > Run `curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-linux.sh | bash` (or extract **[`PathOfAssistant-linux.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-linux.tar.gz)** and run `./installer/setup.sh`). It installs to `~/.local/share/PathOfAssistant` without sudo and adds an Applications menu shortcut. For PoB2 Item Ratings / Upgrades / character DPS on Linux, install `libluajit-5.1-2` (Debian/Ubuntu) or `luajit` (Arch/Fedora).
 >
-> Use the guide below for **macOS**, **MCP Server only**, **other AI CLIs**, or setting up from source with an AI coding agent.
+> **macOS users (easiest way — no Git or Node.js):**
+> Run `curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-macos.sh | bash` (or extract **[`PathOfAssistant-macos.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-macos.tar.gz)** and run `./installer/setup.sh`). It installs to `~/Library/Application Support/PathOfAssistant` and creates `~/Applications/Path of Assistant.app`. For PoB2 Item Ratings / Upgrades / character DPS on macOS, install LuaJIT via `brew install luajit`.
+>
+> Use the guide below for **MCP Server only**, **other AI CLIs**, or setting up from source with an AI coding agent.
 
 > **Instructions for AI Coding Agents (Antigravity / Claude Code / OpenAI Codex / Cursor / OpenCode):**
 > Read this file from top to bottom and execute every step in order for the user's operating system.

@@ -18,6 +18,8 @@
   &nbsp;·&nbsp;
   <a href="#linux">Linux (<code>.tar.gz</code> &amp; one-line install)</a>
   &nbsp;·&nbsp;
+  <a href="#macos">macOS (<code>.tar.gz</code> &amp; one-line install)</a>
+  &nbsp;·&nbsp;
   <a href="https://pathofassistant.ariftahab.dev/">Website</a>
   &nbsp;·&nbsp;
   <a href="https://www.youtube.com/watch?v=Gkoc9WLpJpE">1-Min Demo</a>
@@ -73,8 +75,20 @@ Path of Assistant can run your installed Path of Building 2 (**Rusty Path of Bui
 
 </details>
 
+### macOS
+
+<sub>No Node.js, Git, or <code>sudo</code> required (Python 3.11+). Installs to <code>~/Library/Application Support/PathOfAssistant</code>, creates <code>~/Applications/Path of Assistant.app</code> (Spotlight/Finder/Dock), and is safe to re-run — never overwrites <code>backend/.env</code> or <code>backend/data/</code>.</sub>
+
+```bash
+curl -fsSL https://github.com/ariftahab/path-of-assistant/releases/latest/download/install-macos.sh | bash
+```
+
+Prefer manual extract? Download **[`PathOfAssistant-macos.tar.gz`](https://github.com/ariftahab/path-of-assistant/releases/latest/download/PathOfAssistant-macos.tar.gz)**, extract it, and run `./installer/setup.sh`.
+
+<sub>Optional on macOS: install LuaJIT via Homebrew (`brew install luajit`) to enable headless PoB2 Item Ratings, Upgrades &amp; exact character DPS swaps.</sub>
+
 <details>
-<summary>macOS, MCP Server only, other local CLIs, or AI coding agent setup</summary>
+<summary>MCP Server only, other local CLIs, or AI coding agent setup</summary>
 
 Open this repository in **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, or **OpenCode** and tell it:
 
@@ -229,9 +243,9 @@ path-of-assistant/
 │   │   ├── item_ratings.py       # Equipped gear mod-tier & PoB2 removal audit ratings
 │   │   ├── item_upgrades.py      # PoB2-tested best upgrade mods per slot + trade links
 │   │   ├── build_guide.py        # .build & Mobalytics .zip build guide checklist parser
-│   │   ├── pob_engine/           # Headless PoB2 calc worker (Windows lua51.dll & Linux libluajit-5.1)
+│   │   ├── pob_engine/           # Headless PoB2 calc worker (Windows lua51.dll & Linux/macOS libluajit-5.1)
 │   │   ├── item_translate.py     # Verified translation of non-English Ctrl+C items for PoB2
-│   │   ├── item_text_table.py    # Offline Turkish -> English game-text translation table
+│   │   ├── item_text_table.py    # Offline Turkish, Spanish & Traditional Chinese -> English game-text tables
 │   │   ├── client_log.py         # Read-only PoE 2 Client.txt tailer (zone, level)
 │   │   ├── overlay_state.py      # Live SSE event hub & HUD preferences
 │   │   ├── pob_parser.py         # PoB2 share code / pobb.in / local XML + PlayerStat & Config
@@ -241,12 +255,12 @@ path-of-assistant/
 │   ├── data/tree.json            # PoE 2 v1.0 Passive Skill Tree (5,422 nodes)
 │   ├── mcp_server.py             # Standalone MCP stdio server (17 PoE 2 tools)
 │   ├── scripts/                  # poe2_tool.py CLI & data refresh scripts
-│   └── tests/                    # Pytest test suite (590+ tests)
+│   └── tests/                    # Pytest test suite (640+ tests)
 ├── frontend/                     # Next.js + Tailwind visual workspace & overlay UI
-├── installer/                    # Windows Inno Setup (.exe) & Linux setup/install scripts (.tar.gz)
-├── launch_app.ps1 / .vbs / .sh   # Desktop app launchers (Windows & Linux)
+├── installer/                    # Windows Inno Setup (.exe) & Linux/macOS setup/install scripts (.tar.gz)
+├── launch_app.ps1 / .vbs / .sh   # Desktop app launchers (Windows, Linux & macOS)
 ├── launch_overlay.ps1 / .vbs     # Standalone Windows in-game overlay launcher
-├── stop_app.ps1 / .sh            # Stop background server (Windows & Linux)
+├── stop_app.ps1 / .sh            # Stop background server (Windows, Linux & macOS)
 ├── .agents/ & .claude/           # Cross-agent PoE 2 Oracle skills
 ├── AGENTS.md / CLAUDE.md         # Multi-agent development instructions
 ├── SETUP.md                      # Step-by-step human & AI coding agent setup guide
