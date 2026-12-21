@@ -361,3 +361,48 @@ def test_ollama_messages_preserve_kv_cache_prefix_order():
 
 def test_default_provider_remains_agy():
     assert Settings(_env_file=None).cli_provider == "agy"
+
+
+def test_normalize_base_url_strips_pasted_endpoints():
+    assert local_llm.normalize_base_url("http://127.0.0.1:11434/v1/chat/completions") == "http://127.0.0.1:11434/v1"
+    assert local_llm.normalize_base_url("http://127.0.0.1:11434/api/chat") == "http://127.0.0.1:11434/v1"
+    assert local_llm.normalize_base_url("http://localhost:8080/v1/models/") == "http://localhost:8080/v1"
+
+
+def test_streamed_tool_calls_without_index_are_not_glued_or_crash(monkeypatch):
+    recorded: list[dict] = []
+    responses = [
+        _FakeStreamResponse(
+            200,
+            [
+                _sse({"choices": [{"delta": {"tool_calls": [{"index": None, "id": "a", "function": {"name": "poe2_tree_search", "arguments": "{\"query\": \"A\"}"}}]}}]}),
+                _sse({"choices": [{"delta": {"tool_calls": [{"id": "b", "function": {"name": "poe2_wiki_search", "arguments": "{\"query\": \"B\"}"}}]}}]}),
+                "data: [DONE]",
+            ],
+        ),
+        _FakeStreamResponse(200, [_sse({"choices": [{"delta": {"content": "Done."}}]}), "data: [DONE]"]),
+    ]
+    monkeypatch.setattr(local_llm.httpx, "AsyncClient", lambda **kw: _FakeAsyncClient(responses, recorded, **kw))
+    called: list[str] = []
+
+    async def fake_dispatch(name, args):
+        called.append(f"{name}:{args.get('query')}")
+        return {"ok": True}
+
+    monkeypatch.setattr(local_llm, "dispatch_local_tool", fake_dispatch)
+
+    async def _run():
+        return [ev async for ev in local_llm.run_ollama_turn("http://127.0.0.1:11434/v1", model="m", messages=[{"role": "user", "content": "x"}])]
+
+    events = asyncio.run(_run())
+    assert called == ["poe2_tree_search:A", "poe2_wiki_search:B"]
+    assert events[-1]["type"] == "_turn_result"
+
+
+def test_tool_call_index_keeps_fragments_of_one_call_together():
+    acc: dict = {}
+    first = {"index": None, "id": "a", "function": {"name": "poe2_tree_search", "arguments": "{\"q"}}
+    acc[local_llm._tool_call_index(first, acc)] = {"id": "a", "type": "function", "function": {"name": "poe2_tree_search", "arguments": "{\"q"}}
+    # A continuation fragment (no id, no name) stays on the same call.
+    assert local_llm._tool_call_index({"function": {"arguments": "\": 1}"}}, acc) == 0
+    assert local_llm._tool_call_index({"index": 3, "function": {}}, acc) == 3
