@@ -919,6 +919,8 @@ export interface FindBestLiveItem {
   name: string;
   price_amount: number | null;
   price_currency: string;
+  /** Price converted to the budget currency via cached poe.ninja rates (only when it differs). */
+  price_in_budget_currency?: number | null;
   gain: number;
   gain_per_unit: number | null;
   dps_before: number;
@@ -991,22 +993,32 @@ export interface PobTradeQueryResult {
   url?: string;
 }
 
-async function postItemCheck(path: string, body: object) {
+async function postItemCheck(path: string, body: object, failure = "Could not check the items") {
   const res = await fetch(`${API_BASE}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    let detail = `Could not check the items (${res.status})`;
+    let detail = `${failure} (${res.status})`;
     try {
       const err = await res.json();
       if (typeof err?.detail === "string") detail = err.detail;
+      // FastAPI validation errors (422) carry a list: show what was wrong instead of a bare status.
+      else if (Array.isArray(err?.detail) && err.detail.length > 0) {
+        const msgs = err.detail
+          .map((d: { msg?: unknown }) => (typeof d?.msg === "string" ? d.msg : ""))
+          .filter(Boolean);
+        if (msgs.length) detail = `${failure}: ${msgs.join("; ")}`;
+      }
     } catch {}
     throw new Error(detail);
   }
   return res.json();
 }
+
+/** Same limit as the backend's ParseMobalyticsHtmlRequest.html max_length. */
+export const MAX_SAVED_HTML_CHARS = 8_000_000;
 
 export async function rateEquippedItems(sessionId: string): Promise<ItemRating[]> {
   return (await postItemCheck("/api/item-ratings", { session_id: sessionId })).items;
@@ -1040,11 +1052,17 @@ export async function parseMobalyticsHtml(
   filename: string,
   sessionId?: string | null
 ): Promise<MobalyticsBuild> {
-  return postItemCheck("/api/mobalytics/parse-html", {
-    html,
-    filename,
-    session_id: sessionId || undefined,
-  });
+  if (html.length > MAX_SAVED_HTML_CHARS) {
+    throw new Error(
+      `That saved page is too large (${(html.length / 1_000_000).toFixed(1)}M characters, limit 8M). ` +
+        "Save it again with Ctrl+S → \"Webpage, HTML Only\"."
+    );
+  }
+  return postItemCheck(
+    "/api/mobalytics/parse-html",
+    { html, filename, session_id: sessionId || undefined },
+    "Could not read the saved page"
+  );
 }
 
 export interface PassiveRespecNode {
@@ -1141,7 +1159,7 @@ export async function analyzePassiveRespec(
     follow_guide?: boolean;
   } = {}
 ): Promise<PassiveRespecPlan> {
-  return postItemCheck("/api/passive-respec", { session_id: sessionId, ...opts });
+  return postItemCheck("/api/passive-respec", { session_id: sessionId, ...opts }, "Could not analyze the passive tree");
 }
 
 /** Direct deterministic PoB2 Trader live listing search & comparison (0 LLM tokens). */
@@ -1158,7 +1176,7 @@ export async function findBestLiveUpgrade(
     required_stats?: string[];
   }
 ): Promise<FindBestLiveResult> {
-  return postItemCheck("/api/item-find-best", { session_id: sessionId, ...opts });
+  return postItemCheck("/api/item-find-best", { session_id: sessionId, ...opts }, "Could not search live listings");
 }
 
 /** Direct deterministic headless PoB2 TradeQueryGenerator H4sI URL builder (0 LLM tokens, 0 GGG API calls). */
@@ -1172,7 +1190,7 @@ export async function generatePobTradeQuery(
     required_stats?: string[];
   }
 ): Promise<PobTradeQueryResult> {
-  return postItemCheck("/api/pob-trade-query", { session_id: sessionId, ...opts });
+  return postItemCheck("/api/pob-trade-query", { session_id: sessionId, ...opts }, "Could not build the PoB2 trade query");
 }
 
 /** What a build guide file asks for in one slot, checked against the equipped item. */

@@ -27,6 +27,7 @@ import {
   uploadBuildGuide,
 } from "@/lib/api";
 import { LocalLlmStatus, getLocalLlmStatus, unloadLocalLlm } from "@/lib/settings";
+import { copyText } from "@/lib/clipboard";
 
 export const ONBOARDING_STORAGE_KEY = "poa_onboarding_done";
 
@@ -135,6 +136,9 @@ export default function SetupWizardModal({
       } else {
         setError(res.error || "Could not import this link or code.");
       }
+    } catch (err) {
+      // A thrown import (network down, server error) used to stop the spinner with no message.
+      setError(err instanceof Error ? err.message : "Could not import this link or code.");
     } finally {
       setImportingGuide(false);
     }
@@ -424,7 +428,11 @@ export default function SetupWizardModal({
                             <button
                               type="button"
                               onClick={() => {
-                                navigator.clipboard?.writeText(cmd).then(() => {
+                                void copyText(cmd).then((ok) => {
+                                  if (!ok) {
+                                    setError(`Could not copy. Run this in a terminal: ${cmd}`);
+                                    return;
+                                  }
                                   setCopiedPull(cmd);
                                   setTimeout(() => setCopiedPull(null), 1500);
                                 });

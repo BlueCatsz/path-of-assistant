@@ -71,7 +71,9 @@ export default function ChatToolbar(props: ChatToolbarProps) {
       {label}
     </button>
   );
-  const budgetLabel = budgetAmount.trim()
+  const budgetNumber = Number(budgetAmount.trim());
+  const budgetValid = budgetAmount.trim() !== "" && Number.isFinite(budgetNumber) && budgetNumber > 0;
+  const budgetLabel = budgetValid
     ? `${budgetAmount.trim()} ${budgetCurrency === "divine" ? "Div" : budgetCurrency === "chaos" ? "Chaos" : "Ex"}`
     : "";
   return (
@@ -82,7 +84,7 @@ export default function ChatToolbar(props: ChatToolbarProps) {
             <button
               type="button"
               disabled={props.isStreaming}
-              onClick={() => props.onSuggestUpgrades?.({ amount: budgetAmount.trim(), currency: budgetCurrency })}
+              onClick={() => props.onSuggestUpgrades?.({ amount: budgetValid ? budgetAmount.trim() : "", currency: budgetCurrency })}
               title="Run a token-efficient upgrade check (PoB2 gear upgrades + trade links, passive tree, skills, resistances)"
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#b58a42] bg-[#24170c] px-2.5 py-1 text-[11px] font-semibold text-[#f2d291] transition hover:border-[#ebd094] disabled:opacity-40"
             >

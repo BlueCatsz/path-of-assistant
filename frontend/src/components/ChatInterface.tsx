@@ -375,6 +375,11 @@ export default function ChatInterface() {
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
   const [activeTreeDiff, setActiveTreeDiff] = useState<TreeDiffPayload | null>(null);
+  // A red/green diff is node ids of one character's tree: never carry it over to another chat or build.
+  const loadedBuildKey = loadedBuild ? loadedBuild.url || loadedBuild.title || "" : "";
+  useEffect(() => {
+    setActiveTreeDiff(null);
+  }, [activeSessionId, loadedBuildKey]);
 
   // Resizable Right Chat Panel State (clamped so Build Stage never collapses)
   const [chatWidth, setChatWidth] = useState(DEFAULT_CHAT_WIDTH);
@@ -2428,8 +2433,13 @@ export default function ChatInterface() {
                   "What should I respec on my passive tree right now (strict no-loss, keeping resistances/Spirit/attributes safe)? Highlight what to remove and what to add, including Weapon Set 1/2 if applicable."
                 );
               }}
-              onSuggestUpgrades={({ amount, currency }) => {
-                const cap = amount ? Math.max(1, Math.round(Number(amount) * 0.4 * 100) / 100) : null;
+              onSuggestUpgrades={({ amount: rawAmount, currency }) => {
+                // Only a positive number is a budget; "0", "-5" or "abc" used to reach the tools as-is.
+                const total = Number(rawAmount);
+                const amount = Number.isFinite(total) && total > 0 ? String(total) : "";
+                // 40% per-slot cap, same as the backend. It used to be floored at 1, which gave a
+                // 0.5 div budget a 1 div per-slot cap (more than the whole budget).
+                const cap = amount ? Math.max(0.01, Math.round(total * 0.4 * 100) / 100) : null;
                 const budgetLine = amount
                   ? `Total budget: ${amount} ${currency} (~${cap} ${currency}/slot cap so you don't splurge on 1 item). Step 1: call \`pob-upgrades --id <id> --limit 3\` ONCE. Step 2: pick the top 1-2 weakest slots (prioritizing guide drift / Spirit / Res issues) and call \`pob-find-best --id <id> --total-budget ${amount} --currency ${currency} --slot "<slot>" --weights "..."\` (automatic Spirit/Res floor protection is ON; add \`--require-stat\` only if needed). If Live price check is OFF, call \`pob-trade-query --id <id> --slot "<slot>" --weights "..." --max-price ${cap} --currency ${currency}\` instead.`
                   : "Total budget: not set. Call `pob-upgrades --id <id> --limit 3` ONCE, then call `pob-trade-query` for the top 1-2 slots (automatic Spirit/Res protection is ON).";

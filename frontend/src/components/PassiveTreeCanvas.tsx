@@ -84,6 +84,9 @@ export default function PassiveTreeCanvas({
   const [respecGoal, setRespecGoal] = useState<"no_loss" | "dps" | "ehp">("no_loss");
   const [followGuide, setFollowGuide] = useState<boolean>(true);
   const [analyzing, setAnalyzing] = useState(false);
+  // Latest session, so an analysis that finishes after the player switched chats is dropped.
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [analyzeMessage, setAnalyzeMessage] = useState<string | null>(null);
 
@@ -526,6 +529,7 @@ export default function PassiveTreeCanvas({
 
   const runRespecAnalysis = async () => {
     if (!sessionId || analyzing) return;
+    const requestedFor = sessionId;
     setAnalyzing(true);
     setAnalyzeError(null);
     setAnalyzeMessage(null);
@@ -537,6 +541,7 @@ export default function PassiveTreeCanvas({
         goal: respecGoal,
         follow_guide: followGuide,
       });
+      if (sessionIdRef.current !== requestedFor) return;
       if (!plan.ok) {
         setAnalyzeError(plan.error || "Could not analyze passive tree.");
         return;

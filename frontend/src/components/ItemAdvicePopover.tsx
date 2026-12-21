@@ -15,6 +15,7 @@ import {
   generatePobTradeQuery,
   openTradeLink,
 } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { CARD_MARGIN, CARD_WIDTH, cardLeft, ratingColors } from "./ItemHoverCard";
 
 const BUDGET_STORAGE_KEY = "poa_upgrade_budget";
@@ -202,12 +203,15 @@ function LiveItemRow({ item, primary = false }: { item: FindBestLiveItem; primar
   const [copied, setCopied] = useState(false);
   const breaks = [...(item.res_cap_breaks || []), ...(item.spirit_breaks || []), ...(item.attr_breaks || [])];
   const priceText = item.price_amount != null ? `${item.price_amount} ${item.price_currency}` : item.price_currency;
+  const convertedText =
+    item.price_in_budget_currency != null ? `≈ ${item.price_in_budget_currency} in your budget currency` : "";
   const dpsDiff = item.dps_after - item.dps_before;
   const ehpDiff = item.ehp_after - item.ehp_before;
 
   const copyWhisper = () => {
     if (!item.whisper) return;
-    navigator.clipboard?.writeText(item.whisper).then(() => {
+    void copyText(item.whisper).then((ok) => {
+      if (!ok) return;
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     });
@@ -217,8 +221,12 @@ function LiveItemRow({ item, primary = false }: { item: FindBestLiveItem; primar
     <div className={`rounded border p-2 text-[11px] ${primary ? "border-[#3f6b47] bg-[#101812]" : "border-[#2f201b] bg-[#120c0b]"}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 font-semibold text-[#f3e4b2]">{item.name}</div>
-        <span className="shrink-0 rounded bg-[#24170c] px-1.5 py-0.5 font-mono text-[10px] text-[#f2d291]">
+        <span
+          className="shrink-0 rounded bg-[#24170c] px-1.5 py-0.5 font-mono text-[10px] text-[#f2d291]"
+          title={convertedText || undefined}
+        >
           {priceText}
+          {item.price_in_budget_currency != null ? ` (≈${item.price_in_budget_currency})` : ""}
         </span>
       </div>
       <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 tabular-nums text-[#cfc2b7]">
@@ -423,7 +431,12 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
     setLiveResult(null);
     setQueryFallback(null);
     const total = Number(budgetAmount);
-    const validTotal = Number.isFinite(total) && total > 0 ? total : 22;
+    if (!Number.isFinite(total) || total <= 0) {
+      // Used to silently search with 22 instead of what the player typed.
+      setLiveError("Enter a total budget above 0 first.");
+      return;
+    }
+    const validTotal = total;
     const perSlotCap = Math.round(validTotal * 0.4 * 100) / 100;
     const instantOnly = !opts?.includeWhispers;
     const relaxFactor = opts?.relaxFactor ?? 1.0;
@@ -446,6 +459,12 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
         });
         setLiveResult(res);
         setQueryFallback(q);
+        if (!q.ok || !q.url) {
+          // Neither result card renders in this case: say why instead of showing nothing.
+          setLiveError(
+            `Live price check is off, and PoB2 could not build the weighted query${q.error ? ` (${q.error})` : ""}.`
+          );
+        }
       } else {
         setLiveResult(res);
       }
@@ -592,6 +611,11 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
               <div className="text-[11px] font-semibold text-[#86d996]">
                 #1 Best Match ({liveResult.evaluated_count} compared · cap {liveResult.budget_plan?.per_slot_cap} {liveResult.budget_plan?.currency})
               </div>
+              {liveResult.partial && (
+                <p className="text-[10px] text-amber-300">
+                  Partial results: the trade rate limit stopped the lookup early, so not every listing was compared.
+                </p>
+              )}
               <LiveItemRow item={liveResult.winner} primary />
               {liveResult.runner_ups && liveResult.runner_ups.length > 0 && (
                 <div className="space-y-1">
