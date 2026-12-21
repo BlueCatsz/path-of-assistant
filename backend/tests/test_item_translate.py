@@ -579,3 +579,58 @@ def test_detect_language_uses_header_fast_path_without_scanning_lines(monkeypatc
     monkeypatch.setattr(table_mod, "load_table", lambda lang="turkish": loaded.append(lang) or orig_load(lang))
     assert _with_known_lines("src", "translated", None) == "translated"
     assert loaded == []
+
+
+TRADITIONAL_CHINESE_HELM = """物品種類：頭部
+稀有度：稀有
+風暴之冠
+邊緣之盔
+--------
+品質：+20%（已強化）
+護甲值：240（已強化）
+--------
+插槽：S S
+--------
+物品等級：78
+--------
++12%火焰抗性（符文）
+--------
++85最大生命
++32%冰冷抗性（破裂） — 無法變動的值
+--------
+已汙染
+"""
+
+
+def test_traditional_chinese_item_translates_fully_without_cli(monkeypatch):
+    from app import item_translate
+    from app.item_text_table import load_table
+    from app.item_translate import detect_language, translate_item_offline
+
+    assert detect_language(TRADITIONAL_CHINESE_HELM) == "traditional_chinese"
+    out = translate_item_offline(TRADITIONAL_CHINESE_HELM)
+    assert out["ok"] is True and out["source"] == "game data"
+    text = out["text"]
+    assert "Item Class: Helmets\nRarity: Rare\n風暴之冠\nBrimmed Helm\n" in text
+    assert "Quality: +20% (augmented)" in text
+    assert "Armour: 240 (augmented)" in text
+    assert "+12% to Fire Resistance (rune)" in text
+    assert "+85 to maximum Life" in text
+    assert "+32% to Cold Resistance (fractured) — Unscalable Value" in text
+    assert text.endswith("Corrupted")
+
+    # 2-character CJK base types (e.g. '短弓') match inside Magic item headers
+    table = load_table("traditional_chinese")
+    assert table is not None
+    name, is_base = table.header_name("殘忍短弓")
+    assert is_base is True and "Shortbow" in name
+
+    # Non-CJK copies never even load the Traditional Chinese table
+    loaded: list[str] = []
+    import app.item_text_table as table_mod
+
+    orig_load = table_mod.load_table
+    monkeypatch.setattr(table_mod, "load_table", lambda lang="turkish": loaded.append(lang) or orig_load(lang))
+    assert item_translate.detect_language(SPANISH_HELM) == "spanish"
+    assert "traditional_chinese" not in loaded
+

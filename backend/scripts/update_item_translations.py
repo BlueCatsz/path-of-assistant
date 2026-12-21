@@ -58,6 +58,21 @@ EXTRA_LABELS = {
         "profanado": "desecrated",
         "fabricado": "crafted",
     },
+    "Traditional Chinese": {
+        "普通": "Normal",
+        "護甲": "Armour",
+        "固定": "implicit",
+        "符文": "rune",
+        "附魔": "enchant",
+        "破裂": "fractured",
+        "已破裂": "fractured",
+        "褻瀆": "desecrated",
+        "已褻瀆": "desecrated",
+        "工藝": "crafted",
+        "已工藝": "crafted",
+        "已強化": "augmented",
+        "強化": "augmented",
+    },
 }
 
 
@@ -143,7 +158,7 @@ def build(export: Path, language: str) -> dict:
             continue
         e, l = clean_game_text(str(a.get("Text") or "")), clean_game_text(str(b.get("Text") or ""))
         if e and l and e != l and "{" not in e and len(e) < 60:
-            labels.setdefault(l.rstrip(": ").strip(), e.rstrip(": ").strip())
+            labels.setdefault(l.rstrip(":： ").strip(), e.rstrip(":： ").strip())
 
     for loc, en in EXTRA_LABELS.get(language, {}).items():
         labels.setdefault(loc, en)
@@ -166,7 +181,8 @@ def main() -> None:
     ap.add_argument("--language", default="Turkish")
     args = ap.parse_args()
     data = build(args.export_dir, args.language)
-    out = DATA_DIR / f"item_text_{args.language.lower()}.json"
+    slug = "_".join(args.language.lower().split())
+    out = DATA_DIR / f"item_text_{slug}.json"
     out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(
         f"Wrote {out}: {len(data['stats'])} mod templates ({len(data['english_only_stats'])} English-only), {len(data['base_types'])} base types, "

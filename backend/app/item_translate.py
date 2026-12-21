@@ -215,14 +215,24 @@ def detect_language(item_text: str) -> str | None:
     table that knows the most lines when the header is missing or shared. Ties keep the first
     language alphabetically, so the result is stable. None when no table recognises the copy.
     """
-    from app.item_text_table import available_languages, load_table
+    from app.item_text_table import CJK_LANGUAGES, _CJK_RE, available_languages, load_table
 
     source = strip_advanced_headers(item_text)
     if not source or is_english_item(source):
         return None
-    languages = available_languages()
+    has_cjk = bool(_CJK_RE.search(source))
+    languages = [
+        lang for lang in available_languages()
+        if (lang in CJK_LANGUAGES) == has_cjk
+    ]
+    if not languages:
+        return None
     header_lines = [ln.strip() for ln in source.split(SECTION_SEP, 1)[0].split("\n") if ln.strip()][:2]
-    header_labels = [ln.split(":", 1)[0].strip().lower() for ln in header_lines if ":" in ln]
+    header_labels = [
+        re.split(r"[:：]", ln, maxsplit=1)[0].strip().lower()
+        for ln in header_lines
+        if ":" in ln or "：" in ln
+    ]
     candidates = languages
     if header_labels:
         header_matches = [

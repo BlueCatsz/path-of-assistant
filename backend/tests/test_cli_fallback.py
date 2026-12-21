@@ -184,3 +184,14 @@ def test_spanish_message_gets_explicit_spanish_reply_instruction():
     assert not agent._looks_spanish("bu yay iyi mi, ne alayım")
     assert "Turkish" in agent._language_directive("bu yay iyi mi, ne alayım")
     assert "Spanish" in agent._language_directive("¿cómo mejoro mi armadura con esta arma?")
+
+
+def test_language_directive_chinese_and_not_japanese():
+    assert agent._looks_chinese("這個頭盔適合我的流派嗎？") is True
+    assert agent._looks_chinese("这个头盔适合我的流派吗？") is True
+    assert agent._looks_chinese("このヘルメットは強いですか？") is False
+    assert agent._looks_chinese("is this helmet good?") is False
+    directive = agent._language_directive("這個頭盔適合我的流派嗎？")
+    assert "Chinese" in directive
+    assert "official PoE 2" in directive
+

@@ -41,7 +41,7 @@ RES_PATTERNS = {
     ),
 }
 
-ITEM_CLASS_PREFIXES = ("Item Class:", "Eşya Sınıfı:", "Clase de objeto:")
+ITEM_CLASS_PREFIXES = ("Item Class:", "Eşya Sınıfı:", "Clase de objeto:", "物品種類:", "物品種類：")
 RARITY_PREFIXES = (
     "Rarity:",
     "Nadirlik:",
@@ -50,6 +50,8 @@ RARITY_PREFIXES = (
     "Rareza:",
     "Raridade:",
     "Редкость:",
+    "稀有度:",
+    "稀有度：",
 )
 
 RARITY_NORMALIZE = {
@@ -67,6 +69,11 @@ RARITY_NORMALIZE = {
     "mágico": "Magic",
     "objetos monetarios": "Currency",
     "gema": "Gem",
+    "普通": "Normal",
+    "中": "Normal",
+    "魔法": "Magic",
+    "稀有": "Rare",
+    "傳奇": "Unique",
 }
 
 DEFENCE_PREFIX_MAP = {

@@ -493,3 +493,64 @@ def test_main_app_can_reach_the_overlay_window(monkeypatch):
     assert sent.json()["event"]["payload"] == {"command": "set_drawer_key", "payload": key}
     assert client.post("/api/overlay/command", json={"command": "quit"}).status_code == 200
     assert client.post("/api/overlay/command", json={"command": "format_disk"}).status_code == 422
+
+
+def test_compare_traditional_chinese_helmet_and_bow_end_to_end():
+    from app.item_compare import compare_item_against_build
+
+    zh_helm = (
+        "物品種類：頭部\r\n"
+        "稀有度：稀有\r\n"
+        "風暴之冠\r\n"
+        "邊緣之盔\r\n"
+        "--------\r\n"
+        "品質：+20%（已強化）\r\n"
+        "護甲值：240（已強化）\r\n"
+        "--------\r\n"
+        "插槽：S S\r\n"
+        "--------\r\n"
+        "物品等級：78\r\n"
+        "--------\r\n"
+        "+12%火焰抗性（符文）\r\n"
+        "--------\r\n"
+        "+85最大生命\r\n"
+        "+32%冰冷抗性（破裂）\r\n"
+    )
+    zh_bow = (
+        "物品種類：弓\n"
+        "稀有度：稀有\n"
+        "死亡之風\n"
+        "短弓\n"
+        "--------\n"
+        "物理傷害：60-110（已強化）\n"
+        "暴擊率：6.50%（已強化）\n"
+        "每秒攻擊次數：1.45（已強化）\n"
+        "--------\n"
+        "物品等級：80\n"
+    )
+    build = {
+        "equipment": [
+            {"slot": "helmet", "name": "Old Helm", "base_type": "Brimmed Helm", "rarity": "Rare", "mods": ["+30 to maximum Life"]},
+            {"slot": "mainHand", "name": "Old Bow", "base_type": "Shortbow", "rarity": "Rare", "mods": ["Adds 5 to 10 Physical Damage"]},
+        ]
+    }
+
+    helm_cmp = compare_item_against_build(zh_helm, build)
+    hc = helm_cmp["candidate"]
+    assert helm_cmp["matched_slot"] == "helmet"
+    assert hc["item_class"] == "Helmets"
+    assert hc["rarity"] == "Rare"
+    assert hc["defences"]["armour"] == 240
+    assert hc["quality"] == 20
+    assert hc["item_level"] == 78
+    assert hc["resistances"]["fire"] == 12
+    assert hc["resistances"]["cold"] == 32
+
+    bow_cmp = compare_item_against_build(zh_bow, build)
+    bc = bow_cmp["candidate"]
+    assert bow_cmp["matched_slot"] == "mainHand"
+    assert bc["item_class"] == "Bows"
+    assert bc["dps"]["physical_dps"] == 123.25
+    assert bc["dps"]["attacks_per_second"] == 1.45
+    assert bc["dps"]["critical_hit_chance_pct"] == 6.5
+

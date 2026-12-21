@@ -22,18 +22,20 @@ SECTION_SEP = "--------"
 # A displayed value: sign, number, and the optional advanced-copy roll range '52(28-56)'
 _VALUE = r"[+-]?\d+(?:\.\d+)?(?:\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\))?"
 _PLACEHOLDER_RE = re.compile(r"\{(\d*)(?::([^}]*))?\}")
-_LABEL_LINE_RE = re.compile(r"^([^:]+):\s*(.*)$")
+_LABEL_LINE_RE = re.compile(r"^([^:：]+)[:：]\s*(.*)$")
 _WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+CJK_LANGUAGES = frozenset({"traditional_chinese", "simplified_chinese", "chinese", "japanese", "korean"})
 # Tags the client appends to a mod line. They are printed in English on the Turkish client too
 # (like '(augmented)' on the property lines), so only these English spellings are recognised.
 MOD_TAGS = ("implicit", "rune", "enchant", "fractured", "desecrated", "crafted", "augmented")
 _TRAILING_TAGS_RE = re.compile(r"((?:\s*\((?:%s)\))+)\s*$" % "|".join(MOD_TAGS), re.IGNORECASE)
 # The advanced copy ends a fixed mod with '— Unscalable Value', in the client's language
-# (Spanish: '— Valor fijo', its own ClientStrings wording)
+# (Spanish: '— Valor fijo', Traditional Chinese: '— 無法變動的值')
 _UNSCALABLE_RE = re.compile(
-    r"\s+[—-]\s+(?:Unscalable Value|Ölçeklenemeyen Değer|Valor fijo)\s*$", re.IGNORECASE
+    r"\s+[—-]\s+(?:Unscalable Value|Ölçeklenemeyen Değer|Valor fijo|無法變動的值)\s*$", re.IGNORECASE
 )
-_TRAILING_PAREN_RE = re.compile(r"(?:\s*\([^()]+\))+\s*$")
+_TRAILING_PAREN_RE = re.compile(r"(?:\s*[(\uFF08][^()\uFF08\uFF09]+[)\uFF09])+\s*$")
 _UNSCALABLE_ENGLISH = " — Unscalable Value"
 # 'Attacks per Second: 1,29': a decimal comma has one or two digits after it, a thousands separator three
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d{1,2}(?!\d))")
@@ -57,7 +59,8 @@ def normalise_decimal_commas(text: str) -> str:
     for line in text.split("\n"):
         m = _LABEL_LINE_RE.match(line.strip())
         if m and "," in m.group(2):
-            head, sep, value = line.partition(":")
+            sep_char = ":" if ":" in line else "："
+            head, sep, value = line.partition(sep_char)
             line = head + sep + _DECIMAL_COMMA_RE.sub(".", value)
         out.append(line)
     return "\n".join(out)
@@ -154,6 +157,9 @@ class ItemTextTable:
         self._bases_by_length = sorted(
             ((_lower_same_length(k), v) for k, v in data.get("base_types", {}).items()), key=lambda kv: -len(kv[0])
         )
+        self._cjk_labels_by_length = sorted(
+            ((k, v) for k, v in self.labels.items() if _CJK_RE.search(k)), key=lambda kv: -len(kv[0])
+        )
 
     # -- pieces ---------------------------------------------------------------------------
     def _tags_to_english(self, line: str) -> str:
@@ -167,9 +173,11 @@ class ItemTextTable:
         def swap(mm: re.Match) -> str:
             word = mm.group(1).lower()
             hit = self.labels.get(word)
-            return f"({hit.lower()})" if hit and hit.lower() in MOD_TAGS else mm.group(0)
+            return f" ({hit.lower()})" if hit and hit.lower() in MOD_TAGS else mm.group(0)
 
-        return line[: m.start()] + re.sub(r"\(([^()]+)\)", swap, m.group(0))
+        head = line[: m.start()].rstrip()
+        tail = re.sub(r"\s*[(\uFF08]([^()\uFF08\uFF09]+)[)\uFF09]", swap, m.group(0))
+        return head + tail
 
     def mod_line(self, line: str) -> str | None:
         # Templates match a whole line, so a trailing '(implicit)' / '(rune)' tag is set aside
@@ -196,11 +204,32 @@ class ItemTextTable:
             nonlocal unknown
             word = m.group(0)
             hit = self.labels.get(word.lower())
-            if hit is None and word.lower() not in _ENGLISH_VALUE_WORDS:
-                unknown = True
-            return hit or word
+            if hit is not None:
+                return hit
+            if word.lower() in _ENGLISH_VALUE_WORDS:
+                return word
+            # CJK values can pack multiple labels without spaces (e.g. '等級65力量')
+            if _CJK_RE.search(word) and self._cjk_labels_by_length:
+                pos = 0
+                parts: list[str] = []
+                while pos < len(word):
+                    matched = False
+                    for loc, en in self._cjk_labels_by_length:
+                        if word.startswith(loc, pos):
+                            parts.append(en)
+                            pos += len(loc)
+                            matched = True
+                            break
+                    if not matched:
+                        unknown = True
+                        return word
+                return " ".join(parts)
+            unknown = True
+            return word
 
         out = _WORD_RE.sub(swap, value)
+        if "（" in out or "）" in out:
+            out = re.sub(r"\s*（", " (", out).replace("）", ")")
         return None if unknown else out
 
     def header_name(self, line: str) -> tuple[str, bool]:
@@ -212,7 +241,8 @@ class ItemTextTable:
             return self.words[low], False
         low = _lower_same_length(line)  # ``low`` is used to cut ``line``, so the positions must agree
         for loc, en in self._bases_by_length:  # magic items: affixes around the base name
-            if len(loc) > 3 and loc in low:
+            min_len = 2 if _CJK_RE.search(loc) else 4
+            if len(loc) >= min_len and loc in low:
                 start = low.index(loc)
                 return line[:start] + en + line[start + len(loc):], True
         return line, False
@@ -315,7 +345,7 @@ def available_languages() -> list[str]:
     return sorted(path.stem[len("item_text_"):] for path in DATA_DIR.glob("item_text_*.json"))
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=None)
 def load_table(language: str = "turkish") -> ItemTextTable | None:
     path = DATA_DIR / f"item_text_{language.lower()}.json"
     try:

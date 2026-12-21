@@ -301,7 +301,7 @@ def _tr_key(text: str) -> str:
     return (text or "").strip().lower().replace("\u0307", "").replace("ı", "i")
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=None)
 def _name_maps(table_ids: tuple[int, ...]) -> dict[str, dict[str, str]]:
     category: dict[str, str] = {}
     item: dict[str, str] = {}
@@ -314,8 +314,9 @@ def _name_maps(table_ids: tuple[int, ...]) -> dict[str, dict[str, str]]:
 
 def translate_game_mod(text: str) -> str | None:
     """'Maksimum cana +60' -> '+60 to maximum Life', using the client language's own templates."""
+    norm = (text or "").translate(str.maketrans("％＋－", "%+-"))
     # The client writes signed percentages as '%+30'; people often type '+%30'.
-    for variant in dict.fromkeys((text, text.replace("+%", "%+"), text.replace("-%", "%-"))):
+    for variant in dict.fromkeys((norm, norm.replace("+%", "%+"), norm.replace("-%", "%-"))):
         for table in _game_tables():
             english = table.mod_line(variant)
             if english and english != variant:
