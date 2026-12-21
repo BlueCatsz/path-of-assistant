@@ -531,6 +531,7 @@ export default function EquipmentPaperdoll({
         <ItemAdvicePopover
           key={advised.item.slot}
           item={advised.item}
+          rating={ratings[advised.item.slot]}
           box={advised.box}
           board={boardRef.current?.getBoundingClientRect()}
           sessionId={sessionId}

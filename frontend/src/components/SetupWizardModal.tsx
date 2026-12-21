@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Cpu,
   FileCode2,
   FolderCheck,
@@ -32,8 +34,8 @@ interface SetupWizardModalProps {
   sessionId: string | null;
   onClose: () => void;
   onBuildSynced: (build: MobalyticsBuild) => void;
-  onImportUrlOrCode: (source: string) => Promise<boolean>;
-  onOpenSettings: () => void;
+  onImportUrlOrCode: (source: string) => Promise<{ ok: boolean; error?: string }>;
+  onOpenSettings: (section?: "ai" | "price" | "general") => void;
   onStartFreshChat: () => void;
 }
 
@@ -58,6 +60,7 @@ export default function SetupWizardModal({
   const [guideUrl, setGuideUrl] = useState("");
   const [importingGuide, setImportingGuide] = useState(false);
   const [uploadingGuide, setUploadingGuide] = useState(false);
+  const [copiedPull, setCopiedPull] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const refreshStatus = useCallback(async (sid: string | null) => {
@@ -123,10 +126,13 @@ export default function SetupWizardModal({
     setError(null);
     setNotice(null);
     try {
-      if (await onImportUrlOrCode(value)) {
+      const res = await onImportUrlOrCode(value);
+      if (res.ok) {
         setGuideUrl("");
         setNotice("Full build imported.");
         await refreshStatus(sessionId);
+      } else {
+        setError(res.error || "Could not import this link or code.");
       }
     } finally {
       setImportingGuide(false);
@@ -387,17 +393,52 @@ export default function SetupWizardModal({
                 {status.ai.warning && (
                   <p className="mt-1.5 text-[11px] text-amber-300">{status.ai.warning}</p>
                 )}
+                {isLocal &&
+                  status.ai.recommended_local_models &&
+                  status.ai.recommended_local_models.length > 0 && (
+                    <div className="mt-2 space-y-1 rounded border border-[#2d1a1b] bg-[#11080a] p-2 text-[10px]">
+                      <div className="font-semibold text-[#dfba78]">
+                        {status.ai.available_models.length === 0
+                          ? "No local models installed — gaming-friendly picks:"
+                          : "Gaming-friendly local models (low stutter alongside PoE 2):"}
+                      </div>
+                      {status.ai.recommended_local_models.map((m) => {
+                        const cmd = `ollama pull ${m.id}`;
+                        return (
+                          <div key={m.id} className="flex items-center justify-between gap-2">
+                            <div className="min-w-0 truncate text-[#b8a7a1]" title={m.note}>
+                              <code className="text-[#f3dca4]">{m.id}</code> · {m.vram_gb} GB · {m.tier}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(cmd).then(() => {
+                                  setCopiedPull(cmd);
+                                  setTimeout(() => setCopiedPull(null), 1500);
+                                });
+                              }}
+                              className="inline-flex shrink-0 items-center gap-1 rounded border border-[#3a2224] px-1.5 py-0.5 text-[#c9bcb0] hover:border-[#b58a42]"
+                            >
+                              {copiedPull === cmd ? (
+                                <Check className="h-2.5 w-2.5 text-emerald-400" />
+                              ) : (
+                                <Copy className="h-2.5 w-2.5" />
+                              )}
+                              {copiedPull === cmd ? "Copied" : "Copy"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenSettings();
-                    }}
+                    onClick={() => onOpenSettings("ai")}
                     className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1 text-[#d1c5be] hover:border-[#c89b54]"
                   >
                     <Settings className="h-3 w-3" />
-                    Settings
+                    AI Settings
                   </button>
                   {vramLoaded && (
                     <button

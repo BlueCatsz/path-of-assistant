@@ -904,8 +904,74 @@ export interface ItemUpgrade {
   gain: number;
   mods: { type: "Prefix" | "Suffix"; lines: string[]; gain: number }[];
   compare: { label: string; now: number; target: number }[];
+  res_warnings?: string[];
   advice: { action: "now" | "wait"; level: number; text: string };
   trade_url: string | null;
+  weighted_trade_url?: string | null;
+}
+
+export interface FindBestLiveItem {
+  name: string;
+  price_amount: number | null;
+  price_currency: string;
+  gain: number;
+  gain_per_unit: number | null;
+  dps_before: number;
+  dps_after: number;
+  dps_pct?: number;
+  ehp_before: number;
+  ehp_after: number;
+  ehp_pct?: number;
+  spirit_before?: number;
+  spirit_after?: number;
+  spirit_unreserved_before?: number | null;
+  spirit_unreserved_after?: number | null;
+  res_cap_breaks: string[];
+  spirit_breaks?: string[];
+  attr_breaks?: string[];
+  has_break?: boolean;
+  helps_spirit_deficit?: boolean;
+  mods?: string[];
+  direct_trade_url: string;
+  seller: string;
+  whisper: string;
+}
+
+export interface FindBestLiveResult {
+  error?: string;
+  message?: string;
+  slot?: string;
+  current?: string;
+  query_source?: string;
+  min_weight?: number | null;
+  applied_constraints?: string[];
+  partial?: boolean;
+  budget_plan?: {
+    total_budget: number;
+    per_slot_cap: number;
+    currency: string;
+    note?: string;
+  };
+  weighted_trade_url?: string | null;
+  guide_slot?: GuideSlot | null;
+  evaluated_count?: number;
+  winner?: FindBestLiveItem | null;
+  runner_ups?: FindBestLiveItem[];
+  disclosure?: string;
+}
+
+export interface PobTradeQueryResult {
+  ok: boolean;
+  error?: string;
+  slot: string;
+  league?: string;
+  stat_count?: number;
+  min_weight?: number | null;
+  applied_constraints?: string[];
+  max_price?: number | null;
+  currency?: string | null;
+  status?: string;
+  url?: string;
 }
 
 async function postItemCheck(path: string, body: object) {
@@ -949,6 +1015,35 @@ export async function openTradeLink(e: { preventDefault: () => void }, url: stri
 /** The most helpful mods for one slot, or null when nothing is clearly better. */
 export async function findItemUpgrade(sessionId: string, slot: string): Promise<ItemUpgrade | null> {
   return (await postItemCheck("/api/item-upgrade", { session_id: sessionId, slot })).upgrade;
+}
+
+/** Direct deterministic PoB2 Trader live listing search & comparison (0 LLM tokens). */
+export async function findBestLiveUpgrade(
+  sessionId: string,
+  opts: {
+    slot: string;
+    total_budget: number;
+    currency: string;
+    weights?: string;
+    max_per_item?: number;
+    required_stats?: string[];
+  }
+): Promise<FindBestLiveResult> {
+  return postItemCheck("/api/item-find-best", { session_id: sessionId, ...opts });
+}
+
+/** Direct deterministic headless PoB2 TradeQueryGenerator H4sI URL builder (0 LLM tokens, 0 GGG API calls). */
+export async function generatePobTradeQuery(
+  sessionId: string,
+  opts: {
+    slot: string;
+    weights?: string;
+    max_price?: number;
+    currency?: string;
+    required_stats?: string[];
+  }
+): Promise<PobTradeQueryResult> {
+  return postItemCheck("/api/pob-trade-query", { session_id: sessionId, ...opts });
 }
 
 /** What a build guide file asks for in one slot, checked against the equipped item. */
@@ -1056,6 +1151,8 @@ export interface SetupStatus {
     base_url: string;
     context_profile: string;
     available_models: { id: string; label: string }[];
+    installed_count?: number;
+    recommended_local_models?: { id: string; vram_gb: number; tier: string; note: string }[];
     warning: string;
   };
   session: {

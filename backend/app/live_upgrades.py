@@ -5,17 +5,21 @@ shared rate-limit guard, and Cloudflare backoff. Never sends anything when live 
 checking is off.
 
 Instead of splurging a player's entire currency budget on one item, computes a smart
-per-slot cap (default 40% of ``total_budget``, tunable via ``max_per_item``), scores every
-fetched real listing with ``pob_engine.compare_item``, flags any resistance-cap breaks, and
-returns the #1 winning item with its exact price, PoB2 delta, gain-per-currency, and direct
-trade URL / whisper text.
+per-slot cap (default 40% of ``total_budget``, tunable via ``max_per_item``), enforces
+deterministic Spirit/Resistance constraints from ``pob_engine.audit_items``, generates
+PoB2's exact ``TradeQueryGenerator`` weighted query, fetches up to 2 pages (20 listings),
+scores every real listing with ``pob_engine.compare_item``, rejects Spirit/Res/Attribute
+breaks, and returns the #1 winning item with its exact price, PoB2 delta, gain-per-currency,
+and compact 1-item ``H4sI...`` buy link matching desktop PoB2 Trader.
 """
 
 from __future__ import annotations
 
+import copy
 import functools
 import json
 import math
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -25,7 +29,14 @@ from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
 from app.item_upgrades import RESIST_CAP, find_upgrades, score
 from app.pob_engine import pob_engine
 from app.tools import trade_price
-from app.tools.trade import HEADERS, TRADE_SEARCH_URL, build_trade_query, encode_pob_trade_url, load_trade_data
+from app.tools.trade import (
+    HEADERS,
+    TRADE_SEARCH_URL,
+    build_trade_query,
+    encode_pob_trade_url,
+    load_trade_data,
+    resolve_stat,
+)
 
 _PAPERDOLL_TO_POB = {v.lower(): k for k, v in POB_TO_PAPERDOLL_ALL_SETS.items()}
 _SLOT_ALIASES = {
@@ -81,6 +92,20 @@ _STAT_WEIGHT_ALIASES = {
     "movementspeed": "MovementSpeedMod",
 }
 
+_NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+_STAT_PREFIX_RE = re.compile(r"^(pseudo|explicit|implicit|fractured|crafted|enchant|rune|augment|desecrated|sanctum|skill):(.+)$", re.I)
+
+DEFAULT_PER_SLOT_SHARE = 0.40
+DEFAULT_MAX_CANDIDATES = 20
+MAX_ALLOWED_CANDIDATES = 20
+
+_RARITY_LABELS = {
+    0: "NORMAL",
+    1: "MAGIC",
+    2: "RARE",
+    3: "UNIQUE",
+}
+
 
 def resolve_pob_slot(slot: str | None) -> str:
     raw = (slot or "").strip()
@@ -118,6 +143,127 @@ def parse_stat_weights(raw: str | list[dict[str, Any]] | None) -> list[dict[str,
     return parsed or [{"stat": "TotalDPS", "weightMult": 1.0}]
 
 
+def compute_slot_constraints(audit: dict[str, Any] | None, pob_slot: str) -> list[dict[str, Any]]:
+    """Deterministically derive Spirit & elemental resistance floors when replacing ``pob_slot``."""
+    if not isinstance(audit, dict):
+        return []
+    base = audit.get("base") or {}
+    entry = next((s for s in (audit.get("slots") or []) if s.get("slot") == pob_slot), None)
+    if not entry or not isinstance(entry.get("without"), dict):
+        return []
+    without = entry["without"]
+    constraints: list[dict[str, Any]] = []
+
+    base_spirit = float(base.get("Spirit") or 0)
+    without_spirit = float(without.get("Spirit") or 0)
+    lost_spirit = round(base_spirit - without_spirit)
+    base_unres = base.get("SpiritUnreserved")
+    without_unres = without.get("SpiritUnreserved")
+    spirit_at_risk = (
+        (isinstance(base_unres, (int, float)) and base_unres <= 0)
+        or (isinstance(without_unres, (int, float)) and without_unres < 0)
+    )
+    if lost_spirit >= 10 and spirit_at_risk:
+        constraints.append(
+            {
+                "text": f"+{lost_spirit} to Spirit",
+                "stat_type": None,
+                "min": lost_spirit,
+                "reason": f"Keep current Spirit (+{lost_spirit})",
+            }
+        )
+
+    for key, label in (("FireResist", "Fire"), ("ColdResist", "Cold"), ("LightningResist", "Lightning")):
+        base_res = float(base.get(key) or 0)
+        without_res = float(without.get(key) or 0)
+        if base_res >= RESIST_CAP and without_res < RESIST_CAP:
+            need = int(math.ceil(RESIST_CAP - without_res))
+            if need > 0:
+                constraints.append(
+                    {
+                        "text": f"+{need}% to {label} Resistance",
+                        "stat_type": "pseudo",
+                        "min": need,
+                        "reason": f"Keep {label} Res capped (drops to {round(without_res)}% without slot)",
+                    }
+                )
+    return constraints
+
+
+def _resolve_required_stats(
+    req_items: list[dict[str, Any] | str],
+    stats_data: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """Resolve required stat specs into (single_id_and_mods, twin_count_groups, applied_labels).
+
+    Twin stat IDs (like PoE 2's ``# to Spirit`` returning 2 explicit IDs) MUST be placed in a
+    ``count (min: 1)`` group rather than an ``and`` group, which would match zero items.
+    """
+    required_mods: list[dict[str, Any]] = []
+    count_groups: list[dict[str, Any]] = []
+    applied: list[str] = []
+    seen_groups: set[tuple[str, ...]] = set()
+
+    for item in req_items:
+        if isinstance(item, dict):
+            raw_text = str(item.get("text") or "").strip()
+            stat_type = item.get("stat_type")
+            min_override = item.get("min")
+            reason = str(item.get("reason") or raw_text).strip()
+        else:
+            raw_text = str(item or "").strip()
+            stat_type = None
+            min_override = None
+            reason = raw_text
+        if not raw_text:
+            continue
+
+        prefix_match = _STAT_PREFIX_RE.match(raw_text)
+        if prefix_match and not stat_type:
+            stat_type = prefix_match.group(1).lower()
+            query_text = prefix_match.group(2).strip()
+        else:
+            query_text = raw_text
+
+        if min_override is not None:
+            min_val: float | int = min_override
+        else:
+            m = _NUMBER_RE.search(query_text)
+            if m:
+                parsed_num = float(m.group(0))
+                min_val = int(parsed_num) if parsed_num.is_integer() else parsed_num
+            else:
+                min_val = 1
+
+        resolved = resolve_stat(query_text, stats_data, stat_type=stat_type)
+        if "error" in resolved and stat_type == "pseudo":
+            resolved = resolve_stat(query_text, stats_data, stat_type=None)
+        if "error" in resolved:
+            continue
+
+        ids = list(dict.fromkeys(resolved.get("ids") or ([resolved["id"]] if resolved.get("id") else [])))
+        if not ids:
+            continue
+        key = tuple(ids)
+        if key in seen_groups:
+            continue
+        seen_groups.add(key)
+
+        if len(ids) == 1:
+            required_mods.append({"tradeId": ids[0], "value": min_val})
+        else:
+            count_groups.append(
+                {
+                    "type": "count",
+                    "value": {"min": 1},
+                    "filters": [{"id": sid, "value": {"min": min_val}} for sid in ids],
+                }
+            )
+        applied.append(reason)
+
+    return required_mods, count_groups, applied
+
+
 def _default_league_from_data(data: dict[str, Any], requested: str | None = None) -> str:
     if requested and requested.strip():
         return requested.strip()
@@ -145,10 +291,25 @@ async def generate_pob_trade_link(
     include_runes: bool = True,
     include_corrupted: bool = True,
     instant_buyout_only: bool = True,
+    required_stats: list[str] | None = None,
+    auto_constraints: bool = True,
+    audit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Generate the EXACT PoB2 ``TradeQueryGenerator`` query + compact gzipped trade2 URL."""
     pob_slot = resolve_pob_slot(slot)
     stat_weights = parse_stat_weights(weights)
+    data = await load_trade_data()
+    stats_data = data.get("stats") or []
+
+    req_specs: list[dict[str, Any] | str] = []
+    if auto_constraints:
+        slot_audit = audit if audit is not None else pob_engine.audit_items(build_xml)
+        req_specs.extend(compute_slot_constraints(slot_audit, pob_slot))
+    if required_stats:
+        req_specs.extend(required_stats)
+
+    required_mods, count_groups, applied_constraints = _resolve_required_stats(req_specs, stats_data)
+
     tq = pob_engine.trade_query(
         build_xml,
         pob_slot,
@@ -159,6 +320,7 @@ async def generate_pob_trade_link(
         include_runes=include_runes,
         include_corrupted=include_corrupted,
         trade_type_index=1 if instant_buyout_only else 2,
+        required_mods=required_mods or None,
     )
     if not tq or not tq.get("ok") or not isinstance(tq.get("query"), dict):
         return {
@@ -166,9 +328,10 @@ async def generate_pob_trade_link(
             "error": (tq or {}).get("error") or "pob_trade_query_failed",
             "slot": pob_slot,
         }
-    data = await load_trade_data()
-    resolved_league = _default_league_from_data(data, league)
     query_table = tq["query"]
+    if count_groups:
+        query_table.setdefault("stats", []).extend(count_groups)
+    resolved_league = _default_league_from_data(data, league)
     url = encode_pob_trade_url(resolved_league, query_table)
     return {
         "ok": True,
@@ -181,20 +344,10 @@ async def generate_pob_trade_link(
         "max_price": max_price,
         "currency": currency if max_price else None,
         "status": (query_table.get("status") or {}).get("option"),
+        "applied_constraints": applied_constraints,
         "url": url,
         "query": {"query": query_table, "sort": {"statgroup.0": "desc"}},
     }
-
-DEFAULT_PER_SLOT_SHARE = 0.40
-DEFAULT_MAX_CANDIDATES = 8
-MAX_ALLOWED_CANDIDATES = 10
-
-_RARITY_LABELS = {
-    0: "NORMAL",
-    1: "MAGIC",
-    2: "RARE",
-    3: "UNIQUE",
-}
 
 
 def listing_to_item_text(entry: dict[str, Any]) -> str:
@@ -260,12 +413,59 @@ def _extract_price(entry: dict[str, Any]) -> tuple[float | None, str]:
         return None, cur
 
 
-def _direct_item_url(league: str, entry: dict[str, Any], category: str | None) -> str:
-    """Build a direct trade2 search pinned to the winning listing's exact seller + price + name."""
+def _extract_listing_mods(entry: dict[str, Any], limit: int = 8) -> list[str]:
+    item = entry.get("item") if isinstance(entry.get("item"), dict) else {}
+    mods: list[str] = []
+    for mod_key in ("implicitMods", "enchantMods", "explicitMods", "fracturedMods", "desecratedMods"):
+        vals = item.get(mod_key)
+        if isinstance(vals, list):
+            for m in vals:
+                text = str(m).strip()
+                if text:
+                    mods.append(text)
+    return mods[:limit]
+
+
+def _direct_item_url(
+    league: str,
+    entry: dict[str, Any],
+    category: str | None,
+    query_table: dict[str, Any] | None = None,
+) -> str:
+    """Build a compact 1-item trade2 URL matching PoB2 desktop Trader (``TradeQuery.lua``).
+
+    Pins exact seller ``account``, exact ``price``, and (when the query uses weighted sum and
+    the listing includes ``weight``) pins ``stats[0].value`` to ``[floor(w)-1, round(w)+1]``.
+    """
     item = entry.get("item") if isinstance(entry.get("item"), dict) else {}
     listing = entry.get("listing") if isinstance(entry.get("listing"), dict) else {}
-    account = (listing.get("account") or {}).get("name") or ""
+    account = str((listing.get("account") or {}).get("name") or "").strip()
     amount, currency = _extract_price(entry)
+    listing_weight = listing.get("weight")
+
+    if isinstance(query_table, dict):
+        exact_query = copy.deepcopy(query_table)
+        stats = exact_query.get("stats")
+        if (
+            isinstance(stats, list)
+            and stats
+            and isinstance(stats[0], dict)
+            and stats[0].get("type") == "weight"
+            and isinstance(listing_weight, (int, float))
+            and not isinstance(listing_weight, bool)
+        ):
+            stats[0]["value"] = {
+                "min": math.floor(float(listing_weight)) - 1,
+                "max": round(float(listing_weight)) + 1,
+            }
+        filters = exact_query.setdefault("filters", {})
+        trade_filters = filters.setdefault("trade_filters", {}).setdefault("filters", {})
+        if account:
+            trade_filters["account"] = {"input": account}
+        if amount is not None and currency:
+            trade_filters["price"] = {"min": amount, "max": amount, "option": currency}
+        return encode_pob_trade_url(league, exact_query)
+
     query: dict[str, Any] = {"status": {"option": "any"}, "filters": {}}
     if item.get("name"):
         query["name"] = str(item["name"])
@@ -298,6 +498,26 @@ def _extract_res_cap_breaks(before: dict[str, Any], after: dict[str, Any]) -> li
     return breaks
 
 
+def _extract_spirit_breaks(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    b_unres = before.get("SpiritUnreserved")
+    a_unres = after.get("SpiritUnreserved")
+    if isinstance(b_unres, (int, float)) and isinstance(a_unres, (int, float)):
+        floor = min(0.0, float(b_unres))
+        if float(a_unres) < floor:
+            return [f"Spirit drops further: {round(b_unres)} -> {round(a_unres)} unreserved"]
+    return []
+
+
+def _extract_attr_breaks(after: dict[str, Any]) -> list[str]:
+    breaks: list[str] = []
+    for val_key, req_key, label in (("Str", "ReqStr", "Str"), ("Dex", "ReqDex", "Dex"), ("Int", "ReqInt", "Int")):
+        val = after.get(val_key)
+        req = after.get(req_key)
+        if isinstance(val, (int, float)) and isinstance(req, (int, float)) and val < req:
+            breaks.append(f"Short on {label}: {round(val)} / {round(req)} required")
+    return breaks
+
+
 async def find_best_live_upgrades(
     build_xml: str,
     *,
@@ -309,6 +529,9 @@ async def find_best_live_upgrades(
     max_candidates: int = DEFAULT_MAX_CANDIDATES,
     league: str | None = None,
     instant_buyout_only: bool = True,
+    required_stats: list[str] | None = None,
+    auto_constraints: bool = True,
+    guide_slot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Fetch real PoB2-weighted trade2 listings and rank them in headless PoB2 by gain per currency."""
     if not trade_price.price_check_enabled():
@@ -350,7 +573,7 @@ async def find_best_live_upgrades(
             return {"error": "no_upgrades_found", "message": "PoB2 found no worthwhile upgrade targets."}
         target = found[0]
 
-    # Prefer PoB2's exact TradeQueryGenerator (30+ weighted stat IDs + minWeight cutoff!).
+    # Prefer PoB2's exact TradeQueryGenerator (30+ weighted stat IDs + minWeight cutoff + auto constraints).
     pob_tq = await generate_pob_trade_link(
         build_xml,
         target["pob_slot"],
@@ -359,7 +582,11 @@ async def find_best_live_upgrades(
         currency=budget_currency,
         league=league,
         instant_buyout_only=instant_buyout_only,
+        required_stats=required_stats,
+        auto_constraints=auto_constraints,
+        audit=audit,
     )
+    applied_constraints: list[str] = []
     if pob_tq.get("ok"):
         link = {
             "url": pob_tq["url"],
@@ -369,6 +596,7 @@ async def find_best_live_upgrades(
         }
         query_source = "pob2_trade_query_generator"
         min_weight = pob_tq.get("min_weight")
+        applied_constraints = list(pob_tq.get("applied_constraints") or [])
     else:
         if not target.get("weighted_trade_spec"):
             return {
@@ -393,47 +621,82 @@ async def find_best_live_upgrades(
                 "message": "Could not map every weighted filter to official trade2 stat IDs; use the search link manually.",
             }
 
-    guard = trade_price.RateGuard(trade_price.STATE_PATH)
-    with guard.locked():
-        guard.load()
-        wait = max(guard.wait_needed("search", 1), guard.wait_needed("fetch", 1))
-        if wait > 0:
-            return {
-                "error": "rate_limited",
-                "retry_after_seconds": math.ceil(wait),
-                "weighted_trade_url": link.get("url"),
-                "message": f"Rate limit guard paused live lookup; try again in {trade_price.format_wait(wait)}.",
-            }
-        async with httpx.AsyncClient(headers=HEADERS, timeout=trade_price.REQUEST_TIMEOUT_SECONDS) as client:
-            guard.record_check()
-            s_url = trade_price.SEARCH_URL.format(league=quote(link["league"]))
-            srch, err = await trade_price._request(guard, "search", lambda: client.post(s_url, json=link["query"]), link)
-            if err:
-                return {**err, "weighted_trade_url": link.get("url")}
-            ids = [i for i in (srch.get("result") or []) if isinstance(i, str)][:cand_limit]
-            if not ids:
-                return {
-                    "slot": target["slot"],
-                    "current": target["current"],
-                    "budget_plan": {
-                        "total_budget": total_budget,
-                        "per_slot_cap": per_slot_cap,
-                        "currency": budget_currency,
-                    },
-                    "weighted_trade_url": link.get("url"),
-                    "winner": None,
-                    "runner_ups": [],
-                    "message": f"No live listings matched within {per_slot_cap:g} {budget_currency}. Try raising max_per_item or checking the weighted link.",
-                    "disclosure": trade_price.DISCLOSURE,
-                }
-            f_url = trade_price.FETCH_URL.format(ids=",".join(ids), query_id=quote(str(srch.get("id", ""))))
-            got, err = await trade_price._request(guard, "fetch", lambda: client.get(f_url), link)
-            if err:
-                return {**err, "weighted_trade_url": link.get("url")}
-            listings = [x for x in (got.get("result") or []) if isinstance(x, dict)]
+    query_table = (link.get("query") or {}).get("query") if isinstance(link.get("query"), dict) else None
+    guard = trade_price.GUARD
+    listings: list[dict[str, Any]] = []
+    partial = False
+    try:
+        async with trade_price._lock, trade_price._process_lock(guard):
+            guard.load()
+            try:
+                fetches_needed = math.ceil(cand_limit / trade_price.FETCH_BATCH)
+                wait = max(guard.wait_needed("search", 1), guard.wait_needed("fetch", fetches_needed))
+                if wait > 0:
+                    return {
+                        "error": "rate_limited",
+                        "retry_after_seconds": math.ceil(wait),
+                        "weighted_trade_url": link.get("url"),
+                        "applied_constraints": applied_constraints,
+                        "message": f"Rate limit guard paused live lookup; try again in {trade_price.format_wait(wait)}.",
+                    }
+                async with httpx.AsyncClient(headers=HEADERS, timeout=trade_price.REQUEST_TIMEOUT_SECONDS) as client:
+                    guard.record_check()
+                    s_url = trade_price.SEARCH_URL.format(league=quote(link["league"]))
+                    srch, err = await trade_price._request(
+                        guard, "search", lambda: client.post(s_url, json=link["query"]), link
+                    )
+                    if err:
+                        return {**err, "weighted_trade_url": link.get("url"), "applied_constraints": applied_constraints}
+                    ids = [i for i in (srch.get("result") or []) if isinstance(i, str)][:cand_limit]
+                    if not ids:
+                        return {
+                            "slot": target["slot"],
+                            "current": target["current"],
+                            "query_source": query_source,
+                            "min_weight": min_weight,
+                            "applied_constraints": applied_constraints,
+                            "budget_plan": {
+                                "total_budget": total_budget,
+                                "per_slot_cap": per_slot_cap,
+                                "currency": budget_currency,
+                            },
+                            "weighted_trade_url": link.get("url"),
+                            "guide_slot": guide_slot,
+                            "winner": None,
+                            "runner_ups": [],
+                            "message": (
+                                f"No live listings matched within {per_slot_cap:g} {budget_currency}. "
+                                "Try raising max_per_item or checking the weighted link."
+                            ),
+                            "disclosure": trade_price.DISCLOSURE,
+                        }
+                    query_id = quote(str(srch.get("id", "")))
+                    for start in range(0, len(ids), trade_price.FETCH_BATCH):
+                        if start > 0 and guard.wait_needed("fetch", 1) > 0:
+                            partial = True
+                            break
+                        batch_ids = ids[start : start + trade_price.FETCH_BATCH]
+                        f_url = trade_price.FETCH_URL.format(ids=",".join(batch_ids), query_id=query_id)
+                        got, err = await trade_price._request(guard, "fetch", lambda url=f_url: client.get(url), link)
+                        if err:
+                            if listings:
+                                partial = True
+                                break
+                            return {**err, "weighted_trade_url": link.get("url"), "applied_constraints": applied_constraints}
+                        batch = got.get("result") if isinstance(got, dict) else None
+                        listings.extend(x for x in (batch if isinstance(batch, list) else []) if isinstance(x, dict))
+            finally:
+                guard.save()
+    except trade_price.LockBusy:
+        return {
+            "error": "busy",
+            "weighted_trade_url": link.get("url"),
+            "applied_constraints": applied_constraints,
+            "message": "Another trade lookup is currently running. Try again in a few seconds.",
+        }
 
     category_opt = (
-        ((link.get("query") or {}).get("query") or {})
+        (query_table or {})
         .get("filters", {})
         .get("type_filters", {})
         .get("filters", {})
@@ -459,7 +722,28 @@ async def find_best_live_upgrades(
         price_amt, price_cur = _extract_price(entry)
         same_cur = price_cur == budget_currency and price_amt is not None and price_amt > 0
         gain_per_unit = round(gain / price_amt, 2) if same_cur else None
+
         res_breaks = _extract_res_cap_breaks(before_stats, after_stats)
+        spirit_breaks = _extract_spirit_breaks(before_stats, after_stats)
+        attr_breaks = _extract_attr_breaks(after_stats)
+        has_break = bool(res_breaks or spirit_breaks or attr_breaks)
+
+        dps_before = float(before_stats.get(dps_stat) or 0)
+        dps_after = float(after_stats.get(dps_stat) or 0)
+        ehp_before = float(before_stats.get("TotalEHP") or 0)
+        ehp_after = float(after_stats.get("TotalEHP") or 0)
+        dps_pct = round((dps_after / dps_before - 1) * 100, 1) if dps_before > 0 else 0.0
+        ehp_pct = round((ehp_after / ehp_before - 1) * 100, 1) if ehp_before > 0 else 0.0
+
+        sp_unres_b = before_stats.get("SpiritUnreserved")
+        sp_unres_a = after_stats.get("SpiritUnreserved")
+        helps_deficit = bool(
+            isinstance(sp_unres_b, (int, float))
+            and isinstance(sp_unres_a, (int, float))
+            and sp_unres_b < 0
+            and sp_unres_a > sp_unres_b
+        )
+
         item_obj = entry.get("item") if isinstance(entry.get("item"), dict) else {}
         listing_obj = entry.get("listing") if isinstance(entry.get("listing"), dict) else {}
         evaluated.append(
@@ -469,22 +753,35 @@ async def find_best_live_upgrades(
                 "price_currency": price_cur,
                 "gain": round(gain, 1),
                 "gain_per_unit": gain_per_unit,
-                "dps_before": round(float(before_stats.get(dps_stat) or 0)),
-                "dps_after": round(float(after_stats.get(dps_stat) or 0)),
-                "ehp_before": round(float(before_stats.get("TotalEHP") or 0)),
-                "ehp_after": round(float(after_stats.get("TotalEHP") or 0)),
+                "dps_before": round(dps_before),
+                "dps_after": round(dps_after),
+                "dps_pct": dps_pct,
+                "ehp_before": round(ehp_before),
+                "ehp_after": round(ehp_after),
+                "ehp_pct": ehp_pct,
+                "spirit_before": round(float(before_stats.get("Spirit") or 0)),
+                "spirit_after": round(float(after_stats.get("Spirit") or 0)),
+                "spirit_unreserved_before": round(float(sp_unres_b)) if isinstance(sp_unres_b, (int, float)) else None,
+                "spirit_unreserved_after": round(float(sp_unres_a)) if isinstance(sp_unres_a, (int, float)) else None,
                 "res_cap_breaks": res_breaks,
-                "direct_trade_url": _direct_item_url(link["league"], entry, category_opt),
+                "spirit_breaks": spirit_breaks,
+                "attr_breaks": attr_breaks,
+                "has_break": has_break,
+                "helps_spirit_deficit": helps_deficit,
+                "mods": _extract_listing_mods(entry),
+                "direct_trade_url": _direct_item_url(link["league"], entry, category_opt, query_table=query_table),
                 "seller": (listing_obj.get("account") or {}).get("name") or "",
                 "whisper": str(listing_obj.get("whisper") or ""),
             }
         )
 
-    # Prefer items that keep all elemental resistances capped AND maximize PoB2 gain per currency unit
+    # Prefer items with zero Res/Spirit/Attribute breaks, then highest PoB2 gain per currency unit.
+    # Tie-break toward items that actively improve a negative unreserved Spirit deficit.
     evaluated.sort(
         key=lambda r: (
-            len(r["res_cap_breaks"]) > 0,
+            r["has_break"],
             -(r["gain_per_unit"] if r["gain_per_unit"] is not None else -1e9),
+            not r["helps_spirit_deficit"],
             -r["gain"],
         )
     )
@@ -494,6 +791,8 @@ async def find_best_live_upgrades(
         "current": target["current"],
         "query_source": query_source,
         "min_weight": min_weight,
+        "applied_constraints": applied_constraints,
+        "partial": partial,
         "budget_plan": {
             "total_budget": total_budget,
             "per_slot_cap": per_slot_cap,
@@ -505,6 +804,7 @@ async def find_best_live_upgrades(
             ),
         },
         "weighted_trade_url": link.get("url"),
+        "guide_slot": guide_slot,
         "evaluated_count": len(evaluated),
         "winner": winner,
         "runner_ups": evaluated[1:4],

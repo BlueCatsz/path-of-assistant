@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   Github,
@@ -48,10 +51,18 @@ const IDLE_UPDATE: UpdateStatus = {
 
 interface SettingsModalProps {
   isOpen: boolean;
+  initialSection?: "ai" | "price" | "general";
+  returnLabel?: string;
   onClose: () => void;
 }
 
-export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
+const GAMING_LOCAL_MODELS = [
+  { id: "qwen2.5:3b", vram: "~2.5 GB", note: "8 GB GPUs — minimal impact alongside PoE 2" },
+  { id: "qwen2.5-coder:7b", vram: "~5.3 GB", note: "12–16 GB GPUs — best gaming-safe balance" },
+  { id: "qwen2.5-coder:14b", vram: "~9.0 GB", note: "16 GB+ GPUs — deeper reasoning (heavier VRAM)" },
+];
+
+export default function SettingsModal({ isOpen, initialSection, returnLabel, onClose }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -61,6 +72,8 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [restarting, setRestarting] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateResult | null>(null);
   const [unloadingVram, setUnloadingVram] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const aiSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -81,6 +94,12 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       cancelled = true;
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen && initialSection === "ai" && aiSectionRef.current) {
+      aiSectionRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }, [isOpen, initialSection, settings]);
 
   const cli = settings?.cli;
 
@@ -209,9 +228,19 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-[#4f2428] bg-[#0d0809] shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
         <div className="flex items-center justify-between border-b border-[#2a1618] px-5 py-4">
           <div className="flex items-center gap-2.5">
+            {returnLabel && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 rounded border border-[#5c4527] bg-[#1e140c] px-2 py-1 text-[11px] font-medium text-[#dfba78] transition hover:border-[#dfba78]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {returnLabel}
+              </button>
+            )}
             <Settings className="h-5 w-5 text-[#dfba78]" />
             <h2 className="font-display text-base font-semibold text-[#f3e9dc]">
-              {t("settings.title")}
+              {initialSection === "ai" ? "AI & Local GPU Settings" : t("settings.title")}
             </h2>
           </div>
           <button
@@ -255,7 +284,12 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             </div>
           </div>
           {cli && (
-            <div className="space-y-3 rounded border border-[#3a1e20] bg-[#090607] p-4">
+            <div
+              ref={aiSectionRef}
+              className={`space-y-3 rounded border bg-[#090607] p-4 ${
+                initialSection === "ai" ? "border-[#b58a42] ring-1 ring-[#b58a42]/40" : "border-[#3a1e20]"
+              }`}
+            >
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <label htmlFor="cli-provider" className="text-sm font-semibold text-[#f3e9dc]">
@@ -367,6 +401,47 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                       {unloadingVram ? "Unloading…" : "Unload VRAM"}
                     </button>
                   )}
+                </div>
+              )}
+              {(cli.provider === "ollama" || cli.fallback === "ollama") && (
+                <div className="space-y-1.5 border-t border-[#2b1718] pt-3 text-[11px]">
+                  <div className="font-semibold text-[#dfba78]">
+                    Recommended local models (fit alongside PoE 2)
+                  </div>
+                  <div className="space-y-1">
+                    {GAMING_LOCAL_MODELS.map((m) => {
+                      const cmd = `ollama pull ${m.id}`;
+                      return (
+                        <div
+                          key={m.id}
+                          className="flex items-center justify-between gap-2 rounded border border-[#2c191a] bg-[#120b0c] px-2 py-1"
+                        >
+                          <div className="min-w-0">
+                            <code className="text-[#f3dca4]">{m.id}</code>{" "}
+                            <span className="text-[#9c8985]">({m.vram}) — {m.note}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(cmd).then(() => {
+                                setCopiedCmd(cmd);
+                                setTimeout(() => setCopiedCmd(null), 1500);
+                              });
+                            }}
+                            title={`Copy: ${cmd}`}
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-[#3a2224] px-1.5 py-0.5 text-[10px] text-[#c9bcb0] hover:border-[#b58a42]"
+                          >
+                            {copiedCmd === cmd ? (
+                              <Check className="h-2.5 w-2.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="h-2.5 w-2.5" />
+                            )}
+                            {copiedCmd === cmd ? "Copied" : "Copy pull"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>

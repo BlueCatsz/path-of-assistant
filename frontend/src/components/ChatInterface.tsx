@@ -329,6 +329,8 @@ export default function ChatInterface() {
   const [overlayLaunching, setOverlayLaunching] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<"ai" | "price" | "general">("general");
+  const [returnToSetup, setReturnToSetup] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
 
   useEffect(() => {
@@ -783,9 +785,9 @@ export default function ChatInterface() {
     await importBuild(mobaUrl);
   };
 
-  const importBuild = async (source: string): Promise<boolean> => {
+  const importBuildWithError = async (source: string): Promise<{ ok: boolean; error?: string }> => {
     const clean = source.trim();
-    if (!clean || mobaLoading) return false;
+    if (!clean || mobaLoading) return { ok: false, error: "Paste a valid build URL or share code." };
     setMobaLoading(true);
     setMobaError(null);
     try {
@@ -812,13 +814,18 @@ export default function ChatInterface() {
         );
         setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
       }
-      return true;
+      return { ok: true };
     } catch (err) {
-      setMobaError(err instanceof Error ? err.message : "Could not import build.");
-      return false;
+      const msg = err instanceof Error ? err.message : "Could not import build.";
+      setMobaError(msg);
+      return { ok: false, error: msg };
     } finally {
       setMobaLoading(false);
     }
+  };
+
+  const importBuild = async (source: string): Promise<boolean> => {
+    return (await importBuildWithError(source)).ok;
   };
 
   const attachElement = (el: AttachedBuildElement) => {
@@ -2387,11 +2394,12 @@ export default function ChatInterface() {
               onUndo={handleUndoLocalChanges}
               onPrefill={prefillInput}
               onSuggestUpgrades={({ amount, currency }) => {
+                const cap = amount ? Math.max(1, Math.round(Number(amount) * 0.4 * 100) / 100) : null;
                 const budgetLine = amount
-                  ? `Total budget: ${amount} ${currency} (do NOT spend it all on 1 item — cap ~40% per slot for 2-3 efficient upgrades). First pick the best target slot(s) and smart \`--weights\` (e.g. \`TotalDPS:1.0\` for weapon DPS when res-capped, \`TotalEHP:1.0,TotalDPS:0.4\` for defence), then run \`pob-find-best --id <id> --total-budget ${amount} --currency ${currency} --weights "..."\` to compare real instant-buyout listings in PoB2 and pick ONE specific winning item + direct buy link; if Live price check is OFF, run \`pob-trade-query --id <id> --slot "<slot>" --weights "..." --max-price ${Math.max(1, Math.round(Number(amount) * 0.4 * 100) / 100)} --currency ${currency}\` for PoB2's exact H4sI trade link (filters out trash automatically).`
-                  : "Total budget: not set (ask me my currency budget if needed before recommending expensive items). Run `pob-upgrades --id <id> --limit 3`, pick smart `--weights` per slot, and call `pob-trade-query` for exact PoB2 H4sI trade links.";
+                  ? `Total budget: ${amount} ${currency} (~${cap} ${currency}/slot cap so you don't splurge on 1 item). Step 1: call \`pob-upgrades --id <id> --limit 3\` ONCE. Step 2: pick the top 1-2 weakest slots (prioritizing guide drift / Spirit / Res issues) and call \`pob-find-best --id <id> --total-budget ${amount} --currency ${currency} --slot "<slot>" --weights "..."\` (automatic Spirit/Res floor protection is ON; add \`--require-stat\` only if needed). If Live price check is OFF, call \`pob-trade-query --id <id> --slot "<slot>" --weights "..." --max-price ${cap} --currency ${currency}\` instead.`
+                  : "Total budget: not set. Call `pob-upgrades --id <id> --limit 3` ONCE, then call `pob-trade-query` for the top 1-2 slots (automatic Spirit/Res protection is ON).";
                 void sendMessage(
-                  `Suggest the highest-impact upgrades for my loaded build using context already loaded (do not re-list the full build). ${budgetLine} Also check the top 1-2 passive tree/skill/resistance fixes and flag any res-cap drops. Reply with a concise ranked plan.`
+                  `Suggest the highest-impact upgrades using context already loaded. ${budgetLine} Keep tool calls tight (2-3 max — do NOT call read_file or passive searches unless needed). Reply with a concise ranked plan + direct buy links + 1-line Spirit/Res fix.`
                 );
               }}
             />
@@ -2636,7 +2644,19 @@ export default function ChatInterface() {
         askAIDisabled={isStreaming}
       />
 
-      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal
+        isOpen={settingsOpen}
+        initialSection={settingsSection}
+        returnLabel={returnToSetup ? "Back to Setup" : undefined}
+        onClose={() => {
+          setSettingsOpen(false);
+          setSettingsSection("general");
+          if (returnToSetup) {
+            setReturnToSetup(false);
+            setSetupOpen(true);
+          }
+        }}
+      />
 
       <SetupWizardModal
         isOpen={setupOpen}
@@ -2659,8 +2679,13 @@ export default function ChatInterface() {
             setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
           }
         }}
-        onImportUrlOrCode={(source) => importBuild(source)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onImportUrlOrCode={(source) => importBuildWithError(source)}
+        onOpenSettings={(section) => {
+          setSetupOpen(false);
+          setSettingsSection(section || "ai");
+          setReturnToSetup(true);
+          setSettingsOpen(true);
+        }}
         onStartFreshChat={() => handleNewSessionInEnv(activeEnvKey, activeEnvTitle)}
       />
 

@@ -225,7 +225,9 @@ class ItemFindBestRequest(ItemRatingsRequest):
     slot: str | None = Field(default=None, max_length=40)
     weights: str | None = Field(default=None, max_length=200)
     max_per_item: float | None = Field(default=None, gt=0)
-    max_candidates: int = Field(default=8, ge=1, le=10)
+    max_candidates: int = Field(default=20, ge=1, le=20)
+    required_stats: list[str] | None = None
+    auto_constraints: bool = True
 
 
 class PobTradeQueryRequest(ItemRatingsRequest):
@@ -235,6 +237,8 @@ class PobTradeQueryRequest(ItemRatingsRequest):
     currency: str = Field(default="divine", max_length=32)
     max_level: int | None = Field(default=None, ge=1, le=100)
     instant_buyout_only: bool = True
+    required_stats: list[str] | None = None
+    auto_constraints: bool = True
 
 
 class GuideUploadRequest(BaseModel):
@@ -557,9 +561,21 @@ async def item_upgrades_endpoint(req: ItemUpgradesRequest):
 @app.post("/api/item-find-best")
 async def item_find_best_endpoint(req: ItemFindBestRequest):
     """Fetch live PoB2-weighted trade2 listings (opt-in), evaluate each in PoB2, return the #1 winner."""
-    from app.live_upgrades import find_best_live_upgrades
+    from app.live_upgrades import find_best_live_upgrades, resolve_pob_slot
+    from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
 
     build_xml = _session_build_xml(req.session_id)
+    guide_slot_info: dict[str, Any] | None = None
+    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
+    if session:
+        guide = session_store.get_guide(session)
+        if guide:
+            gv = guide_view(guide, session.get("loaded_build"), 0)
+            pob_slot = resolve_pob_slot(req.slot) if req.slot else ""
+            pd_slot = POB_TO_PAPERDOLL_ALL_SETS.get(pob_slot, req.slot or "")
+            if pd_slot and pd_slot in (gv.get("slots") or {}):
+                guide_slot_info = gv["slots"][pd_slot]
+
     return await find_best_live_upgrades(
         build_xml,
         total_budget=req.total_budget,
@@ -568,6 +584,9 @@ async def item_find_best_endpoint(req: ItemFindBestRequest):
         weights=req.weights,
         max_per_item=req.max_per_item,
         max_candidates=req.max_candidates,
+        required_stats=req.required_stats,
+        auto_constraints=req.auto_constraints,
+        guide_slot=guide_slot_info,
     )
 
 
@@ -585,6 +604,8 @@ async def pob_trade_query_endpoint(req: PobTradeQueryRequest):
         currency=req.currency,
         max_level=req.max_level,
         instant_buyout_only=req.instant_buyout_only,
+        required_stats=req.required_stats,
+        auto_constraints=req.auto_constraints,
     )
     res.pop("query", None)
     return res
@@ -641,6 +662,27 @@ async def setup_status_endpoint(session_id: str | None = Query(None, max_length=
                 f"Consider switching to '{larger}' in Settings."
             )
 
+    recommended_local_models = [
+        {
+            "id": "qwen2.5:3b",
+            "vram_gb": 2.5,
+            "tier": "8 GB GPU (alongside PoE 2)",
+            "note": "Fastest, minimal frame impact while playing.",
+        },
+        {
+            "id": "qwen2.5-coder:7b",
+            "vram_gb": 5.3,
+            "tier": "12–16 GB GPU (alongside PoE 2)",
+            "note": "Recommended gaming-safe balance for PoE 2 assistant.",
+        },
+        {
+            "id": "qwen2.5-coder:14b",
+            "vram_gb": 9.0,
+            "tier": "16 GB+ GPU (when PoE 2 isn't VRAM-bound)",
+            "note": "Stronger reasoning for complex build theorycrafting.",
+        },
+    ]
+
     guide_stages = (guide or {}).get("stages") or []
     return {
         "platform": sys.platform,
@@ -668,6 +710,8 @@ async def setup_status_endpoint(session_id: str | None = Query(None, max_length=
             "base_url": settings.ollama_base_url if provider == "ollama" else "",
             "context_profile": settings.context_profile,
             "available_models": available_models,
+            "installed_count": len(available_models),
+            "recommended_local_models": recommended_local_models,
             "warning": ai_warning,
         },
         "session": {
