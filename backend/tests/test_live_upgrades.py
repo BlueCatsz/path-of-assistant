@@ -426,3 +426,35 @@ def test_find_best_filters_downgrades_and_flags_marginal_overpriced(monkeypatch)
     assert res["winner"]["marginal_warning"] is not None
     assert "likely overpriced" in res["winner"]["marginal_warning"]
 
+
+def test_trim_query_complexity_preserves_constraints_and_top_weights():
+    qt = {
+        "status": {"option": "securable"},
+        "stats": [
+            {
+                "type": "weight",
+                "value": {"min": 10.0},
+                "filters": [{"id": f"explicit.stat_{i}", "value": {"weight": float(i)}} for i in range(1, 33)],
+            },
+            {"type": "and", "filters": [{"id": "pseudo.pseudo_total_cold_resistance", "value": {"min": 21}}]},
+            {"type": "not", "filters": []},
+            {
+                "type": "count",
+                "value": {"min": 1},
+                "filters": [
+                    {"id": "explicit.stat_3981240776", "value": {"min": 45}},
+                    {"id": "explicit.stat_2704225257", "value": {"min": 45}},
+                ],
+            },
+        ],
+    }
+    trimmed = live_upgrades._trim_query_complexity(qt, max_total_filters=24)
+    types = [g["type"] for g in trimmed["stats"]]
+    assert "not" not in types  # empty group removed
+    assert "and" in types and "count" in types  # Spirit & Res preserved
+    weight_filters = trimmed["stats"][0]["filters"]
+    assert len(weight_filters) == 21  # 24 - 1 (res) - 2 (spirit twin IDs)
+    assert weight_filters[0]["value"]["weight"] == 32.0
+    assert weight_filters[-1]["value"]["weight"] == 12.0
+    assert len(qt["stats"][0]["filters"]) == 32  # original untouched
+

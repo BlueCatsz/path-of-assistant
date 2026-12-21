@@ -340,6 +340,9 @@ async def generate_pob_trade_link(
         for key in ("mirrored", "corrupted"):
             if isinstance(mf.get(key), bool):
                 mf[key] = {"option": "true" if mf[key] else "false"}
+    # Keep total stat filters safely under GGG trade2's "Query is too complex" limit
+    # (drops empty groups & lowest-weight tail; never drops Spirit/Res constraints).
+    query_table = _trim_query_complexity(query_table, max_total_filters=24)
     base_min_weight = tq.get("min_weight")
     relax = max(0.75, min(1.0, float(weight_relax_factor or 1.0)))
     effective_min_weight = base_min_weight
@@ -445,6 +448,42 @@ def _extract_listing_mods(entry: dict[str, Any], limit: int = 8) -> list[str]:
                 if text:
                     mods.append(text)
     return mods[:limit]
+
+
+def _trim_query_complexity(query_table: dict[str, Any], *, max_total_filters: int = 24) -> dict[str, Any]:
+    """Keep a PoB2 weighted query under GGG trade2's 'Query is too complex' limit.
+
+    Drops empty and/not groups and trims only the lowest-weight tail from stats[0],
+    while preserving 100% of required Spirit/Res constraint groups intact.
+    """
+    trimmed = copy.deepcopy(query_table)
+    stats = trimmed.get("stats")
+    if not isinstance(stats, list) or not stats:
+        return trimmed
+    cleaned: list[dict[str, Any]] = []
+    for grp in stats:
+        if not isinstance(grp, dict):
+            continue
+        filters = grp.get("filters")
+        if grp.get("type") in ("and", "not") and not filters:
+            continue
+        cleaned.append(grp)
+    extra_count = sum(
+        len(g.get("filters") or [])
+        for g in cleaned
+        if g.get("type") != "weight"
+    )
+    weight_budget = max(12, max_total_filters - extra_count)
+    for grp in cleaned:
+        if grp.get("type") == "weight" and isinstance(grp.get("filters"), list):
+            if len(grp["filters"]) > weight_budget:
+                grp["filters"] = sorted(
+                    grp["filters"],
+                    key=lambda f: abs(float(((f.get("value") or {}).get("weight")) or 0.0)),
+                    reverse=True,
+                )[:weight_budget]
+    trimmed["stats"] = cleaned
+    return trimmed
 
 
 def _direct_item_url(
