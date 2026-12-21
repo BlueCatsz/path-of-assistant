@@ -3971,15 +3971,21 @@ async def _answer_chat_turn(
                 eval_xml_path = _snapshot_path(((stored_for_diff or {}).get("loaded_build") or {}).get("pob_xml_path"))
             if eval_xml_path is not None:
                 eval_xml = eval_xml_path.read_text(encoding="utf-8", errors="replace")
-            custom_diff = await asyncio.to_thread(
-                build_custom_tree_diff,
-                tree_directive,
-                loaded_build=loaded_build,
-                build_xml=eval_xml,
-            )
+            try:
+                custom_diff = await asyncio.to_thread(
+                    build_custom_tree_diff,
+                    tree_directive,
+                    loaded_build=loaded_build,
+                    build_xml=eval_xml,
+                )
+            except Exception as exc:  # noqa: BLE001 - the answer is already streamed; never fail the turn here
+                logger.warning("Could not resolve tree_diff directive: %s", exc)
+                custom_diff = None
             if custom_diff:
                 yield {"type": "tree_diff", "tree_diff": custom_diff}
-                final_answer = cleaned_answer
+            # The UI already hides the directive; never persist the raw JSON block either, or it is
+            # replayed to the model as history on the next turn (even when nothing resolved).
+            final_answer = cleaned_answer
 
     if trace_enabled:
         debug_trace.record_turn(

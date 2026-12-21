@@ -474,3 +474,33 @@ def test_headless_lua_strips_simplegraphic_directive_header(tmp_path: Path):
     lua = pob_worker.LuaJit(tmp_path)
     lua.run(snippet)
     assert lua.call("test_loaded", "poe2") == "ok:poe2"
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux") or pob_worker.find_luajit_library() is None,
+    reason="Requires Linux with libluajit-5.1 installed",
+)
+def test_headless_lua_strips_directive_after_utf8_bom_and_reports_clean_errors(tmp_path: Path):
+    """A BOM before `#@ SimpleGraphic` must not break loading; syntax errors must name Launch.lua."""
+    headless = (Path(__file__).resolve().parents[1] / "app" / "pob_engine" / "headless.lua").read_text(encoding="utf-8")
+    start = headless.index("local function _dofile_strip_directive(path)")
+    end = headless.index("_dofile_strip_directive(\"Launch.lua\")")
+    helper = headless[start:end]
+
+    bom_launch = tmp_path / "Launch.lua"
+    bom_launch.write_bytes(b"\xef\xbb\xbf#@ SimpleGraphic\r\nfunction bom_loaded(_) return 'bom-ok' end\r\n")
+    broken = tmp_path / "Broken.lua"
+    broken.write_text("#@ SimpleGraphic\nlocal x = = 1\n", encoding="utf-8")
+
+    lua = pob_worker.LuaJit(tmp_path)
+    lua.run(
+        helper
+        + f"_dofile_strip_directive([[{bom_launch}]])\n"
+        + "function load_broken(_)\n"
+        + f"  local ok, err = pcall(_dofile_strip_directive, [[{broken}]])\n"
+        + "  return tostring(err)\n"
+        + "end\n"
+    )
+    assert lua.call("bom_loaded", "") == "bom-ok"
+    err = lua.call("load_broken", "")
+    assert "Broken.lua:2:" in err and not err.startswith("[string"), err

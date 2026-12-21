@@ -40,6 +40,7 @@ import {
   waitForServerRestart,
 } from "@/lib/settings";
 import { UI_LANGUAGES, useI18n } from "@/lib/i18n";
+import { copyText } from "@/lib/clipboard";
 
 const IDLE_UPDATE: UpdateStatus = {
   state: "idle",
@@ -423,7 +424,11 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                           <button
                             type="button"
                             onClick={() => {
-                              navigator.clipboard?.writeText(cmd).then(() => {
+                              void copyText(cmd).then((ok) => {
+                                if (!ok) {
+                                  setError(`Could not copy. Run this in a terminal: ${cmd}`);
+                                  return;
+                                }
                                 setCopiedCmd(cmd);
                                 setTimeout(() => setCopiedCmd(null), 1500);
                               });

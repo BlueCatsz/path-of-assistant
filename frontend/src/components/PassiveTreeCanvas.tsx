@@ -84,6 +84,9 @@ export default function PassiveTreeCanvas({
   const [respecGoal, setRespecGoal] = useState<"no_loss" | "dps" | "ehp">("no_loss");
   const [followGuide, setFollowGuide] = useState<boolean>(true);
   const [analyzing, setAnalyzing] = useState(false);
+  // Latest session, so an analysis that finishes after the player switched chats is dropped.
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [analyzeMessage, setAnalyzeMessage] = useState<string | null>(null);
 
@@ -526,6 +529,7 @@ export default function PassiveTreeCanvas({
 
   const runRespecAnalysis = async () => {
     if (!sessionId || analyzing) return;
+    const requestedFor = sessionId;
     setAnalyzing(true);
     setAnalyzeError(null);
     setAnalyzeMessage(null);
@@ -537,6 +541,7 @@ export default function PassiveTreeCanvas({
         goal: respecGoal,
         follow_guide: followGuide,
       });
+      if (sessionIdRef.current !== requestedFor) return;
       if (!plan.ok) {
         setAnalyzeError(plan.error || "Could not analyze passive tree.");
         return;
@@ -816,22 +821,44 @@ export default function PassiveTreeCanvas({
                 <span className="rounded bg-[#1f150c] px-1.5 py-0.5 text-[10px] text-[#dfba78]">
                   {treeDiff.weapon_set_label}
                 </span>
-                <span className="rounded bg-emerald-950/70 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                  DPS {formatDeltaPct(treeDiff.dps_pct)}
-                </span>
-                <span className="rounded bg-sky-950/70 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
-                  EHP {formatDeltaPct(treeDiff.ehp_pct)}
-                </span>
+                {treeDiff.evaluated === false ? (
+                  <span className="rounded bg-[#2a1a12] px-1.5 py-0.5 text-[10px] text-amber-300">
+                    PoB2 stats unavailable
+                  </span>
+                ) : (
+                  <>
+                    <span className="rounded bg-emerald-950/70 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                      DPS {formatDeltaPct(treeDiff.dps_pct)}
+                    </span>
+                    <span className="rounded bg-sky-950/70 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                      EHP {formatDeltaPct(treeDiff.ehp_pct)}
+                    </span>
+                  </>
+                )}
                 <span className="text-[10px] text-[#a5928c]">
                   net {treeDiff.net_points >= 0 ? `+${treeDiff.net_points}` : treeDiff.net_points} pt
                 </span>
               </div>
+              {treeDiff.evaluated !== false && (
               <div className="mt-0.5 text-[10.5px] text-[#a89690] tabular-nums">
                 DPS {Math.round(treeDiff.before.dps).toLocaleString()} → {Math.round(treeDiff.after.dps).toLocaleString()} ·
                 EHP {Math.round(treeDiff.before.ehp).toLocaleString()} → {Math.round(treeDiff.after.ehp).toLocaleString()} ·
                 Spirit {treeDiff.before.spirit_unreserved} → {treeDiff.after.spirit_unreserved} ·
                 Res {treeDiff.after.fire_res}/{treeDiff.after.cold_res}/{treeDiff.after.lightning_res} (Chaos {treeDiff.after.chaos_res})
               </div>
+              )}
+              {treeDiff.warnings && treeDiff.warnings.length > 0 && (
+                <ul className="mt-1 space-y-0.5 text-[10.5px] text-amber-300">
+                  {treeDiff.warnings.map((w, i) => (
+                    <li key={i}>⚠ {w}</li>
+                  ))}
+                </ul>
+              )}
+              {treeDiff.unresolved && treeDiff.unresolved.length > 0 && (
+                <div className="mt-1 text-[10.5px] text-[#c9a3a0]">
+                  Not found on the tree: {treeDiff.unresolved.join(", ")}
+                </div>
+              )}
             </div>
             <button
               type="button"
