@@ -29,8 +29,8 @@ UPDATE_FLAG="${DATA_DIR}/update_pending.txt"
 
 mkdir -p "$DATA_DIR"
 
-# GUI desktop launchers often omit ~/.local/bin from PATH; include common CLI paths.
-for extra in "$HOME/.local/bin" "$HOME/.antigravity/bin" "$HOME/.opencode/bin" "$HOME/.cargo/bin" "/usr/local/bin"; do
+# GUI desktop launchers often omit ~/.local/bin and Homebrew from PATH; include common CLI paths.
+for extra in "$HOME/.local/bin" "$HOME/.antigravity/bin" "$HOME/.opencode/bin" "$HOME/.cargo/bin" "/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"; do
     if [ -d "$extra" ] && [[ ":$PATH:" != *":$extra:"* ]]; then
         PATH="${extra}:${PATH}"
     fi
@@ -105,17 +105,31 @@ except Exception:
 fi
 
 if [ "$OPEN_IN_APP_WINDOW" = "true" ]; then
-    for candidate in \
-        google-chrome google-chrome-stable \
-        chromium chromium-browser \
-        brave-browser brave \
-        microsoft-edge microsoft-edge-stable \
-        vivaldi vivaldi-stable; do
-        if command -v "$candidate" >/dev/null 2>&1; then
-            nohup "$candidate" "--app=${URL}" "--window-size=1180,820" >/dev/null 2>&1 </dev/null &
-            exit 0
-        fi
-    done
+    if [ "$(uname -s)" = "Darwin" ]; then
+        for app_bin in \
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" \
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" \
+            "/Applications/Chromium.app/Contents/MacOS/Chromium" \
+            "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"; do
+            if [ -x "$app_bin" ]; then
+                nohup "$app_bin" "--app=${URL}" "--window-size=1180,820" >/dev/null 2>&1 </dev/null &
+                exit 0
+            fi
+        done
+    else
+        for candidate in \
+            google-chrome google-chrome-stable \
+            chromium chromium-browser \
+            brave-browser brave \
+            microsoft-edge microsoft-edge-stable \
+            vivaldi vivaldi-stable; do
+            if command -v "$candidate" >/dev/null 2>&1; then
+                nohup "$candidate" "--app=${URL}" "--window-size=1180,820" >/dev/null 2>&1 </dev/null &
+                exit 0
+            fi
+        done
+    fi
 fi
 
 if command -v xdg-open >/dev/null 2>&1; then

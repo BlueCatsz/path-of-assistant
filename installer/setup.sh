@@ -62,13 +62,20 @@ die_msg() {
     exit 1
 }
 
-# Include common user CLI locations on PATH
-for extra in "$HOME/.local/bin" "$HOME/.antigravity/bin" "$HOME/.opencode/bin" "$HOME/.cargo/bin" "/usr/local/bin"; do
+# Include common user CLI and Homebrew locations on PATH
+for extra in "$HOME/.local/bin" "$HOME/.antigravity/bin" "$HOME/.opencode/bin" "$HOME/.cargo/bin" "/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"; do
     if [ -d "$extra" ] && [[ ":$PATH:" != *":$extra:"* ]]; then
         PATH="${extra}:${PATH}"
     fi
 done
 export PATH
+
+IS_MACOS=0
+OS_LABEL="Linux"
+if [ "$(uname -s)" = "Darwin" ]; then
+    IS_MACOS=1
+    OS_LABEL="macOS"
+fi
 
 check_python_candidate() {
     local py="$1"
@@ -89,7 +96,15 @@ find_python() {
 }
 
 detect_pkg_hint() {
-    local pkg_deb="$1" pkg_arch="$2" pkg_fed="$3"
+    local pkg_deb="$1" pkg_arch="$2" pkg_fed="$3" pkg_brew="${4:-$3}"
+    if [ "$IS_MACOS" -eq 1 ]; then
+        if command -v brew >/dev/null 2>&1; then
+            echo "brew install ${pkg_brew}"
+        else
+            echo "Install Homebrew (https://brew.sh), then run: brew install ${pkg_brew}"
+        fi
+        return 0
+    fi
     if command -v apt-get >/dev/null 2>&1; then
         echo "sudo apt update && sudo apt install -y ${pkg_deb}"
     elif command -v pacman >/dev/null 2>&1; then
@@ -104,6 +119,19 @@ detect_pkg_hint() {
 }
 
 find_luajit() {
+    if [ "$IS_MACOS" -eq 1 ]; then
+        for lib in \
+            /opt/homebrew/lib/libluajit-5.1.dylib \
+            /usr/local/lib/libluajit-5.1.dylib; do
+            [ -f "$lib" ] && return 0
+        done
+        if command -v brew >/dev/null 2>&1; then
+            local prefix
+            prefix="$(brew --prefix luajit 2>/dev/null || true)"
+            [ -n "$prefix" ] && [ -f "${prefix}/lib/libluajit-5.1.dylib" ] && return 0
+        fi
+        return 1
+    fi
     if command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q "libluajit-5.1"; then
         return 0
     fi
@@ -187,6 +215,58 @@ install_shortcuts() {
     ln -sf "${ROOT_DIR}/launch_app.sh" "$HOME/.local/bin/path-of-assistant"
     ln -sf "${ROOT_DIR}/stop_app.sh" "$HOME/.local/bin/path-of-assistant-stop"
 
+    if [ "$IS_MACOS" -eq 1 ]; then
+        local app_bundle="$HOME/Applications/Path of Assistant.app"
+        local macos_dir="${app_bundle}/Contents/MacOS"
+        local res_dir="${app_bundle}/Contents/Resources"
+        mkdir -p "$macos_dir" "$res_dir"
+
+        cat > "${macos_dir}/PathOfAssistant" <<EOF
+#!/usr/bin/env bash
+exec "${ROOT_DIR}/launch_app.sh" "\$@"
+EOF
+        chmod +x "${macos_dir}/PathOfAssistant"
+
+        local icon_key=""
+        local png_icon="${ROOT_DIR}/assets/poe2-oracle.png"
+        if [ -f "$png_icon" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+            local iconset_dir
+            iconset_dir="$(mktemp -d "${TMPDIR:-/tmp}/poa-icon.XXXXXX")/AppIcon.iconset"
+            mkdir -p "$iconset_dir"
+            for sz in 16 32 128 256 512; do
+                sips -z "$sz" "$sz" "$png_icon" --out "${iconset_dir}/icon_${sz}x${sz}.png" >/dev/null 2>&1 || true
+            done
+            if iconutil -c icns "$iconset_dir" -o "${res_dir}/AppIcon.icns" >/dev/null 2>&1; then
+                icon_key=$'    <key>CFBundleIconFile</key>\n    <string>AppIcon</string>'
+            fi
+            rm -rf "$(dirname "$iconset_dir")"
+        fi
+
+        cat > "${app_bundle}/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Path of Assistant</string>
+    <key>CFBundleDisplayName</key>
+    <string>Path of Assistant</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.ariftahab.path-of-assistant</string>
+    <key>CFBundleExecutable</key>
+    <string>PathOfAssistant</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSUIElement</key>
+    <true/>
+${icon_key}
+</dict>
+</plist>
+EOF
+        ok_msg "Created ~/Applications/Path of Assistant.app and ~/.local/bin/path-of-assistant."
+        return 0
+    fi
+
     local apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     local icon_path="${ROOT_DIR}/assets/poe2-oracle.png"
     mkdir -p "$apps_dir"
@@ -211,10 +291,10 @@ EOF
 # --- Main Setup Flow ---
 
 echo "=================================================="
-echo "  Path of Assistant - Linux Setup"
+echo "  Path of Assistant - ${OS_LABEL} Setup"
 echo "=================================================="
 info_msg "Install folder: ${ROOT_DIR}"
-log_msg "Starting Linux setup in ${ROOT_DIR}"
+log_msg "Starting ${OS_LABEL} setup in ${ROOT_DIR}"
 
 # [1/5] Python 3.11+
 step_msg "1/5" "Checking Python 3.11+..."
@@ -229,7 +309,7 @@ PYTHON_EXE=""
 if [ "$VENV_HEALTHY" -eq 0 ]; then
     PYTHON_EXE="$(find_python || true)"
     if [ -z "$PYTHON_EXE" ]; then
-        HINT="$(detect_pkg_hint "python3 python3-venv python3-pip" "python" "python3 python3-pip")"
+        HINT="$(detect_pkg_hint "python3 python3-venv python3-pip" "python" "python3 python3-pip" "python@3.12")"
         die_msg "Python 3.11 or newer was not found." "Install Python 3.11+ and re-run setup:\n  ${HINT}"
     fi
     PY_VER="$("$PYTHON_EXE" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")')"
@@ -260,7 +340,7 @@ fi
 if find_luajit; then
     ok_msg "LuaJIT (libluajit-5.1) found — PoB2 calc engine ready (Item Ratings, Upgrades, exact DPS swaps)."
 else
-    LUA_HINT="$(detect_pkg_hint "libluajit-5.1-2" "luajit" "luajit")"
+    LUA_HINT="$(detect_pkg_hint "libluajit-5.1-2" "luajit" "luajit" "luajit")"
     warn_msg "Optional: LuaJIT (libluajit-5.1) not found. PoB2 Item Ratings / Upgrades / character DPS swap need it:"
     info_msg "  ${LUA_HINT}"
 fi

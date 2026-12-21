@@ -1,13 +1,15 @@
-"""Build Windows & Linux release assets for Path of Assistant:
+"""Build Windows, Linux & macOS release assets for Path of Assistant:
 
 1. dist/PathOfAssistant-win.zip       (app files + prebuilt frontend/out, used by the in-app updater)
 2. dist/PathOfAssistant-Setup.exe     (one-click Inno Setup installer, when ISCC.exe is available)
 3. dist/PathOfAssistant-linux.tar.gz  (Linux bundle + prebuilt frontend/out with executable .sh scripts)
+4. dist/PathOfAssistant-macos.tar.gz  (macOS bundle + prebuilt frontend/out with executable .sh scripts)
 
 Usage:
     python installer/build_release.py                      # builds assets for the current OS
     python installer/build_release.py --platform linux     # builds PathOfAssistant-linux.tar.gz
-    python installer/build_release.py --platform all       # builds both Windows and Linux archives
+    python installer/build_release.py --platform macos     # builds PathOfAssistant-macos.tar.gz
+    python installer/build_release.py --platform all       # builds Windows, Linux and macOS archives
     python installer/build_release.py --build-frontend     # builds frontend/out first
     python installer/build_release.py --require-inno       # fail if Inno Setup (ISCC.exe) is missing
 """
@@ -31,6 +33,7 @@ STAGE_ROOT = DIST_DIR / "stage"
 BUNDLE_TOP_DIR = "PathOfAssistant"
 ZIP_NAME = "PathOfAssistant-win.zip"
 TAR_NAME = "PathOfAssistant-linux.tar.gz"
+MACOS_TAR_NAME = "PathOfAssistant-macos.tar.gz"
 
 sys.path.insert(0, str(ROOT / "backend"))
 from app.updater import is_protected_path  # noqa: E402
@@ -197,9 +200,9 @@ def create_zip(stage_dir: Path) -> Path:
     return zip_path
 
 
-def create_tar_gz(stage_dir: Path) -> Path:
+def create_tar_gz(stage_dir: Path, tar_name: str = TAR_NAME) -> Path:
     DIST_DIR.mkdir(parents=True, exist_ok=True)
-    tar_path = DIST_DIR / TAR_NAME
+    tar_path = DIST_DIR / tar_name
     if tar_path.exists():
         tar_path.unlink()
 
@@ -255,11 +258,16 @@ def compile_inno(iscc_path: str, version: str, stage_dir: Path) -> Path:
 
 
 def main() -> int:
-    default_platform = "windows" if sys.platform == "win32" else "linux"
+    if sys.platform == "win32":
+        default_platform = "windows"
+    elif sys.platform == "darwin":
+        default_platform = "macos"
+    else:
+        default_platform = "linux"
     parser = argparse.ArgumentParser(description="Build Path of Assistant release assets.")
     parser.add_argument(
         "--platform",
-        choices=("windows", "linux", "all"),
+        choices=("windows", "linux", "macos", "all"),
         default=default_platform,
         help=f"Target release assets to build (default: {default_platform}).",
     )
@@ -278,9 +286,14 @@ def main() -> int:
     print(f"Staged {len(staged_files)} files into {stage_dir}")
 
     if args.platform in ("linux", "all"):
-        tar_path = create_tar_gz(stage_dir)
+        tar_path = create_tar_gz(stage_dir, TAR_NAME)
         tar_mb = tar_path.stat().st_size / (1024 * 1024)
         print(f"Created {tar_path} ({tar_mb:.2f} MB)")
+
+    if args.platform in ("macos", "all"):
+        macos_tar_path = create_tar_gz(stage_dir, MACOS_TAR_NAME)
+        macos_tar_mb = macos_tar_path.stat().st_size / (1024 * 1024)
+        print(f"Created {macos_tar_path} ({macos_tar_mb:.2f} MB)")
 
     if args.platform in ("windows", "all"):
         zip_path = create_zip(stage_dir)
