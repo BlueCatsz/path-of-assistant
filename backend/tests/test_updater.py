@@ -247,6 +247,7 @@ def test_trigger_restart_checks_flag_platform_and_spawns_launcher(tmp_path, monk
     monkeypatch.setattr(updater, "_last_restart_ts", 0.0)
     spawned.clear()
     monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(updater.shutil, "which", lambda name: name)
     assert updater.can_restart(tmp_path) is True
     res = updater.trigger_restart(tmp_path)
     assert res["status"] == "restarting" and res["target_version"] == "1.8.2"
