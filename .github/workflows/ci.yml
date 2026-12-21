@@ -71,4 +71,12 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: ""
           NEXT_TELEMETRY_DISABLED: "1"
-        run: npm run build
+        # next/font/google downloads Cinzel / Plus Jakarta Sans / JetBrains Mono at build
+        # time; a flaky response from Google fails the build, so retry before failing.
+        run: |
+          for attempt in 1 2 3; do
+            npm run build && exit 0
+            echo "::warning::next build failed (attempt $attempt), retrying"
+            sleep 20
+          done
+          exit 1
