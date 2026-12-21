@@ -340,9 +340,9 @@ async def generate_pob_trade_link(
         for key in ("mirrored", "corrupted"):
             if isinstance(mf.get(key), bool):
                 mf[key] = {"option": "true" if mf[key] else "false"}
-    # Keep total stat filters safely under GGG trade2's "Query is too complex" limit
+    # Keep total stat filters safely under GGG trade2's unauthenticated "Query is too complex" limit
     # (drops empty groups & lowest-weight tail; never drops Spirit/Res constraints).
-    query_table = _trim_query_complexity(query_table, max_total_filters=24)
+    query_table = _trim_query_complexity(query_table, max_total_filters=16)
     base_min_weight = tq.get("min_weight")
     relax = max(0.75, min(1.0, float(weight_relax_factor or 1.0)))
     effective_min_weight = base_min_weight
@@ -369,6 +369,8 @@ async def generate_pob_trade_link(
         "currency": currency if max_price else None,
         "status": (query_table.get("status") or {}).get("option"),
         "applied_constraints": applied_constraints,
+        "sort_hint": _SORT_HINT,
+        "paste_tip": _PASTE_TIP,
         "url": url,
         "query": {"query": query_table, "sort": {"statgroup.0": "desc"}},
     }
@@ -450,7 +452,11 @@ def _extract_listing_mods(entry: dict[str, Any], limit: int = 8) -> list[str]:
     return mods[:limit]
 
 
-def _trim_query_complexity(query_table: dict[str, Any], *, max_total_filters: int = 24) -> dict[str, Any]:
+_SORT_HINT = "On the trade page, click 'Sum' at the bottom to sort by highest Weighted Sum."
+_PASTE_TIP = "PoE's Copy Item text doesn't include price — add the price (e.g. '4 div') next to each pasted item so I can compare value per divine."
+
+
+def _trim_query_complexity(query_table: dict[str, Any], *, max_total_filters: int = 16) -> dict[str, Any]:
     """Keep a PoB2 weighted query under GGG trade2's 'Query is too complex' limit.
 
     Drops empty and/not groups and trims only the lowest-weight tail from stats[0],
@@ -473,7 +479,7 @@ def _trim_query_complexity(query_table: dict[str, Any], *, max_total_filters: in
         for g in cleaned
         if g.get("type") != "weight"
     )
-    weight_budget = max(12, max_total_filters - extra_count)
+    weight_budget = max(8, max_total_filters - extra_count)
     for grp in cleaned:
         if grp.get("type") == "weight" and isinstance(grp.get("filters"), list):
             if len(grp["filters"]) > weight_budget:
@@ -686,6 +692,7 @@ async def find_best_live_upgrades(
     query_table = (link.get("query") or {}).get("query") if isinstance(link.get("query"), dict) else None
     guard = trade_price.GUARD
     listings: list[dict[str, Any]] = []
+    sorted_trade_url: str | None = None
     partial = False
     try:
         async with trade_price._lock, trade_price._process_lock(guard):
@@ -708,7 +715,16 @@ async def find_best_live_upgrades(
                         guard, "search", lambda: client.post(s_url, json=link["query"]), link
                     )
                     if err:
-                        return {**err, "weighted_trade_url": link.get("url"), "applied_constraints": applied_constraints}
+                        return {
+                            **err,
+                            "weighted_trade_url": link.get("url"),
+                            "sort_hint": _SORT_HINT,
+                            "paste_tip": _PASTE_TIP,
+                            "applied_constraints": applied_constraints,
+                        }
+                    query_id = quote(str(srch.get("id", "")))
+                    if query_id:
+                        sorted_trade_url = f"https://www.pathofexile.com/trade2/search/poe2/{quote(link['league'])}/{query_id}"
                     ids = [i for i in (srch.get("result") or []) if isinstance(i, str)][:cand_limit]
                     if not ids:
                         retry_options: list[dict[str, Any]] = []
@@ -754,7 +770,7 @@ async def find_best_live_upgrades(
                             ),
                             "disclosure": trade_price.DISCLOSURE,
                         }
-                    query_id = quote(str(srch.get("id", "")))
+                    query_id = query_id or quote(str(srch.get("id", "")))
                     for start in range(0, len(ids), trade_price.FETCH_BATCH):
                         if start > 0 and guard.wait_needed("fetch", 1) > 0:
                             partial = True
@@ -931,6 +947,9 @@ async def find_best_live_upgrades(
             ),
         },
         "weighted_trade_url": link.get("url"),
+        "sorted_trade_url": sorted_trade_url,
+        "sort_hint": None if sorted_trade_url else _SORT_HINT,
+        "paste_tip": _PASTE_TIP,
         "guide_slot": guide_slot,
         "evaluated_count": len(evaluated),
         "winner": winner,

@@ -319,6 +319,7 @@ def test_find_best_live_upgrades_uses_shared_lock_fetches_20_and_ranks_safely(mo
     assert res["winner"]["name"] == "Item 1 Gold Amulet"
     assert res["winner"]["has_break"] is False
     assert res["winner"]["helps_spirit_deficit"] is True
+    assert res["sorted_trade_url"] == "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/qid"
     assert "/H4sI" in res["winner"]["direct_trade_url"]
     decoded = _decode_pob_url(res["winner"]["direct_trade_url"])
     assert decoded["filters"]["trade_filters"]["filters"]["account"] == {"input": "seller_1"}
@@ -448,13 +449,13 @@ def test_trim_query_complexity_preserves_constraints_and_top_weights():
             },
         ],
     }
-    trimmed = live_upgrades._trim_query_complexity(qt, max_total_filters=24)
+    trimmed = live_upgrades._trim_query_complexity(qt, max_total_filters=16)
     types = [g["type"] for g in trimmed["stats"]]
     assert "not" not in types  # empty group removed
     assert "and" in types and "count" in types  # Spirit & Res preserved
     weight_filters = trimmed["stats"][0]["filters"]
-    assert len(weight_filters) == 21  # 24 - 1 (res) - 2 (spirit twin IDs)
+    assert len(weight_filters) == 13  # 16 - 1 (res) - 2 (spirit twin IDs)
     assert weight_filters[0]["value"]["weight"] == 32.0
-    assert weight_filters[-1]["value"]["weight"] == 12.0
+    assert weight_filters[-1]["value"]["weight"] == 20.0
     assert len(qt["stats"][0]["filters"]) == 32  # original untouched
 
