@@ -45,6 +45,11 @@ def normalize_base_url(base_url: str) -> str:
     raw = (base_url or "http://127.0.0.1:11434/v1").strip().rstrip("/")
     if not raw:
         raw = "http://127.0.0.1:11434/v1"
+    # Users often paste a full endpoint from docs; reduce it back to the server base.
+    for suffix in ("/chat/completions", "/completions", "/models", "/api/chat", "/api/generate", "/api/tags"):
+        if raw.lower().endswith(suffix):
+            raw = raw[: -len(suffix)].rstrip("/")
+            break
     if raw.endswith("/v1"):
         return raw
     if raw.endswith("/api"):
@@ -427,6 +432,29 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
         return {"error": "tool_failed", "message": str(exc)}
 
 
+def _tool_call_index(tc: dict[str, Any], acc: dict[int, dict[str, Any]]) -> int:
+    """Slot for one streamed tool-call delta.
+
+    OpenAI streams fragments of each call under a stable integer ``index``. Some compatible servers
+    send ``"index": null`` (which used to crash the turn) or omit it and send each call whole: a delta
+    that carries a new ``id`` or a fresh function name then starts its own slot instead of being glued
+    onto the previous call (``poe2_tree_searchpoe2_wiki_search``).
+    """
+    raw = tc.get("index")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str) and raw.strip().isdigit():
+        return int(raw.strip())
+    if not acc:
+        return 0
+    last = max(acc)
+    prev = acc[last]
+    fn = tc.get("function") or {}
+    new_id = tc.get("id") and prev.get("id") and tc.get("id") != prev.get("id")
+    new_name = bool(fn.get("name")) and bool(prev["function"].get("name"))
+    return last + 1 if (new_id or new_name) else last
+
+
 def _is_tools_unsupported_error(status_code: int, body: str) -> bool:
     if status_code not in (400, 422):
         return False
@@ -519,7 +547,9 @@ async def run_ollama_turn(
                                 yield {"type": "token", "text": content}
 
                             for tc in delta.get("tool_calls") or []:
-                                idx = int(tc.get("index", 0))
+                                if not isinstance(tc, dict):
+                                    continue
+                                idx = _tool_call_index(tc, tool_calls_acc)
                                 acc = tool_calls_acc.setdefault(
                                     idx,
                                     {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
