@@ -163,11 +163,12 @@ Once registered and restarted, test it in your AI client by asking:
 
 ## 5. Optional: Side-by-Side Headless PoB2 Optimizer (`juddisjudd/pob-mcp`)
 
-Path of Assistant already includes its own built-in LuaJIT `pob_engine` for exact item swaps, item audits, mod trials, and gem lists. If you also want MCP-driven interactive PoB2 build editing (`allocate_nodes`, `set_config`, `compare_builds`, `export_build`, and greedy `optimize_build` search), you can run the MIT-licensed [`juddisjudd/pob-mcp`](https://github.com/juddisjudd/pob-mcp) server side-by-side alongside `poe2-oracle`.
+Path of Assistant already includes its own built-in LuaJIT `pob_engine` for exact item swaps, item audits, mod trials, and gem lists. If you also want MCP-driven interactive PoB2 build editing (`alloc_node` / `dealloc_node`, `set_config`, `compare_builds`, `export_build`, and greedy `optimize_build` search), you can run the MIT-licensed [`juddisjudd/pob-mcp`](https://github.com/juddisjudd/pob-mcp) server side-by-side alongside `poe2-oracle`.
 
 - **License:** MIT (no commercial or regional/EU restrictions; includes PoB Community MIT notice for `lua/pob_bridge.lua`).
-- **Trade API safety:** `pob-mcp` makes zero trade API calls and uses only PoB2's local unique database and headless LuaJIT engine.
-- **Prerequisites:** `luajit`, `uv` (or Python 3.12+ venv), `zlib`, and a local Path of Building 2 install or checkout (for example `<USER_HOME>/.local/share/RustyPathOfBuilding2` on Linux).
+- **Status:** the upstream repository was archived (read-only) on Dec 1, 2026. It still works as documented, but it won't get fixes for future PoB2 or league changes.
+- **Trade API safety:** its item and jewel search uses only PoB2's local database and does not check trade-site prices. It only reads from your PoB2 install folder and never writes to it.
+- **Prerequisites:** `luajit`, `uv` (or a Python 3.12+ venv with `pip install -e .`), and a local Path of Building 2 install or checkout (for example `<USER_HOME>/.local/share/RustyPathOfBuilding2` on Linux). `zlib` is optional: without it, build codes and Timeless Jewel calculations don't work, but XML load/export does.
 
 ```json
 {
@@ -187,4 +188,4 @@ Path of Assistant already includes its own built-in LuaJIT `pob_engine` for exac
 }
 ```
 
-Use `POB_MCP_SOURCE_DIR` instead of `POB_MCP_INSTALL_DIR` if pointing at a `PathOfBuilding-PoE2` git checkout (with `src/` and `runtime/`). Set `POB_MCP_LUAJIT` only if `luajit` is not on your `PATH`.
+Use `POB_MCP_SOURCE_DIR` instead of `POB_MCP_INSTALL_DIR` if pointing at a `PathOfBuilding-PoE2` git checkout (its root folder or `src/`). Set `POB_MCP_LUAJIT` only if `luajit` is not on your `PATH`, `POB_MCP_ZLIB_PATH` if zlib isn't found automatically, and `POB_MCP_BUILDS_DIR` to point its `list_local_builds` tool at your PoB2 `Builds` folder (for example `<USER_HOME>/.local/share/RustyPathOfBuilding2/userdata/Path of Building (PoE2)/Builds`).
