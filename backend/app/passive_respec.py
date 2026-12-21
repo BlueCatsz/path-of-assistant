@@ -377,6 +377,64 @@ def _get_passives_dict(loaded_build: dict[str, Any] | None) -> dict[str, Any]:
     return {}
 
 
+# PoB2-style node type labels, so custom diffs match what ``poa_passive_respec`` returns.
+_TREE_TYPE_LABELS = {
+    "keystone": "Keystone",
+    "notable": "Notable",
+    "small": "Normal",
+    "jewel_socket": "Socket",
+    "ascendancy": "Ascendancy",
+    "class_start": "ClassStart",
+}
+_MIN_PARTIAL_NAME_LEN = 3
+
+
+def _class_start_id(tree: Any, loaded_build: dict[str, Any] | None) -> str | None:
+    if not isinstance(loaded_build, dict):
+        return None
+    for key in ("class_name", "ascendancy"):
+        name = str(loaded_build.get(key) or "").strip().lower()
+        if not name:
+            continue
+        cls = tree.ascendancy_to_class.get(name, name)
+        start = tree.class_start_ids.get(cls)
+        if start:
+            return str(start)
+    return None
+
+
+def _unreached_from_start(tree: Any, start_id: str, node_ids: set[str]) -> set[str]:
+    """Main-tree nodes in ``node_ids`` that are no longer connected to the class start."""
+    main = {nid for nid in node_ids if tree._is_traversable_main(nid)}
+    seen = {start_id}
+    stack = [start_id]
+    while stack:
+        cur = stack.pop()
+        for nb in (tree.nodes.get(cur) or {}).get("neighbors") or []:
+            nb = str(nb)
+            if nb in main and nb not in seen:
+                seen.add(nb)
+                stack.append(nb)
+    return main - seen
+
+
+def _orphaned_after_change(
+    tree: Any,
+    loaded_build: dict[str, Any] | None,
+    allocated: set[str],
+    kept: set[str],
+) -> list[str]:
+    """Nodes a removal would disconnect from the class start (empty when that can't be judged)."""
+    start = _class_start_id(tree, loaded_build)
+    if not start or start not in tree.nodes:
+        return []
+    # If the stored tree isn't fully traceable before the change (older tree data, unknown ids),
+    # don't guess: a false "orphaned" warning is worse than none.
+    if _unreached_from_start(tree, start, allocated):
+        return []
+    return sorted(_unreached_from_start(tree, start, kept))
+
+
 def build_custom_tree_diff(
     directive: dict[str, Any],
     *,
@@ -418,6 +476,8 @@ def build_custom_tree_diff(
     # Resolve removals against actually allocated nodes (supports duplicate names like "Projectile Speed").
     remove_ids: list[str] = []
     used_rem: set[str] = set()
+    unresolved: list[str] = []
+    warnings: list[str] = []
     for entry in raw_remove:
         token = str(entry.get("id") or entry.get("name") or "") if isinstance(entry, dict) else str(entry or "")
         token = token.strip()
@@ -429,7 +489,14 @@ def build_custom_tree_diff(
             continue
         low = token.lower()
         exact = [nid for nid in allocated_ids if nid not in used_rem and (tree_nodes.get(nid, {}).get("name") or "").strip().lower() == low]
-        cands = exact or [nid for nid in allocated_ids if nid not in used_rem and low in (tree_nodes.get(nid, {}).get("name") or "").strip().lower()]
+        # Partial matches only for meaningful tokens: "a" or "of" would otherwise hit any node.
+        cands = exact or (
+            [nid for nid in allocated_ids if nid not in used_rem and low in (tree_nodes.get(nid, {}).get("name") or "").strip().lower()]
+            if len(low) >= _MIN_PARTIAL_NAME_LEN
+            else []
+        )
+        if not cands:
+            unresolved.append(token)
         if cands:
             if req_ws in (1, 2):
                 cands.sort(key=lambda nid: (alloc_mode_of(nid) != req_ws, nid))
@@ -450,15 +517,43 @@ def build_custom_tree_diff(
     add_ids: list[str] = []
     if add_tokens and anchor_set:
         routed = tree.plan_from_allocated(anchor_set, add_tokens)
+        unresolved.extend(str(t) for t in (routed.get("not_found") or []))
+        if routed.get("error") and not routed.get("path"):
+            unresolved.extend(t for t in add_tokens if t not in unresolved)
         for step_entry in routed.get("path") or []:
             nid = str(step_entry.get("id") or "")
-            if nid and nid not in allocated_set and nid not in add_ids:
+            if not nid or nid in add_ids:
+                continue
+            if nid in remove_ids:
+                # The shortest route to a new target runs through a node the plan removes: removing
+                # it would leave the new nodes disconnected, so keep it instead of re-buying it.
+                remove_ids.remove(nid)
+                warnings.append(
+                    f"Kept {(tree_nodes.get(nid) or {}).get('name') or nid}: the path to the new nodes runs through it."
+                )
+                continue
+            if nid not in allocated_set:
                 add_ids.append(nid)
     elif add_tokens:
         for tok in add_tokens:
             nid = tok if tok.isdigit() and tok in tree_nodes else tree.resolve_node_id(tok, main_tree_only=True)
-            if nid and nid not in add_ids:
+            if not nid:
+                unresolved.append(tok)
+            elif nid not in add_ids:
                 add_ids.append(nid)
+
+    orphaned = (
+        _orphaned_after_change(tree, loaded_build, allocated_set, (allocated_set - set(remove_ids)) | set(add_ids))
+        if remove_ids
+        else []
+    )
+    if orphaned:
+        names = ", ".join(str((tree_nodes.get(n) or {}).get("name") or n) for n in orphaned[:6])
+        more = f" (+{len(orphaned) - 6} more)" if len(orphaned) > 6 else ""
+        warnings.append(
+            f"Removing these nodes disconnects {len(orphaned)} allocated node(s) from your class start: {names}{more}. "
+            "PoB2 won't count them until the path is reconnected."
+        )
 
     if not remove_ids and not add_ids:
         return None
@@ -467,7 +562,7 @@ def build_custom_tree_diff(
         {
             "id": nid,
             "name": str((tree_nodes.get(nid) or {}).get("name") or nid),
-            "type": tree._node_type(tree_nodes[nid]) if nid in tree_nodes else "Normal",
+            "type": _TREE_TYPE_LABELS.get(tree._node_type(tree_nodes[nid]), "Normal") if nid in tree_nodes else "Normal",
             "alloc_mode": alloc_mode_of(nid),
             "alloc_mode_label": _ALLOC_MODE_LABELS.get(alloc_mode_of(nid), "Shared"),
             "stats": [str(s) for s in ((tree_nodes.get(nid) or {}).get("stats") or [])],
@@ -478,7 +573,7 @@ def build_custom_tree_diff(
         {
             "id": nid,
             "name": str((tree_nodes.get(nid) or {}).get("name") or nid),
-            "type": tree._node_type(tree_nodes[nid]) if nid in tree_nodes else "Normal",
+            "type": _TREE_TYPE_LABELS.get(tree._node_type(tree_nodes[nid]), "Normal") if nid in tree_nodes else "Normal",
             "alloc_mode": req_ws,
             "alloc_mode_label": _ALLOC_MODE_LABELS.get(req_ws, "Shared"),
             "stats": [str(s) for s in ((tree_nodes.get(nid) or {}).get("stats") or [])],
@@ -503,13 +598,15 @@ def build_custom_tree_diff(
     ehp_pct = round(float((eval_res or {}).get("ehp_pct") or 0.0), 2)
 
     ws_label = _ALLOC_MODE_LABELS.get(req_ws, "Shared")
-    target_names = [n["name"] for n in add_nodes if n["type"] in ("keystone", "notable")]
+    target_names = [n["name"] for n in add_nodes if n["type"] in ("Keystone", "Notable")]
     title = str(directive.get("summary") or "").strip() or (
         " → ".join(target_names[:3]) if target_names else "Custom Passive Plan"
     )
     mode = "respec" if remove_ids else "next"
     pts_rem = len(remove_ids)
     pts_add = len(add_ids)
+    evaluated = bool(eval_res and eval_res.get("ok", True) and eval_res.get("after"))
+    stats_text = f"DPS {dps_pct:+.1f}% · EHP {ehp_pct:+.1f}%" if evaluated else "PoB2 stats unavailable"
 
     return {
         "target_id": add_ids[-1] if add_ids else remove_ids[0],
@@ -533,9 +630,10 @@ def build_custom_tree_diff(
         "add_nodes": add_nodes,
         "before": before,
         "after": after,
-        "summary": (
-            f"{title} ({pts_rem} rem / {pts_add} add, {ws_label}): "
-            f"DPS {dps_pct:+.1f}% · EHP {ehp_pct:+.1f}%"
-        ),
+        "summary": f"{title} ({pts_rem} rem / {pts_add} add, {ws_label}): {stats_text}",
+        "evaluated": evaluated,
+        "unresolved": list(dict.fromkeys(unresolved)),
+        "orphaned_ids": orphaned,
+        "warnings": warnings,
         "options": [],
     }

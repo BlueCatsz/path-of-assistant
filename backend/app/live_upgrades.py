@@ -15,6 +15,7 @@ and compact 1-item ``H4sI...`` buy link matching desktop PoB2 Trader.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import functools
 import json
@@ -47,7 +48,13 @@ _SLOT_ALIASES = {
     "crossbow": "Weapon 1",
     "bow": "Weapon 1",
     "weapon2": "Weapon 2",
+    "weapon 2": "Weapon 2",
     "offhand": "Weapon 2",
+    "off hand": "Weapon 2",
+    "off-hand": "Weapon 2",
+    "main-hand": "Weapon 1",
+    "shield": "Weapon 2",
+    "quiver": "Weapon 2",
     "helmet": "Helmet",
     "helm": "Helmet",
     "body": "Body Armour",
@@ -122,7 +129,15 @@ def parse_stat_weights(raw: str | list[dict[str, Any]] | None) -> list[dict[str,
         for entry in raw:
             if isinstance(entry, dict) and entry.get("stat"):
                 stat_name = _STAT_WEIGHT_ALIASES.get(str(entry["stat"]).lower().replace(" ", ""), str(entry["stat"]))
-                out.append({"stat": stat_name, "weightMult": float(entry.get("weightMult") or 1.0)})
+                raw_mult = entry.get("weightMult")
+                try:
+                    mult = 1.0 if raw_mult is None else float(raw_mult)
+                except (TypeError, ValueError):
+                    mult = 1.0
+                # Same rule as the text form: zero / negative / non-finite weights are dropped, not
+                # silently turned into 1.0 (which would weight a stat the player switched off).
+                if math.isfinite(mult) and mult > 0:
+                    out.append({"stat": stat_name, "weightMult": mult})
         return out or [{"stat": "TotalDPS", "weightMult": 1.0}]
     text = str(raw or "").strip()
     if not text:
@@ -138,7 +153,7 @@ def parse_stat_weights(raw: str | list[dict[str, Any]] | None) -> list[dict[str,
             mult = float(val_str.strip()) if val_str.strip() else 1.0
         except ValueError:
             mult = 1.0
-        if mult > 0:
+        if math.isfinite(mult) and mult > 0:
             parsed.append({"stat": stat_key, "weightMult": mult})
     return parsed or [{"stat": "TotalDPS", "weightMult": 1.0}]
 
@@ -304,16 +319,15 @@ async def generate_pob_trade_link(
 
     req_specs: list[dict[str, Any] | str] = []
     if auto_constraints:
-        slot_audit = audit if audit is not None else pob_engine.audit_items(build_xml)
+        slot_audit = audit if audit is not None else await asyncio.to_thread(pob_engine.audit_items, build_xml)
         req_specs.extend(compute_slot_constraints(slot_audit, pob_slot))
     if required_stats:
         req_specs.extend(required_stats)
 
     required_mods, count_groups, applied_constraints = _resolve_required_stats(req_specs, stats_data)
 
-    tq = pob_engine.trade_query(
-        build_xml,
-        pob_slot,
+    tq = await asyncio.to_thread(
+        functools.partial(pob_engine.trade_query, build_xml, pob_slot),
         stat_weights=stat_weights,
         max_price=max_price,
         max_price_type=currency or "divine",
@@ -437,6 +451,20 @@ def _extract_price(entry: dict[str, Any]) -> tuple[float | None, str]:
         return (float(amt), cur) if amt is not None else (None, cur)
     except (TypeError, ValueError):
         return None, cur
+
+
+def _price_in_budget_currency(amount: float | None, currency: str, budget_currency: str) -> float | None:
+    """Express a listing price in the budget currency (None when no exchange rate is cached)."""
+    if amount is None or amount <= 0:
+        return None
+    if currency == budget_currency:
+        return amount
+    try:
+        from app.economy_cache import economy_cache
+
+        return economy_cache.convert(amount, currency, budget_currency)
+    except Exception:  # noqa: BLE001 - ranking must not fail on a missing or broken price cache
+        return None
 
 
 def _extract_listing_mods(entry: dict[str, Any], limit: int = 8) -> list[str]:
@@ -606,27 +634,40 @@ async def find_best_live_upgrades(
             "error": "price_check_disabled",
             "message": trade_price.DISABLED_MESSAGE,
         }
-    if total_budget <= 0:
+    try:
+        total_budget = float(total_budget)
+    except (TypeError, ValueError):
+        total_budget = 0.0
+    if not math.isfinite(total_budget) or total_budget <= 0:
         return {"error": "invalid_budget", "message": "Provide a positive total_budget (e.g. 22)."}
 
+    custom_cap = (
+        max_per_item is not None
+        and isinstance(max_per_item, (int, float))
+        and math.isfinite(float(max_per_item))
+        and max_per_item > 0
+    )
+    # A per-item cap above the whole budget is meaningless: never let one slot exceed it.
     per_slot_cap = (
-        round(float(max_per_item), 2)
-        if max_per_item is not None and max_per_item > 0
-        else round(float(total_budget) * DEFAULT_PER_SLOT_SHARE, 2)
+        round(min(float(max_per_item), total_budget), 2)
+        if custom_cap
+        else round(total_budget * DEFAULT_PER_SLOT_SHARE, 2)
     )
     budget_currency = (currency or "divine").strip().lower()
     cand_limit = max(1, min(int(max_candidates or DEFAULT_MAX_CANDIDATES), MAX_ALLOWED_CANDIDATES))
 
-    audit = pob_engine.audit_items(build_xml)
+    # Every PoB2 call below is a blocking LuaJIT round-trip; run them in worker threads so one
+    # live lookup (up to 20 compare_item calls) never freezes chat streaming or other requests.
+    audit = await asyncio.to_thread(pob_engine.audit_items, build_xml)
     if not audit:
         return {"error": "pob_audit_failed", "message": "PoB2 could not audit the items of this build."}
     base = audit.get("base") or {}
     dps_stat = str(audit.get("dps_stat") or "CombinedDPS")
 
     target: dict[str, Any] | None = None
+    found = await asyncio.to_thread(find_upgrades, audit, functools.partial(pob_engine.try_mods, build_xml), None)
     if slot:
         resolved_slot = resolve_pob_slot(slot)
-        found = find_upgrades(audit, functools.partial(pob_engine.try_mods, build_xml), None)
         target = next((u for u in found if u.get("pob_slot") == resolved_slot), None)
         if not target:
             target = {
@@ -635,7 +676,6 @@ async def find_best_live_upgrades(
                 "current": "",
             }
     else:
-        found = find_upgrades(audit, functools.partial(pob_engine.try_mods, build_xml), None)
         if not found:
             return {"error": "no_upgrades_found", "message": "PoB2 found no worthwhile upgrade targets."}
         target = found[0]
@@ -806,7 +846,7 @@ async def find_best_live_upgrades(
     evaluated: list[dict[str, Any]] = []
     for entry in listings:
         item_text = listing_to_item_text(entry)
-        cmp = pob_engine.compare_item(build_xml, item_text)
+        cmp = await asyncio.to_thread(pob_engine.compare_item, build_xml, item_text)
         if not cmp:
             continue
         slots_out = cmp.get("slots") or []
@@ -820,8 +860,11 @@ async def find_best_live_upgrades(
         after_stats = matching["after"]
         gain = score(before_stats, after_stats, dps_stat)
         price_amt, price_cur = _extract_price(entry)
-        same_cur = price_cur == budget_currency and price_amt is not None and price_amt > 0
-        gain_per_unit = round(gain / price_amt, 2) if same_cur else None
+        # Sellers price in whatever they like (exalted / chaos / divine). Normalize to the budget
+        # currency via the cached poe.ninja rates so value ranking isn't limited to exact matches.
+        price_in_budget = _price_in_budget_currency(price_amt, price_cur, budget_currency)
+        same_cur = price_in_budget is not None and price_in_budget > 0
+        gain_per_unit = round(gain / price_in_budget, 2) if same_cur else None
 
         res_breaks = _extract_res_cap_breaks(before_stats, after_stats)
         spirit_breaks = _extract_spirit_breaks(before_stats, after_stats)
@@ -850,9 +893,9 @@ async def find_best_live_upgrades(
         marginal_warning: str | None = None
         if (
             same_cur
-            and price_amt is not None
+            and price_in_budget is not None
             and per_slot_cap > 0
-            and price_amt > per_slot_cap * 0.5
+            and price_in_budget > per_slot_cap * 0.5
             and max(dps_pct, ehp_pct) < 3.0
         ):
             marginal_warning = (
@@ -885,6 +928,11 @@ async def find_best_live_upgrades(
                 "name": " ".join(p for p in (item_obj.get("name"), item_obj.get("typeLine")) if p).strip(),
                 "price_amount": price_amt,
                 "price_currency": price_cur,
+                "price_in_budget_currency": (
+                    round(price_in_budget, 2)
+                    if price_in_budget is not None and price_cur != budget_currency
+                    else None
+                ),
                 "gain": round(gain, 1),
                 "gain_per_unit": gain_per_unit,
                 "dps_before": round(dps_before),
@@ -941,9 +989,13 @@ async def find_best_live_upgrades(
             "per_slot_cap": per_slot_cap,
             "currency": budget_currency,
             "note": (
-                f"Capped at {per_slot_cap:g} {budget_currency} per slot "
-                f"(~{int(DEFAULT_PER_SLOT_SHARE * 100)}% of {total_budget:g} {budget_currency}) "
-                "so you can upgrade 2-3 slots instead of spending everything on one item."
+                f"Capped at {per_slot_cap:g} {budget_currency} per slot (your max per item)."
+                if custom_cap
+                else (
+                    f"Capped at {per_slot_cap:g} {budget_currency} per slot "
+                    f"(~{int(DEFAULT_PER_SLOT_SHARE * 100)}% of {total_budget:g} {budget_currency}) "
+                    "so you can upgrade 2-3 slots instead of spending everything on one item."
+                )
             ),
         },
         "weighted_trade_url": link.get("url"),

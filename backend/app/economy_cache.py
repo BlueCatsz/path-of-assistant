@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -32,7 +33,6 @@ USER_AGENT = "path-of-assistant/1.0 (poe.ninja offline cache)"
 
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DEFAULT_CACHE_PATH = _DATA_DIR / "economy_cache.json"
-MISMATCH_LOG_PATH = _DATA_DIR / "debug_turns.jsonl"
 
 
 @dataclass(frozen=True)
@@ -77,9 +77,7 @@ def log_price_mismatch(
         return False
     if os.environ.get("POA_DEBUG_TURNS", "1") == "0":
         return False
-    target = log_path or MISMATCH_LOG_PATH
     record = {
-        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "event": "LOCAL_VS_LIVE_MISMATCH",
         "item": item_name,
         "local_poe_ninja_div": round(local_div, 4),
@@ -87,6 +85,14 @@ def log_price_mismatch(
         "divergence_ratio": round(ratio, 2),
         "context": context,
     }
+    if log_path is None:
+        # Same opt-in switch, size rotation and write lock as the per-turn trace log, so live
+        # lookups never write to backend/data/debug_turns.jsonl unless DEBUG_TRACE_LOG=true.
+        from app import debug_trace
+
+        return debug_trace.record_turn(record)
+    target = log_path
+    record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **record}
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("a", encoding="utf-8") as fh:
@@ -95,6 +101,23 @@ def log_price_mismatch(
     except OSError as exc:
         logger.debug("Could not write mismatch log: %s", exc)
         return False
+
+
+_CURRENCY_KEYS = {
+    "div": "divine",
+    "divine": "divine",
+    "divines": "divine",
+    "ex": "exalted",
+    "exalt": "exalted",
+    "exalted": "exalted",
+    "c": "chaos",
+    "chaos": "chaos",
+}
+
+
+def _currency_key(currency: str | None) -> str:
+    cur = (currency or "").strip().lower()
+    return _CURRENCY_KEYS.get(cur, cur)
 
 
 class EconomyCache:
@@ -174,12 +197,17 @@ class EconomyCache:
         entries = payload.get("entries")
         if not isinstance(entries, list):
             return
-        self.updated_at = float(payload.get("updated_at") or 0.0)
+        # The cache is built at import time: a hand-edited or half-written file must never crash startup.
+        try:
+            updated_at = float(payload.get("updated_at") or 0.0)
+            c_rate = float(payload.get("chaos_per_div") or 0.0)
+            e_rate = float(payload.get("exalted_per_div") or 0.0)
+        except (TypeError, ValueError):
+            return
+        self.updated_at = updated_at
         self.source = str(payload.get("source") or "disk")
         self.league = str(payload.get("league") or self.league)
-        c_rate = float(payload.get("chaos_per_div") or 0.0)
-        e_rate = float(payload.get("exalted_per_div") or 0.0)
-        self._index_entries(entries, c_rate, e_rate)
+        self._index_entries([e for e in entries if isinstance(e, dict)], c_rate, e_rate)
 
     def _save_disk_cache(
         self, raw_entries: list[dict[str, Any]], chaos_per_div: float, exalted_per_div: float
@@ -216,6 +244,12 @@ class EconomyCache:
     def to_divine(self, amount: float, currency: str) -> float | None:
         """Convert a currency amount to divine orbs using cached exchange rates (None if unknown)."""
         cur = (currency or "").strip().lower()
+        try:
+            amount = float(amount)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(amount):
+            return None
         if amount <= 0:
             return 0.0
         if cur in {"div", "divine", "divines"}:
@@ -226,6 +260,19 @@ class EconomyCache:
             if cur in {"ex", "exalt", "exalted"} and self.exalted_per_div > 0:
                 return amount / self.exalted_per_div
         return None
+
+    def convert(self, amount: float, from_currency: str, to_currency: str) -> float | None:
+        """Convert between divine / exalted / chaos using cached rates (None when a rate is unknown)."""
+        if _currency_key(from_currency) == _currency_key(to_currency) and _currency_key(from_currency):
+            try:
+                return float(amount)
+            except (TypeError, ValueError):
+                return None
+        in_div = self.to_divine(amount, from_currency)
+        one_target_in_div = self.to_divine(1.0, to_currency)
+        if in_div is None or not one_target_in_div:
+            return None
+        return in_div / one_target_in_div
 
     async def refresh(self, league: str | None = None, *, timeout: float = 10.0) -> tuple[bool, str]:
         """Fetch latest PoE 2 prices from poe.ninja and update the local disk cache."""

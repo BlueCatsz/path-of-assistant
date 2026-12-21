@@ -1101,6 +1101,13 @@ export interface PassiveRespecOption {
 
 export interface TreeDiffPayload extends PassiveRespecOption {
   options?: PassiveRespecOption[];
+  /** Custom (AI follow-up) diffs only: false when PoB2 could not score the change. */
+  evaluated?: boolean;
+  /** Custom diffs only: node names the AI mentioned that could not be found or reached. */
+  unresolved?: string[];
+  /** Custom diffs only: allocated nodes a removal would disconnect from the class start. */
+  orphaned_ids?: string[];
+  warnings?: string[];
 }
 
 export interface PassiveRespecPlan {

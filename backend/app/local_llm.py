@@ -583,10 +583,12 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
             if not xml_path.is_file():
                 return {"error": "That PoB2 build snapshot is not stored here."}
             build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-            audit = pob_engine.audit_items(build_xml)
+            # PoB2 calls are blocking LuaJIT round-trips: keep them off the event loop.
+            audit = await asyncio.to_thread(pob_engine.audit_items, build_xml)
             if not audit:
                 return {"error": "PoB2 could not audit the items of this build."}
-            found = find_upgrades(
+            found = await asyncio.to_thread(
+                find_upgrades,
                 audit,
                 functools.partial(pob_engine.try_mods, build_xml),
                 args.get("slot") or None,
@@ -679,8 +681,17 @@ def _extract_text_tool_calls(text: str, allowed_names: set[str]) -> list[dict[st
     for idx, item in enumerate(items):
         if not isinstance(item, dict):
             return []
+        # Some models wrap the call as {"function": {...}} or use "parameters" instead of "arguments",
+        # and many emit the arguments as a JSON-encoded string.
+        if isinstance(item.get("function"), dict) and "name" not in item:
+            item = item["function"]
         name = item.get("name")
-        args = item.get("arguments", {})
+        args = item.get("arguments", item.get("parameters", {}))
+        if isinstance(args, str):
+            try:
+                args = json.loads(args) if args.strip() else {}
+            except ValueError:
+                return []
         if not isinstance(name, str) or name not in allowed_names or not isinstance(args, dict):
             return []
         calls.append(
@@ -698,7 +709,23 @@ def _could_be_text_tool_call(text: str) -> bool:
     s = text.lstrip()
     if not s:
         return True
-    return s.startswith("{") or s.startswith("[") or s.startswith("`")
+    if s.startswith("{") or s.startswith("["):
+        return True
+    # Only a code fence can wrap a tool call; a reply that opens with inline `code` must stream normally.
+    return s.startswith("```") or (len(s) < 3 and "```".startswith(s))
+
+
+def _parse_tool_args(raw_args: Any) -> dict[str, Any]:
+    """Decode tool-call arguments that may arrive as a dict, a JSON string, or garbage."""
+    if isinstance(raw_args, dict):
+        return raw_args
+    if isinstance(raw_args, str) and raw_args.strip():
+        try:
+            parsed = json.loads(raw_args)
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
 
 
 def _tool_signature(name: str, args: dict[str, Any]) -> tuple[str, str]:
@@ -809,12 +836,15 @@ async def run_ollama_turn(
                                     streamed_any = True
                                     full_text_parts.append(content)
                                     yield {"type": "token", "text": content}
-                            for tc_idx, tc in enumerate(msg.get("tool_calls") or []):
+                            for tc in msg.get("tool_calls") or []:
                                 fn = tc.get("function") or {}
                                 raw_args = fn.get("arguments", {})
                                 args_str = raw_args if isinstance(raw_args, str) else json.dumps(raw_args, ensure_ascii=False)
-                                tool_calls_acc[len(tool_calls_acc) + tc_idx] = {
-                                    "id": tc.get("id") or f"ollama_call_{tc_idx}",
+                                # Native Ollama sends complete calls (possibly spread over several chunks):
+                                # always append, never reuse a key, or a later chunk overwrites an earlier call.
+                                next_idx = len(tool_calls_acc)
+                                tool_calls_acc[next_idx] = {
+                                    "id": tc.get("id") or f"ollama_call_{next_idx}",
                                     "type": "function",
                                     "function": {"name": str(fn.get("name") or ""), "arguments": args_str},
                                 }
@@ -911,10 +941,21 @@ async def run_ollama_turn(
                     break
 
                 if use_native_ollama:
+                    # Native /api/chat wants the calls echoed back (arguments as objects) so the model's
+                    # chat template can see what it already ran; without them it tends to repeat calls.
                     conversation.append(
                         {
                             "role": "assistant",
                             "content": "".join(round_text),
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "name": c["function"]["name"],
+                                        "arguments": _parse_tool_args(c["function"]["arguments"]),
+                                    }
+                                }
+                                for c in ordered_calls
+                            ],
                         }
                     )
                 else:
@@ -929,13 +970,7 @@ async def run_ollama_turn(
                 fresh_calls = 0
                 for call in ordered_calls:
                     fn_name = call["function"]["name"]
-                    raw_args = call["function"]["arguments"] or "{}"
-                    try:
-                        parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-                    except ValueError:
-                        parsed_args = {}
-                    if not isinstance(parsed_args, dict):
-                        parsed_args = {}
+                    parsed_args = _parse_tool_args(call["function"]["arguments"])
                     sig = _tool_signature(fn_name, parsed_args)
                     if sig in seen_calls:
                         result: Any = {
@@ -952,7 +987,7 @@ async def run_ollama_turn(
                         tool_records.append(make_tool_record(fn_name, parsed_args, result))
 
                     if use_native_ollama:
-                        conversation.append({"role": "tool", "content": _compact_json(result)})
+                        conversation.append({"role": "tool", "tool_name": fn_name, "content": _compact_json(result)})
                     else:
                         conversation.append(
                             {

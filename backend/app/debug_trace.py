@@ -35,7 +35,7 @@ def is_enabled() -> bool:
 
 
 def _clip(value: Any, limit: int = MAX_SNIPPET_CHARS) -> str:
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
     if len(text) <= limit:
         return text
     return text[:limit] + f"... [+{len(text) - limit} chars]"
@@ -62,7 +62,7 @@ def record_turn(entry: dict[str, Any], *, path: Path | None = None) -> bool:
         **entry,
     }
     try:
-        line = json.dumps(payload, ensure_ascii=False) + "\n"
+        line = json.dumps(payload, ensure_ascii=False, default=str) + "\n"
         with _write_lock:
             target.parent.mkdir(parents=True, exist_ok=True)
             _rotate_if_needed(target)
