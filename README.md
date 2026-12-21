@@ -170,6 +170,12 @@ Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, Linux) or [`mcp-setup
   </a>
 </p>
 
+<div align="center">
+
+[![M8ven Score](https://m8ven.ai/badge/mcp/ariftahab-path-of-assistant-7t22sn?v=f611a67f6b8e0c6cde93846b180e51fb)](https://m8ven.ai/mcp/ariftahab-path-of-assistant-7t22sn?s=readme)
+
+</div>
+
 > [!NOTE]
 > **Trade Price Check (Opt-In, Off by Default):** Building `pathofexile.com/trade2` search links always works with zero configuration. Live price checking (`trade-price` / `poe2_trade_price`) is separate and **disabled by default** because it queries the trade site's undocumented `api/trade2` endpoints, which are **not approved by Grinding Gear Games and are used at your own risk**. Turn it on explicitly in **Settings → Live price check** (or `TRADE_PRICE_CHECK_ENABLED=true` for CLI/MCP). When enabled, every result repeats this notice, stays within half of GGG's rate-limit headers (max 4 new checks/min shared across chat, CLI, and MCP), and refuses vague or unfiltered searches rather than pricing the wrong query.
 
