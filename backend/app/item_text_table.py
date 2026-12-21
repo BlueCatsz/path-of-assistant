@@ -24,16 +24,18 @@ _VALUE = r"[+-]?\d+(?:\.\d+)?(?:\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\))?"
 _PLACEHOLDER_RE = re.compile(r"\{(\d*)(?::([^}]*))?\}")
 _LABEL_LINE_RE = re.compile(r"^([^:：]+)[:：]\s*(.*)$")
 _WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
-_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 CJK_LANGUAGES = frozenset({"traditional_chinese", "simplified_chinese", "chinese", "japanese", "korean"})
 # Tags the client appends to a mod line. They are printed in English on the Turkish client too
 # (like '(augmented)' on the property lines), so only these English spellings are recognised.
 MOD_TAGS = ("implicit", "rune", "enchant", "fractured", "desecrated", "crafted", "augmented")
 _TRAILING_TAGS_RE = re.compile(r"((?:\s*\((?:%s)\))+)\s*$" % "|".join(MOD_TAGS), re.IGNORECASE)
 # The advanced copy ends a fixed mod with '— Unscalable Value', in the client's language
-# (Spanish: '— Valor fijo', Traditional Chinese: '— 無法變動的值')
+# (Spanish: '— Valor fijo', Traditional Chinese: '— 無法變動的值', French: '— Valeur fixe',
+# Portuguese: '— Valor não escalável', Japanese: '— スケールできない値')
 _UNSCALABLE_RE = re.compile(
-    r"\s+[—-]\s+(?:Unscalable Value|Ölçeklenemeyen Değer|Valor fijo|無法變動的值)\s*$", re.IGNORECASE
+    r"\s+[—-]\s+(?:Unscalable Value|Ölçeklenemeyen Değer|Valor fijo|無法變動的值|Valeur fixe|Valor não escalável|スケールできない値)\s*$",
+    re.IGNORECASE,
 )
 _TRAILING_PAREN_RE = re.compile(r"(?:\s*[(\uFF08][^()\uFF08\uFF09]+[)\uFF09])+\s*$")
 _UNSCALABLE_ENGLISH = " — Unscalable Value"

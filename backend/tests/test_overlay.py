@@ -554,3 +554,41 @@ def test_compare_traditional_chinese_helmet_and_bow_end_to_end():
     assert bc["dps"]["attacks_per_second"] == 1.45
     assert bc["dps"]["critical_hit_chance_pct"] == 6.5
 
+
+def test_compare_french_portuguese_japanese_helmets_end_to_end():
+    from app.item_compare import compare_item_against_build
+
+    build = {
+        "equipment": [
+            {"slot": "helmet", "name": "Old Helm", "base_type": "Brimmed Helm", "rarity": "Rare", "mods": ["+30 to maximum Life"]},
+        ]
+    }
+    samples = [
+        (
+            "Classe d'objet : Casques\nRareté : Rare\nCouronne\nCasque cabasset\n--------\n"
+            "Qualité : +20% (augmenté)\nArmure : 240 (augmenté)\n--------\nNiveau de l'objet : 78\n--------\n"
+            "+85 de Vie maximale\n+32% à la Résistance au froid\n"
+        ),
+        (
+            "Classe do Item: Elmos\nRaridade: Raro\nCoroa\nElmo com Aba\n--------\n"
+            "Qualidade: +20% (aumentado)\nArmadura: 240 (aumentado)\n--------\nNível do Item: 78\n--------\n"
+            "+85 de vida máxima\n+32% à resistência a dano de frio\n"
+        ),
+        (
+            "アイテムクラス：兜\nレアリティ：レア\n嵐の王冠\nつば付き兜\n--------\n"
+            "品質：+20%（強化）\nアーマー：240（強化）\n--------\nアイテムレベル：78\n--------\n"
+            "最大ライフ +85\n冷気耐性 +32%\n"
+        ),
+    ]
+    for sample in samples:
+        cmp = compare_item_against_build(sample, build)
+        cand = cmp["candidate"]
+        assert cmp["matched_slot"] == "helmet"
+        assert cand["item_class"] == "Helmets"
+        assert cand["rarity"] == "Rare"
+        assert cand["defences"]["armour"] == 240
+        assert cand["quality"] == 20
+        assert cand["item_level"] == 78
+        assert cand["resistances"]["cold"] == 32
+
+

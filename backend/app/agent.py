@@ -1258,14 +1258,49 @@ _SPANISH_WORDS_RE = re.compile(
 )
 
 
-# CJK Unified Ideographs without Japanese Kana reliably indicates Chinese.
+# CJK Unified Ideographs without Japanese Kana reliably indicates Chinese; Kana indicates Japanese.
 _CJK_CHARS_RE = re.compile(r"[\u4e00-\u9fff]")
 _KANA_CHARS_RE = re.compile(r"[\u3040-\u30ff]")
+_PORTUGUESE_CHARS_RE = re.compile(r"[ãõÃÕ]")
+_PORTUGUESE_WORDS_RE = re.compile(
+    r"\b(ol[aá]|obrigado|obrigada|voc[eê]|quais|preciso|quero|posso|tenho|melhor|dano|"
+    r"resist[eê]ncia|elmo|luvas|anel|cinto|evas[aã]o|esp[ií]rito|passiva|ascend[eê]ncia|"
+    r"varinha|cajado|machado|equipamento|muito|mais|isso|esse|essa|minha|meu)\b",
+    re.IGNORECASE,
+)
+_FRENCH_CHARS_RE = re.compile(r"[œŒ]")
+_FRENCH_WORDS_RE = re.compile(
+    r"\b(bonjour|salut|merci|comment|pourquoi|quel|quelle|quels|quelles|vous|avec|pour|dans|"
+    r"sur|mais|tr[eè]s|mieux|meilleur|meilleure|objet|arme|casque|bottes|gants|bague|amulette|"
+    r"ceinture|bouclier|vie|d[eé]g[aâ]ts|r[eé]sistance|gemme|passif|ascendance|armure|esquive|"
+    r"b[aâ]ton|baguette)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_japanese(text: str) -> bool:
+    return bool(_KANA_CHARS_RE.search(text or ""))
 
 
 def _looks_chinese(text: str) -> bool:
     text = text or ""
     return bool(_CJK_CHARS_RE.search(text)) and not bool(_KANA_CHARS_RE.search(text))
+
+
+def _looks_portuguese(text: str) -> bool:
+    text = text or ""
+    if _PORTUGUESE_CHARS_RE.search(text):
+        return True
+    words = {w.lower() for w in _PORTUGUESE_WORDS_RE.findall(text)}
+    return len(words) >= 2
+
+
+def _looks_french(text: str) -> bool:
+    text = text or ""
+    if _FRENCH_CHARS_RE.search(text):
+        return True
+    words = {w.lower() for w in _FRENCH_WORDS_RE.findall(text)}
+    return len(words) >= 2
 
 
 def _looks_spanish(text: str) -> bool:
@@ -1279,15 +1314,30 @@ def _looks_spanish(text: str) -> bool:
 
 def _language_directive(latest_user_text: str) -> str:
     """Closing reminder placed after the user's message, where every CLI's model honours it."""
+    if _looks_japanese(latest_user_text):
+        return (
+            "IMPORTANT: The user wrote in Japanese. Write your entire answer in Japanese. "
+            "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
+        )
     if _looks_chinese(latest_user_text):
         return (
             "IMPORTANT: The user wrote in Chinese. Write your entire answer in Chinese "
             "(matching Traditional or Simplified Chinese as used by the user). "
             "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
         )
+    if _looks_portuguese(latest_user_text):
+        return (
+            "IMPORTANT: The user wrote in Portuguese. Write your entire answer in Portuguese. "
+            "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
+        )
     if _looks_spanish(latest_user_text):
         return (
             "IMPORTANT: The user wrote in Spanish. Write your entire answer in Spanish. "
+            "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
+        )
+    if _looks_french(latest_user_text):
+        return (
+            "IMPORTANT: The user wrote in French. Write your entire answer in French. "
             "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
         )
     if _looks_turkish(latest_user_text):

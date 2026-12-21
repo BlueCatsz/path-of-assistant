@@ -195,3 +195,22 @@ def test_language_directive_chinese_and_not_japanese():
     assert "Chinese" in directive
     assert "official PoE 2" in directive
 
+
+def test_language_directive_japanese_french_and_portuguese():
+    assert agent._looks_japanese("このヘルメットは強いですか？") is True
+    assert "Japanese" in agent._language_directive("このヘルメットは強いですか？")
+
+    assert agent._looks_french("Bonjour, quel casque est meilleur pour mon build ?") is True
+    assert agent._looks_french("Is this helmet good for my build?") is False
+    assert "French" in agent._language_directive("Comment améliorer mon armure et mes dégâts ?")
+
+    assert agent._looks_portuguese("Como melhorar a evasão e vida da minha build?") is True
+    assert agent._looks_portuguese("Qual o melhor elmo para minha build?") is True
+    assert agent._looks_portuguese("Is this helmet good for my build?") is False
+    assert "Portuguese" in agent._language_directive("Como melhorar a evasão e vida da minha build?")
+    assert "Portuguese" in agent._language_directive("Qual o melhor elmo para minha build?")
+    # Spanish still routes to Spanish, Turkish still routes to Turkish
+    assert "Spanish" in agent._language_directive("¿cómo mejoro mi armadura con esta arma?")
+    assert "Turkish" in agent._language_directive("güç sınavı diye bi şey açıldı o ne")
+
+

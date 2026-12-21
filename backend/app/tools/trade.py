@@ -45,7 +45,7 @@ TRADE_DATA_URL = TRADE_SITE + "/api/trade2/data/{kind}"
 TRADE_SEARCH_URL = TRADE_SITE + "/trade2/search/poe2/{league}"
 # Keep in step with the FastAPI app version in app/main.py (importing it here would be
 # circular); tests/test_trade.py fails when the two drift apart.
-APP_VERSION = "1.8.6"
+APP_VERSION = "1.8.7"
 # Shape required by GGG's developer docs: {name}/{version} (contact: {contact}).
 HEADERS = {
     "User-Agent": (
@@ -335,6 +335,8 @@ def translate_game_name(text: str, kind: str) -> str | None:
     if kind == "category":
         plain = key.translate(str.maketrans("áéíóú", "aeiou"))
         candidates.extend((f"{key}s", f"{key}es", f"{plain}s", f"{plain}es"))
+        if key.endswith("el"):
+            candidates.append(f"{key[:-2]}éis")
     for candidate in dict.fromkeys(candidates):
         if candidate in mapping:
             return mapping[candidate]

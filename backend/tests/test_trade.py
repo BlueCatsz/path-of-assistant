@@ -361,6 +361,24 @@ def test_spanish_game_names_and_mods_translate():
     assert translate_game_name("Arco de doble cuerda", "item") == "Dualstring Bow"
     assert translate_game_mod("+60 a la vida máxima") == "+60 to maximum Life"
     assert translate_game_mod("+30% a la resistencia al fuego") == "+30% to Fire Resistance"
+    # French
+    assert translate_game_name("Casque", "category") == "Helmets"
+    assert translate_game_name("Bague", "category") == "Rings"
+    assert translate_game_name("Arc double-corde", "item") == "Dualstring Bow"
+    assert translate_game_mod("+60 de Vie maximale") == "+60 to maximum Life"
+    assert translate_game_mod("+30% à la Résistance au feu") == "+30% to Fire Resistance"
+    # Portuguese
+    assert translate_game_name("Elmo", "category") == "Helmets"
+    assert translate_game_name("Anel", "category") == "Rings"
+    assert translate_game_name("Arco de Corda Dupla", "item") == "Dualstring Bow"
+    assert translate_game_mod("+60 de vida máxima") == "+60 to maximum Life"
+    assert translate_game_mod("+30% à resistência a dano de fogo") == "+30% to Fire Resistance"
+    # Japanese
+    assert translate_game_name("兜", "category") == "Helmets"
+    assert translate_game_name("指輪", "category") == "Rings"
+    assert translate_game_name("デュアルストリングボウ", "item") == "Dualstring Bow"
+    assert translate_game_mod("最大ライフ +60") == "+60 to maximum Life"
+    assert translate_game_mod("火耐性 ＋30％") == "+30% to Fire Resistance"
 
     out = build_trade_query(
         {

@@ -633,4 +633,88 @@ def test_traditional_chinese_item_translates_fully_without_cli(monkeypatch):
     monkeypatch.setattr(table_mod, "load_table", lambda lang="turkish": loaded.append(lang) or orig_load(lang))
     assert item_translate.detect_language(SPANISH_HELM) == "spanish"
     assert "traditional_chinese" not in loaded
+    assert "japanese" not in loaded
+
+
+FRENCH_HELM = """Classe d'objet : Casques
+Rareté : Rare
+Couronne de Tempête
+Casque cabasset
+--------
+Qualité : +20% (augmenté)
+Armure : 240 (augmenté)
+--------
+Châsses : S S
+--------
+Niveau de l'objet : 78
+--------
++12% à la Résistance au feu (rune)
+--------
++85 de Vie maximale
++32% à la Résistance au froid (fracturé) — Valeur fixe
+--------
+Corrompu
+"""
+
+PORTUGUESE_HELM = """Classe do Item: Elmos
+Raridade: Raro
+Coroa da Tempestade
+Elmo com Aba
+--------
+Qualidade: +20% (aumentado)
+Armadura: 240 (aumentado)
+--------
+Encaixes: S S
+--------
+Nível do Item: 78
+--------
++12% à resistência a dano de fogo (runa)
+--------
++85 de vida máxima
++32% à resistência a dano de frio (fraturado) — Valor não escalável
+--------
+Corrompido
+"""
+
+JAPANESE_HELM = """アイテムクラス：兜
+レアリティ：レア
+嵐の王冠
+つば付き兜
+--------
+品質：+20%（強化）
+アーマー：240（強化）
+--------
+ソケット：S S
+--------
+アイテムレベル：78
+--------
+火耐性 +12%（ルーン）
+--------
+最大ライフ +85
+冷気耐性 +32%（フラクチャー） — スケールできない値
+--------
+コラプト状態
+"""
+
+
+def test_french_portuguese_and_japanese_items_translate_offline():
+    from app.item_translate import detect_language, translate_item_offline
+
+    for expected_lang, sample, rare_name in (
+        ("french", FRENCH_HELM, "Couronne de Tempête"),
+        ("portuguese", PORTUGUESE_HELM, "Coroa da Tempestade"),
+        ("japanese", JAPANESE_HELM, "嵐の王冠"),
+    ):
+        assert detect_language(sample) == expected_lang
+        out = translate_item_offline(sample)
+        assert out["ok"] is True and out["source"] == "game data", (expected_lang, out)
+        text = out["text"]
+        assert f"Item Class: Helmets\nRarity: Rare\n{rare_name}\nBrimmed Helm\n" in text
+        assert "Quality: +20% (augmented)" in text
+        assert "Armour: 240 (augmented)" in text
+        assert "+12% to Fire Resistance (rune)" in text
+        assert "+85 to maximum Life" in text
+        assert "+32% to Cold Resistance (fractured) — Unscalable Value" in text
+        assert text.endswith("Corrupted")
+
 
