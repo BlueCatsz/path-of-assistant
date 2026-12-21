@@ -51,6 +51,11 @@ is_server_ready() {
     fi
 }
 
+# Give the server a moment to finish sending the restart response before stopping it.
+if [ "$NO_BROWSER" -eq 1 ]; then
+    sleep 0.8
+fi
+
 # Handle pending in-app update: restart server and install updated requirements if flagged.
 if [ -f "$UPDATE_FLAG" ]; then
     if is_server_ready; then

@@ -62,7 +62,14 @@ from app.pob_parser import (
 )
 from app.sessions import session_store
 from app.tools.trade import build_trade_search_link
-from app.updater import apply_update, check_update_status, clear_restart_flag, trigger_restart
+from app.updater import (
+    apply_update,
+    cancel_update_on_close,
+    check_update_status,
+    clear_restart_flag,
+    schedule_update_on_close,
+    trigger_restart,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -93,6 +100,7 @@ async def lifespan(_app: FastAPI):
             await poll_task
         except asyncio.CancelledError:
             pass
+        cancel_update_on_close()
         pob_engine.shutdown()
         await cache.close()
 
@@ -444,6 +452,7 @@ async def delete_build_guide_endpoint(session_id: str = Query(..., max_length=10
 
 @app.get("/api/sessions")
 async def list_sessions_endpoint():
+    cancel_update_on_close()
     return {"sessions": session_store.list_sessions()}
 
 
@@ -1838,11 +1847,13 @@ async def overlay_events_endpoint():
 
 @app.get("/api/update/status")
 async def update_status_endpoint(force: bool = False):
+    cancel_update_on_close()
     return await check_update_status(app.version, force=force)
 
 
 @app.post("/api/update", dependencies=[Depends(_same_site_request)])
 async def apply_update_endpoint():
+    cancel_update_on_close()
     result = await apply_update(app.version)
     if result["status"] == "busy":
         raise HTTPException(status_code=409, detail=result["message"])
@@ -1851,12 +1862,19 @@ async def apply_update_endpoint():
 
 @app.post("/api/update/restart", dependencies=[Depends(_same_site_request)])
 async def restart_after_update_endpoint():
+    cancel_update_on_close()
     result = trigger_restart()
     status = result["status"]
     if status != "restarting":
         code = 409 if status in ("busy", "not_pending") else (400 if status == "unsupported" else 500)
         raise HTTPException(status_code=code, detail=result["message"])
     return {"restarting": True, "target_version": result["target_version"]}
+
+
+@app.post("/api/update/on-close", dependencies=[Depends(_same_site_request)])
+async def update_on_close_endpoint():
+    scheduled = schedule_update_on_close(app.version)
+    return {"scheduled": scheduled}
 
 
 # Serve static exported Next.js frontend when running as a single-server desktop app

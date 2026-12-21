@@ -69,7 +69,7 @@ import ChatItemComparison from "./ChatItemComparison";
 import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
 import SettingsModal from "./SettingsModal";
-import { SUPPORT_URL, checkForUpdates } from "@/lib/settings";
+import { SUPPORT_URL, checkForUpdates, registerAutoUpdateOnClose } from "@/lib/settings";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
@@ -327,6 +327,10 @@ export default function ChatInterface() {
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updateBadge, setUpdateBadge] = useState<"update" | "restart" | null>(null);
+
+  useEffect(() => {
+    return registerAutoUpdateOnClose();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

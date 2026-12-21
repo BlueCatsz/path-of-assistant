@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import os
 import re
 import shutil
@@ -78,6 +79,12 @@ RESTART_MESSAGE = "Restart Path of Assistant to finish the update."
 RESTART_FLAG = "backend/data/update_pending.txt"
 _update_lock = asyncio.Lock()
 _status_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_RESTART_COOLDOWN_SECONDS = 15.0
+_last_restart_ts: float = 0.0
+CLOSE_UPDATE_DELAY_SECONDS = 3.0
+_close_update_task: asyncio.Task[Any] | None = None
+_close_update_in_grace: bool = False
+logger = logging.getLogger(__name__)
 
 
 def parse_semver(version: str) -> tuple[int, int, int] | None:
@@ -129,49 +136,142 @@ def restart_pending(root: Path = PROJECT_ROOT) -> bool:
 
 
 def can_restart(root: Path = PROJECT_ROOT) -> bool:
-    return sys.platform == "win32" and (root / "launch_app.ps1").is_file()
+    if sys.platform == "win32":
+        return (root / "launch_app.ps1").is_file()
+    return (root / "launch_app.sh").is_file()
 
 
 def trigger_restart(root: Path = PROJECT_ROOT) -> dict[str, Any]:
-    """Spawn launch_app.ps1 detached without opening a new browser window."""
+    """Spawn the platform launcher detached without opening a new browser window."""
+    global _last_restart_ts
     if _update_lock.locked():
         return {"status": "busy", "message": "An update is still running.", "target_version": None}
+    if _last_restart_ts and (time.monotonic() - _last_restart_ts) < _RESTART_COOLDOWN_SECONDS:
+        return {
+            "status": "busy",
+            "message": "A restart is already in progress.",
+            "target_version": version_on_disk(root),
+        }
     if not restart_pending(root):
         return {"status": "not_pending", "message": "No restart is pending.", "target_version": None}
     if not can_restart(root):
         return {
             "status": "unsupported",
-            "message": "In-app restart is only supported on Windows.",
+            "message": "In-app restart is not available for this installation.",
             "target_version": None,
         }
 
-    powershell = shutil.which("powershell.exe") or shutil.which("powershell") or "powershell.exe"
-    launcher = root / "launch_app.ps1"
-    creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    try:
-        subprocess.Popen(
-            [
-                powershell,
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-File",
-                str(launcher),
-                "-NoBrowser",
-            ],
-            cwd=str(root),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=creationflags,
-            close_fds=True,
+    popen_kwargs: dict[str, Any] = {
+        "cwd": str(root),
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
+    if sys.platform == "win32":
+        powershell = shutil.which("powershell.exe") or shutil.which("powershell") or "powershell.exe"
+        launcher = root / "launch_app.ps1"
+        cmd = [
+            powershell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+            str(launcher),
+            "-NoBrowser",
+        ]
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
+            subprocess, "CREATE_NO_WINDOW", 0
         )
+    else:
+        bash = shutil.which("bash") or "/bin/bash"
+        launcher = root / "launch_app.sh"
+        cmd = [bash, str(launcher), "--no-browser"]
+        popen_kwargs["start_new_session"] = True
+
+    try:
+        subprocess.Popen(cmd, **popen_kwargs)
     except OSError as exc:
         return {"status": "failed", "message": f"Could not start the launcher: {exc}", "target_version": None}
 
+    _last_restart_ts = time.monotonic()
     return {"status": "restarting", "message": "Restarting…", "target_version": version_on_disk(root)}
+
+
+def cancel_update_on_close() -> bool:
+    """Cancel a pending close-triggered update while still in the reload grace period."""
+    global _close_update_task, _close_update_in_grace
+    task = _close_update_task
+    if task is not None and not task.done() and _close_update_in_grace:
+        task.cancel()
+        _close_update_task = None
+        _close_update_in_grace = False
+        return True
+    return False
+
+
+async def run_update_on_close(current_version: str, root: Path = PROJECT_ROOT) -> dict[str, Any]:
+    """Finish a pending restart or download, apply, and restart when an update is available."""
+    if _update_lock.locked():
+        async with _update_lock:
+            pass
+
+    if restart_pending(root):
+        if can_restart(root):
+            return trigger_restart(root)
+        return {"status": "restart_pending", "message": RESTART_MESSAGE}
+
+    status = await check_update_status(current_version, force=False, root=root)
+    if status.get("state") == "restart_pending":
+        if can_restart(root):
+            return trigger_restart(root)
+        return {"status": "restart_pending", "message": RESTART_MESSAGE}
+    if status.get("state") != "update_available":
+        return {"status": "skipped", "message": f"No update to apply ({status.get('state')})."}
+
+    logger.info(
+        "App window closed with update available (v%s -> v%s); updating in background.",
+        current_version,
+        status.get("latest"),
+    )
+    result = await apply_update(current_version, root=root)
+    if result.get("status") == "updated" and result.get("restart_required") and can_restart(root):
+        return trigger_restart(root)
+    return result
+
+
+def schedule_update_on_close(
+    current_version: str,
+    *,
+    delay_seconds: float = CLOSE_UPDATE_DELAY_SECONDS,
+    root: Path = PROJECT_ROOT,
+) -> bool:
+    """Schedule a background update/restart shortly after the app window closes."""
+    global _close_update_task, _close_update_in_grace
+    if _close_update_task is not None and not _close_update_task.done():
+        return False
+
+    async def _runner() -> None:
+        global _close_update_task, _close_update_in_grace
+        _close_update_in_grace = True
+        try:
+            if delay_seconds > 0:
+                await asyncio.sleep(delay_seconds)
+            _close_update_in_grace = False
+            await run_update_on_close(current_version, root=root)
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            logger.warning("Background update on close failed", exc_info=True)
+        finally:
+            if _close_update_task is asyncio.current_task():
+                _close_update_task = None
+                _close_update_in_grace = False
+
+    _close_update_task = asyncio.create_task(_runner())
+    return True
 
 
 def clear_restart_flag(root: Path = PROJECT_ROOT) -> None:

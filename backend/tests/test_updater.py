@@ -1,5 +1,6 @@
 """Tests for the update checker and safe updater."""
 
+import asyncio
 import io
 import stat
 import subprocess
@@ -200,9 +201,12 @@ def test_update_route_blocks_cross_origin():
     assert res.status_code == 403
     res_restart = client.post("/api/update/restart", headers={"Origin": "https://evil.example"})
     assert res_restart.status_code == 403
+    res_on_close = client.post("/api/update/on-close", headers={"Origin": "https://evil.example"})
+    assert res_on_close.status_code == 403
 
 
 def test_trigger_restart_checks_flag_platform_and_spawns_launcher(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "_last_restart_ts", 0.0)
     monkeypatch.setattr(updater.sys, "platform", "win32")
     spawned = []
     monkeypatch.setattr(updater.subprocess, "Popen", lambda cmd, **kw: spawned.append((cmd, kw)))
@@ -220,10 +224,28 @@ def test_trigger_restart_checks_flag_platform_and_spawns_launcher(tmp_path, monk
     main_py.parent.mkdir(parents=True)
     main_py.write_text('version="1.8.2"\n', encoding="utf-8")
 
+    # On Linux without launch_app.sh, restart is unsupported
     monkeypatch.setattr(updater.sys, "platform", "linux")
     assert updater.can_restart(tmp_path) is False
     assert updater.trigger_restart(tmp_path)["status"] == "unsupported"
 
+    # With launch_app.sh on Linux, restart spawns bash launch_app.sh --no-browser
+    sh_launcher = tmp_path / "launch_app.sh"
+    sh_launcher.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    assert updater.can_restart(tmp_path) is True
+    res_linux = updater.trigger_restart(tmp_path)
+    assert res_linux["status"] == "restarting" and res_linux["target_version"] == "1.8.2"
+    assert len(spawned) == 1
+    cmd_l, kw_l = spawned[0]
+    assert str(sh_launcher) in cmd_l and "--no-browser" in cmd_l
+    assert kw_l["start_new_session"] is True and kw_l["close_fds"] is True
+
+    # Immediate duplicate trigger is blocked by cooldown
+    assert updater.trigger_restart(tmp_path)["status"] == "busy"
+
+    # Reset cooldown and verify Windows launcher
+    monkeypatch.setattr(updater, "_last_restart_ts", 0.0)
+    spawned.clear()
     monkeypatch.setattr(updater.sys, "platform", "win32")
     assert updater.can_restart(tmp_path) is True
     res = updater.trigger_restart(tmp_path)
@@ -246,6 +268,86 @@ def test_restart_route_maps_status_codes(monkeypatch):
     )
     res = client.post("/api/update/restart")
     assert res.status_code == 200 and res.json() == {"restarting": True, "target_version": "1.8.2"}
+
+
+def test_update_on_close_route_schedules(monkeypatch):
+    client = TestClient(main_mod.app)
+    called = []
+    monkeypatch.setattr(main_mod, "schedule_update_on_close", lambda version: called.append(version) or True)
+    res = client.post("/api/update/on-close")
+    assert res.status_code == 200 and res.json() == {"scheduled": True}
+    assert called == [main_mod.app.version]
+
+
+@pytest.mark.anyio
+async def test_run_update_on_close_restarts_when_pending(tmp_path, monkeypatch):
+    flag = tmp_path / updater.RESTART_FLAG
+    flag.parent.mkdir(parents=True)
+    flag.write_text("restart", encoding="utf-8")
+    restarted = []
+    monkeypatch.setattr(updater, "can_restart", lambda root=tmp_path: True)
+    monkeypatch.setattr(
+        updater,
+        "trigger_restart",
+        lambda root=tmp_path: restarted.append(root) or {"status": "restarting", "message": "Restarting…", "target_version": "1.9.0"},
+    )
+    res = await updater.run_update_on_close("1.8.6", root=tmp_path)
+    assert res["status"] == "restarting"
+    assert restarted == [tmp_path]
+
+
+@pytest.mark.anyio
+async def test_run_update_on_close_applies_and_restarts_when_available(tmp_path, monkeypatch):
+    async def fake_check(current_version, force=False, root=tmp_path):
+        return {"state": "update_available", "current": current_version, "latest": "1.9.0"}
+
+    applied = []
+    async def fake_apply(current_version, root=tmp_path):
+        applied.append(current_version)
+        return {"status": "updated", "version": "1.9.0", "restart_required": True}
+
+    restarted = []
+    monkeypatch.setattr(updater, "check_update_status", fake_check)
+    monkeypatch.setattr(updater, "apply_update", fake_apply)
+    monkeypatch.setattr(updater, "can_restart", lambda root=tmp_path: True)
+    monkeypatch.setattr(
+        updater,
+        "trigger_restart",
+        lambda root=tmp_path: restarted.append(root) or {"status": "restarting", "message": "Restarting…", "target_version": "1.9.0"},
+    )
+    res = await updater.run_update_on_close("1.8.6", root=tmp_path)
+    assert res["status"] == "restarting"
+    assert applied == ["1.8.6"]
+    assert restarted == [tmp_path]
+
+
+@pytest.mark.anyio
+async def test_run_update_on_close_skips_when_up_to_date(tmp_path, monkeypatch):
+    async def fake_check(current_version, force=False, root=tmp_path):
+        return {"state": "up_to_date", "current": current_version, "latest": current_version}
+
+    monkeypatch.setattr(updater, "check_update_status", fake_check)
+    res = await updater.run_update_on_close("1.8.6", root=tmp_path)
+    assert res["status"] == "skipped"
+
+
+@pytest.mark.anyio
+async def test_schedule_and_cancel_update_on_close_in_grace_period(tmp_path, monkeypatch):
+    ran = []
+
+    async def fake_run(current_version, root=tmp_path):
+        ran.append(current_version)
+        return {"status": "skipped"}
+
+    monkeypatch.setattr(updater, "run_update_on_close", fake_run)
+    updater.cancel_update_on_close()
+    assert updater.schedule_update_on_close("1.8.6", delay_seconds=1.0, root=tmp_path) is True
+    # Duplicate schedule while pending returns False
+    assert updater.schedule_update_on_close("1.8.6", delay_seconds=1.0, root=tmp_path) is False
+    await asyncio.sleep(0.05)
+    assert updater.cancel_update_on_close() is True
+    await asyncio.sleep(0.05)
+    assert ran == []
 
 
 @pytest.mark.anyio
