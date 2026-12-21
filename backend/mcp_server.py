@@ -293,12 +293,31 @@ def poe2_tree_path(
             ),
         ),
     ] = None,
+    class_name: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional character class name (e.g. 'Shadow', 'Witch') used to resolve class-specific passive variants "
+                "when routing from `allocated` or a node `start`."
+            ),
+        ),
+    ] = None,
+    ascendancy: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional ascendancy name (e.g. 'Assassin', 'Abyssal Lich') used to resolve ascendancy-specific passive variants."
+            ),
+        ),
+    ] = None,
 ) -> dict[str, Any]:
     ids = [str(nid).strip() for nid in (allocated or []) if str(nid).strip()]
     if ids:
-        return get_passive_tree().plan_from_allocated(ids, targets)
+        return get_passive_tree().plan_from_allocated(ids, targets, class_name=class_name, ascendancy=ascendancy)
     if start and start.strip():
-        return get_passive_tree().plan_path(start=start, targets=targets)
+        return get_passive_tree().for_character(class_name or "", ascendancy or "").plan_path(
+            start=start, targets=targets
+        )
     return {"error": "Give `allocated` (the character's allocated node ids) or `start` (a class or node name)."}
 
 
@@ -316,21 +335,20 @@ def poe2_tree_path(
 @_reports_errors
 def poe2_tree_nearby(
     anchor: Annotated[
-        str,
+        str | None,
         Field(
-            min_length=1,
             description=(
                 "Anchor on the main tree: class name (e.g. 'Monk'), ascendancy name (e.g. 'Invoker'), "
-                "or exact passive node name (e.g. 'Chaos Inoculation')."
+                "or exact passive node name (e.g. 'Chaos Inoculation'). Ignored when `allocated` is given."
             ),
         ),
-    ],
+    ] = None,
     max_distance: Annotated[
         int,
         Field(
             ge=1,
             le=20,
-            description="Maximum BFS hop radius in passive points from `anchor` (1-20, default 8).",
+            description="Maximum BFS hop radius in passive points from `anchor` or `allocated` (1-20, default 8).",
         ),
     ] = 8,
     stat_filter: Annotated[
@@ -350,13 +368,51 @@ def poe2_tree_nearby(
             description="Maximum number of nearby nodes to return (1-25, default 12).",
         ),
     ] = 12,
+    allocated: Annotated[
+        list[str] | None,
+        Field(
+            description=(
+                "The character's allocated passive node ids. When given, lists unallocated Keystones and Notables "
+                "nearest to the allocated tree instead of `anchor`."
+            ),
+        ),
+    ] = None,
+    class_name: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional character class name (e.g. 'Shadow', 'Witch') used to resolve class-specific passive variants "
+                "when searching from `allocated` or a node `anchor`."
+            ),
+        ),
+    ] = None,
+    ascendancy: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional ascendancy name (e.g. 'Assassin', 'Abyssal Lich') used to resolve ascendancy-specific passive variants."
+            ),
+        ),
+    ] = None,
 ) -> dict[str, Any]:
-    return get_passive_tree().find_nearby_notables(
-        anchor=anchor,
-        max_distance=max_distance,
-        stat_filter=stat_filter,
-        limit=limit,
-    )
+    ids = [str(nid).strip() for nid in (allocated or []) if str(nid).strip()]
+    if ids:
+        return get_passive_tree().find_nearby_unallocated(
+            ids,
+            max_distance=max_distance,
+            stat_filter=stat_filter,
+            limit=limit,
+            class_name=class_name,
+            ascendancy=ascendancy,
+        )
+    if anchor and anchor.strip():
+        return get_passive_tree().for_character(class_name or "", ascendancy or "").find_nearby_notables(
+            anchor=anchor,
+            max_distance=max_distance,
+            stat_filter=stat_filter,
+            limit=limit,
+        )
+    return {"error": "Give `allocated` (the character's allocated node ids) or `anchor` (a class or node name)."}
 
 
 @mcp.tool(

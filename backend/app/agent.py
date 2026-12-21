@@ -241,7 +241,9 @@ def _encode_provider_conv_id(provider: str, raw_id: str) -> str:
     return f"{provider}:{raw_id}" if raw_id else ""
 
 
-def _detect_class_and_nodes(text: str) -> tuple[str | None, str | None, list[str]]:
+def _detect_class_and_nodes(
+    text: str, fallback_class: str = "", fallback_ascendancy: str = ""
+) -> tuple[str | None, str | None, list[str]]:
     tree = get_passive_tree()
     lower = text.lower()
 
@@ -281,6 +283,7 @@ def _detect_class_and_nodes(text: str) -> tuple[str | None, str | None, list[str
                 detected_class = eng_cls
                 break
 
+    tree = tree.for_character(detected_class or fallback_class, detected_asc or fallback_ascendancy)
     matched_nodes: list[str] = []
     seen: set[str] = set()
     for name_lower, ids in tree._name_to_ids.items():
@@ -377,14 +380,18 @@ def _user_states_item_ownership(text: str) -> bool:
     return any(_OWNS_ITEM_RE.search(clause) for clause in _statement_clauses(prose))
 
 
-def _stated_class_and_nodes(text: str) -> tuple[str | None, str | None, list[str]]:
+def _stated_class_and_nodes(
+    text: str, fallback_class: str = "", fallback_ascendancy: str = ""
+) -> tuple[str | None, str | None, list[str]]:
     """Class, ascendancy and passives the message states as the user's own (not merely mentions)."""
     cls: str | None = None
     asc: str | None = None
     nodes: list[str] = []
     for clause in _statement_clauses(_user_prose(text)):
         owns_passive = bool(_OWNS_PASSIVE_RE.search(clause))
-        found_cls, found_asc, found_nodes = _detect_class_and_nodes(clause)
+        found_cls, found_asc, found_nodes = _detect_class_and_nodes(
+            clause, cls or fallback_class, asc or fallback_ascendancy
+        )
         owns_class = bool(_OWNS_CLASS_RE.search(clause)) or any(
             re.search(rf"\bmy\s+(?:\w+\s+)?{re.escape(name)}\b|\b{re.escape(name)}['’]?y?[ıiuü]m\b", clause, re.IGNORECASE)
             for name in (found_cls, found_asc)
@@ -670,7 +677,8 @@ def _main_tree_node_ids(selected_ids: list[Any] | None) -> list[str]:
     except Exception as exc:  # tree data missing or unreadable
         logger.warning("Passive tree unavailable: %s", exc)
         return []
-    return [nid for nid in dict.fromkeys(ids) if tree._is_traversable_main(nid)]
+    canonical_ids = [tree.canonical_id(nid) for nid in ids]
+    return [nid for nid in dict.fromkeys(canonical_ids) if tree._is_traversable_main(nid)]
 
 
 def _allocated_node_ids(loaded_build: dict[str, Any] | None) -> list[str]:
@@ -692,10 +700,24 @@ def _passive_plan_block(
     With a loaded build the route starts from the character's allocated nodes, so the cost is what
     is still to spend; without one it starts from the class start as before.
     """
-    detected_cls, _detected_asc, matched_nodes = _detect_class_and_nodes(latest_user_text)
+    build = loaded_build or {}
+    memory = character_memory or {}
+    fallback_cls = (
+        build.get("class_name")
+        or build.get("ascendancy")
+        or memory.get("class_name")
+        or memory.get("ascendancy")
+        or ""
+    )
+    fallback_asc = build.get("ascendancy") or memory.get("ascendancy") or ""
+    detected_cls, detected_asc, matched_nodes = _detect_class_and_nodes(
+        latest_user_text, fallback_cls, fallback_asc
+    )
+    active_cls = detected_cls or fallback_cls
+    active_asc = detected_asc or fallback_asc
     if not matched_nodes:
         return None
-    tree = get_passive_tree()
+    tree = get_passive_tree().for_character(active_cls, active_asc)
     allocated = _allocated_node_ids(loaded_build)
     if allocated:
         plan = tree.plan_from_allocated(allocated, matched_nodes)
@@ -714,7 +736,6 @@ def _passive_plan_block(
                 + json.dumps(plan, indent=2, ensure_ascii=False)
                 + "\n```"
             )
-    active_cls = detected_cls or ((character_memory or {}).get("class_name") or None)
     if not active_cls:
         return None
     plan = tree.plan_path(start=active_cls, targets=matched_nodes)
@@ -725,7 +746,11 @@ def _passive_plan_block(
     )
 
 
-def _format_passive_tree(passives: dict[str, Any]) -> list[str]:
+def _format_passive_tree(
+    passives: dict[str, Any],
+    class_name: str | None = None,
+    ascendancy: str | None = None,
+) -> list[str]:
     """Every allocated passive: named nodes with their stats, small nodes counted and summed.
 
     Worked out from the stored node ids at prompt time, so sessions imported before this existed
@@ -738,8 +763,10 @@ def _format_passive_tree(passives: dict[str, Any]) -> list[str]:
         try:
             from app.passive_tree import get_passive_tree
 
-            summary = get_passive_tree().summarize_allocated(
-                selected_ids, passives.get("attribute_overrides") or {}
+            summary = (
+                get_passive_tree()
+                .for_character(class_name or "", ascendancy or "")
+                .summarize_allocated(selected_ids, passives.get("attribute_overrides") or {})
             )
         except Exception as exc:  # tree data missing or unreadable: fall back to the stored names
             logger.warning("Passive tree summary failed: %s", exc)
@@ -1017,7 +1044,11 @@ def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 
     gear = [it for it in (loaded_build.get("items") or []) if isinstance(it, dict)][:18]
     gear += [it for it in (loaded_build.get("swap_items") or []) if isinstance(it, dict)][:4]
     gear += [it for it in (passives.get("jewels") or []) if isinstance(it, dict)][:12]
-    protected = _format_skills(loaded_build.get("skills") or []) + _format_passive_tree(passives)
+    protected = _format_skills(loaded_build.get("skills") or []) + _format_passive_tree(
+        passives,
+        class_name=loaded_build.get("class_name") or "",
+        ascendancy=loaded_build.get("ascendancy") or "",
+    )
     guide_notes = str(loaded_build.get("guide_notes") or "").strip()
     details = _format_pob_details(loaded_build)
     if "### Notes written in PoB2" in details:
@@ -3338,7 +3369,19 @@ async def _answer_chat_turn(
             session_store.append_message(session_id, "user", latest_user_text)
             # Only what the user states as their own is remembered: a pasted item, a passive or a
             # class that is merely asked about is not theirs (an imported build fills memory itself).
-            stated_cls, stated_asc, stated_nodes = _stated_class_and_nodes(latest_user_text)
+            build_ctx = loaded_build or {}
+            mem_ctx = char_mem or {}
+            stated_cls, stated_asc, stated_nodes = _stated_class_and_nodes(
+                latest_user_text,
+                fallback_class=(
+                    build_ctx.get("class_name")
+                    or build_ctx.get("ascendancy")
+                    or mem_ctx.get("class_name")
+                    or mem_ctx.get("ascendancy")
+                    or ""
+                ),
+                fallback_ascendancy=build_ctx.get("ascendancy") or mem_ctx.get("ascendancy") or "",
+            )
             owned_items = (
                 parsed_items
                 if parsed_items and not overlay_compares and _user_states_item_ownership(latest_user_text)

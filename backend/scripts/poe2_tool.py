@@ -10,10 +10,10 @@ Usage (from backend/):
   python scripts/poe2_tool.py pob-build --id <build id> [--section Items|Skills|Tree|Config|Build|...]
       The raw PoB2 file of a loaded build; without --section the list of its parts.
   python scripts/poe2_tool.py tree-search [--query ...] [--type all|keystone|notable|ascendancy|small] [--class ...] [--ascendancy ...]
-  python scripts/poe2_tool.py tree-path (--allocated "id,id,..." | --start <ClassOrNode>) --targets <Node1> [Node2 ...]
+  python scripts/poe2_tool.py tree-path (--allocated "id,id,..." | --start <ClassOrNode>) --targets <Node1> [Node2 ...] [--class ...] [--ascendancy ...]
       --allocated takes the character's allocated node ids: the cost is then the NEW points from that tree
       (`new_points`) and `path` lists the new nodes in the order to take them. --start plans from a class start.
-  python scripts/poe2_tool.py tree-nearby (--allocated "id,id,..." | --anchor <ClassOrNode>) [--max-distance 8] [--filter ...]
+  python scripts/poe2_tool.py tree-nearby (--allocated "id,id,..." | --anchor <ClassOrNode>) [--max-distance 8] [--filter ...] [--class ...] [--ascendancy ...]
       With --allocated: Keystones / Notables not yet allocated, by new points needed from the allocated tree.
   python scripts/poe2_tool.py trade-link [--category ...] [--rarity ...] [--name ...] [--stat "+80 to maximum Life" ...]
                                          [--min-pdps N] [--max-pdps N] [--max-level N] [--max-price N --currency exalted] [--league ...]
@@ -127,6 +127,8 @@ def main() -> None:
         help="The character's allocated node ids, comma separated: plan from that tree instead of --start",
     )
     p_tp.add_argument("--targets", nargs="+", required=True)
+    p_tp.add_argument("--class", dest="class_name", default=None, help="Character class for class-specific passives")
+    p_tp.add_argument("--ascendancy", default=None, help="Character ascendancy for ascendancy-specific passives")
 
     p_tn = sub.add_parser("tree-nearby")
     p_tn.add_argument("--anchor", default=None)
@@ -138,6 +140,8 @@ def main() -> None:
     p_tn.add_argument("--max-distance", type=int, default=8)
     p_tn.add_argument("--filter", dest="stat_filter", default=None)
     p_tn.add_argument("--limit", type=int, default=12)
+    p_tn.add_argument("--class", dest="class_name", default=None, help="Character class for class-specific passives")
+    p_tn.add_argument("--ascendancy", default=None, help="Character ascendancy for ascendancy-specific passives")
 
     p_tr = sub.add_parser("trade-link", help="Build a pathofexile.com/trade2 search URL with filters applied")
     p_tp = sub.add_parser("trade-price", help="Live price check (opt-in: TRADE_PRICE_CHECK_ENABLED=true; uses the trade site's undocumented API, "
@@ -235,19 +239,28 @@ def main() -> None:
     elif args.cmd == "tree-path":
         allocated = split_node_ids(args.allocated)
         if allocated:
-            out = get_passive_tree().plan_from_allocated(allocated, args.targets)
+            out = get_passive_tree().plan_from_allocated(
+                allocated, args.targets, class_name=args.class_name, ascendancy=args.ascendancy
+            )
         elif args.start:
-            out = get_passive_tree().plan_path(start=args.start, targets=args.targets)
+            out = get_passive_tree().for_character(args.class_name or "", args.ascendancy or "").plan_path(
+                start=args.start, targets=args.targets
+            )
         else:
             out = {"error": "Give --allocated \"id,id,...\" (the character's allocated node ids) or --start <Class>."}
     elif args.cmd == "tree-nearby":
         allocated = split_node_ids(args.allocated)
         if allocated:
             out = get_passive_tree().find_nearby_unallocated(
-                allocated, max_distance=args.max_distance, stat_filter=args.stat_filter, limit=args.limit
+                allocated,
+                max_distance=args.max_distance,
+                stat_filter=args.stat_filter,
+                limit=args.limit,
+                class_name=args.class_name,
+                ascendancy=args.ascendancy,
             )
         elif args.anchor:
-            out = get_passive_tree().find_nearby_notables(
+            out = get_passive_tree().for_character(args.class_name or "", args.ascendancy or "").find_nearby_notables(
                 anchor=args.anchor,
                 max_distance=args.max_distance,
                 stat_filter=args.stat_filter,

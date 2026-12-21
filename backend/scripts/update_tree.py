@@ -183,6 +183,7 @@ def normalize_tree(raw: dict[str, Any], version: str) -> dict[str, Any]:
                 {
                     "index": int(idx) if str(idx).isdigit() else idx,
                     "name": cdata.get("name", ""),
+                    "integerId": cdata.get("integerId"),
                     "ascendancies": ascs,
                 }
             )
@@ -194,7 +195,12 @@ def normalize_tree(raw: dict[str, Any], version: str) -> dict[str, Any]:
                     for a in (cdata.get("ascendancies") or [])
                     if isinstance(a, dict) and a.get("name")
                 ]
-                classes.append({"index": i, "name": cdata.get("name", ""), "ascendancies": ascs})
+                classes.append({
+                    "index": i,
+                    "name": cdata.get("name", ""),
+                    "integerId": cdata.get("integerId"),
+                    "ascendancies": ascs,
+                })
 
     raw_groups = raw.get("groups") or {}
     constants = raw.get("constants") or {}
@@ -291,6 +297,9 @@ def normalize_tree(raw: dict[str, Any], version: str) -> dict[str, Any]:
             "isMultipleChoiceOption": bool(n.get("isMultipleChoiceOption")),
             "reminderText": n.get("reminderText") or [],
         }
+
+        if n.get("isSwitchable") and isinstance(n.get("options"), dict):
+            nodes[node_id]["options"] = n["options"]
 
     # Attach clean bidirectional neighbor IDs (only to existing nodes)
     for nid, node in nodes.items():

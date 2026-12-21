@@ -10,21 +10,27 @@ import {
 } from "@/lib/api";
 
 interface PassiveTreeCanvasProps {
+  characterClass: string;
+  ascendancy: string;
   selectedIds: string[];
   onSelectElement: (el: AttachedBuildElement) => void;
 }
 
-let cachedLayout: TreeLayoutData | null = null;
+let cachedLayout: { characterClass: string; ascendancy: string; data: TreeLayoutData } | null = null;
 
 export default function PassiveTreeCanvas({
+  characterClass,
+  ascendancy,
   selectedIds,
   onSelectElement,
 }: PassiveTreeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const [layout, setLayout] = useState<TreeLayoutData | null>(cachedLayout);
-  const [loading, setLoading] = useState(!cachedLayout);
+  const cached = cachedLayout?.characterClass === characterClass && cachedLayout.ascendancy === ascendancy
+    ? cachedLayout.data : null;
+  const [layout, setLayout] = useState<TreeLayoutData | null>(cached);
+  const [loading, setLoading] = useState(!cached);
   const [hovered, setHovered] = useState<{
     node: TreeLayoutNode;
     screenX: number;
@@ -51,17 +57,20 @@ export default function PassiveTreeCanvas({
   }, [layout]);
 
   useEffect(() => {
-    if (cachedLayout) return;
+    if (layout) return;
+    let cancelled = false;
     (async () => {
       try {
-        const data = await getPassiveTreeLayout();
-        cachedLayout = data;
+        const data = await getPassiveTreeLayout(characterClass, ascendancy);
+        if (cancelled) return;
+        cachedLayout = { characterClass, ascendancy, data };
         setLayout(data);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
-  }, []);
+    return () => { cancelled = true; };
+  }, [characterClass, ascendancy, layout]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;

@@ -1220,6 +1220,8 @@ export default function ChatInterface() {
     </span>
   ) : null;
 
+  const treeClass = loadedBuild?.class_name || activeMemory.class_name || "";
+  const treeAscendancy = loadedBuild?.ascendancy || activeMemory.ascendancy || "";
   const memSummary = summarizeMemory(activeMemory);
   const activeVariant =
     loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0] || null;
@@ -1545,6 +1547,9 @@ export default function ChatInterface() {
           <div className="flex-1 overflow-y-auto px-4 py-2">
             {workspaceTab === "tree" ? (
               <PassiveTreeCanvas
+                key={`${treeClass}:${treeAscendancy}`}
+                characterClass={treeClass}
+                ascendancy={treeAscendancy}
                 selectedIds={activeVariant?.passives?.selected_ids || []}
                 onSelectElement={attachElement}
               />
