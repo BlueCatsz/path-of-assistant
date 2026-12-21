@@ -68,7 +68,7 @@ Plans and free model lists change often: check the linked page before relying on
 | --- | --- | --- |
 | **Antigravity (`agy`)** — easiest | A Google account, [$0 plan](https://antigravity.google/pricing) | Weekly quota (size not published), Gemini 4 Hydrogen only. Use the free-plan models in [Option A](#configure-backendenv) |
 | **OpenCode (`opencode`) with a free model** | An OpenCode account, a model marked free in [OpenCode's list](https://opencode.ai/docs/zen/) | Some models are free for a limited time, and some may use your data for training: tell the user to read the list |
-| **OpenCode with [Ollama](https://opencode.ai/docs/providers/)** | A model downloaded with Ollama, no account | No quota and the model runs on the PC, but it shares the graphics card with the game, and small models answer less reliably |
+| **OpenCode with [Ollama](LOCAL-AI-GUIDE.md)** | A model downloaded with Ollama, no account | No quota and the model runs on the PC, but it shares the graphics card with the game, and small models answer less reliably. See the step-by-step **[100% Local AI Guide](LOCAL-AI-GUIDE.md)** |
 
 **Without any AI CLI** the overlay's item compare and its PoB2 character DPS still work. The chat does not, and neither does the translation of a non-English item with a line the game text table does not know.
 

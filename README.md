@@ -23,6 +23,8 @@
   <a href="https://www.youtube.com/watch?v=Gkoc9WLpJpE">1-Min Demo</a>
   &nbsp;·&nbsp;
   <a href="mcp-setup.md">MCP Server</a>
+  &nbsp;·&nbsp;
+  <a href="LOCAL-AI-GUIDE.md">100% Local AI Guide</a>
 </p>
 
 <br />
@@ -153,7 +155,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, Linux) or [`mcp-setup
   <tr>
     <td width="50%" valign="top">
       <strong>9 Local AI CLIs — Zero Paid API Keys</strong><br />
-      Works with <code>agy</code> (free Google account), <code>codex</code>, <code>opencode</code> (free or local Ollama), <code>cursor</code>, <code>copilot</code>, <code>qwen</code>, <code>amp</code>, <code>goose</code>, and <code>claude</code>. Switch main/fallback CLIs &amp; models anytime in <strong>Settings</strong>.
+      Works with <code>agy</code> (free Google account), <code>codex</code>, <code>opencode</code> (free or <a href="LOCAL-AI-GUIDE.md">100% local Ollama</a>), <code>cursor</code>, <code>copilot</code>, <code>qwen</code>, <code>amp</code>, <code>goose</code>, and <code>claude</code>. Switch main/fallback CLIs &amp; models anytime in <strong>Settings</strong>.
     </td>
     <td width="50%" valign="top">
       <strong>Standalone MCP Server (17 Tools)</strong><br />
