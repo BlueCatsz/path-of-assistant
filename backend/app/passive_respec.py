@@ -255,7 +255,7 @@ def analyze_passive_respec(
 
     tree_nodes: dict[str, dict[str, Any]] = {}
     try:
-        tree_nodes = get_passive_tree().nodes
+        tree_nodes = _tree_for_build(loaded_build).nodes
     except Exception:
         tree_nodes = {}
 
@@ -364,6 +364,17 @@ def extract_tree_diff_directive(text: str) -> tuple[str, dict[str, Any] | None]:
     return cleaned, parsed
 
 
+def _tree_for_build(loaded_build: dict[str, Any] | None) -> Any:
+    """The passive tree as this character sees it (class/ascendancy switchable nodes resolved)."""
+    tree = get_passive_tree()
+    if not isinstance(loaded_build, dict):
+        return tree
+    return tree.for_character(
+        str(loaded_build.get("class_name") or ""),
+        str(loaded_build.get("ascendancy") or ""),
+    )
+
+
 def _get_passives_dict(loaded_build: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(loaded_build, dict):
         return {}
@@ -442,7 +453,7 @@ def build_custom_tree_diff(
     build_xml: str | None = None,
 ) -> dict[str, Any] | None:
     """Resolve an arbitrary AI-recommended passive diff onto the real tree with PoB2 math."""
-    tree = get_passive_tree()
+    tree = _tree_for_build(loaded_build)
     tree_nodes = tree.nodes
     passives = _get_passives_dict(loaded_build)
     allocated_ids = [str(n) for n in (passives.get("selected_ids") or []) if str(n).isdigit()]

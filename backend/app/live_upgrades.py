@@ -136,6 +136,9 @@ def parse_stat_weights(raw: str | list[dict[str, Any]] | None) -> list[dict[str,
                     mult = 1.0
                 # Same rule as the text form: zero / negative / non-finite weights are dropped, not
                 # silently turned into 1.0 (which would weight a stat the player switched off).
+                # Unlike trade2 stat weights in tools/trade.py (where a negative weight penalizes a
+                # mod), these weight PoB2 output stats like TotalDPS, so a negative one would invert
+                # the ranking instead of penalizing anything.
                 if math.isfinite(mult) and mult > 0:
                     out.append({"stat": stat_name, "weightMult": mult})
         return out or [{"stat": "TotalDPS", "weightMult": 1.0}]

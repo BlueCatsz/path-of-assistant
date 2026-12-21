@@ -543,7 +543,7 @@ export default function PassiveTreeCanvas({
       });
       if (sessionIdRef.current !== requestedFor) return;
       if (!plan.ok) {
-        setAnalyzeError(plan.error || "Could not analyze passive tree.");
+        setAnalyzeError(plan.error || t("tree.analyze_failed"));
         return;
       }
       if (plan.tree_diff) {
@@ -553,10 +553,10 @@ export default function PassiveTreeCanvas({
         else setSetFilter("all");
       } else {
         onApplyDiff?.(null);
-        setAnalyzeMessage(plan.message || "No safe upgrades found for these settings.");
+        setAnalyzeMessage(plan.message || t("tree.no_safe_upgrades"));
       }
     } catch (err) {
-      setAnalyzeError(err instanceof Error ? err.message : "Failed to run passive tree analysis.");
+      setAnalyzeError(err instanceof Error ? err.message : t("tree.analyze_failed"));
     } finally {
       setAnalyzing(false);
     }
@@ -579,46 +579,46 @@ export default function PassiveTreeCanvas({
           <select
             value={respecMode}
             onChange={(e) => setRespecMode(e.target.value as "respec" | "next")}
-            aria-label="Optimization mode"
+            aria-label={t("tree.mode_label")}
             className="rounded border border-[#3a1e20] bg-[#0a0607] px-1.5 py-1 text-[#f3e9dc]"
           >
-            <option value="respec">Respec Swap</option>
-            <option value="next">Next Points</option>
+            <option value="respec">{t("tree.mode_respec")}</option>
+            <option value="next">{t("tree.mode_next")}</option>
           </select>
           <select
             value={respecPoints}
             onChange={(e) => setRespecPoints(Number(e.target.value))}
-            aria-label="Point budget"
+            aria-label={t("tree.points_label")}
             className="rounded border border-[#3a1e20] bg-[#0a0607] px-1.5 py-1 text-[#f3e9dc]"
           >
             {[2, 3, 4, 5, 6, 8].map((n) => (
-              <option key={n} value={n}>{n} pts</option>
+              <option key={n} value={n}>{t("tree.points", { count: n })}</option>
             ))}
           </select>
           <select
             value={respecWs}
             onChange={(e) => setRespecWs(Number(e.target.value))}
-            aria-label="Weapon set target"
+            aria-label={t("tree.ws_label")}
             className="rounded border border-[#3a1e20] bg-[#0a0607] px-1.5 py-1 text-[#f3e9dc]"
           >
-            <option value={0}>Shared</option>
-            <option value={1}>Set 1</option>
-            <option value={2}>Set 2</option>
+            <option value={0}>{t("tree.shared")}</option>
+            <option value={1}>{t("tree.set_n", { n: 1 })}</option>
+            <option value={2}>{t("tree.set_n", { n: 2 })}</option>
           </select>
           <select
             value={respecGoal}
             onChange={(e) => setRespecGoal(e.target.value as "no_loss" | "dps" | "ehp")}
-            aria-label="Safety rule"
+            aria-label={t("tree.goal_label")}
             className="rounded border border-[#3a1e20] bg-[#0a0607] px-1.5 py-1 text-[#f3e9dc]"
           >
-            <option value="no_loss">No-Loss</option>
-            <option value="dps">DPS Focus</option>
-            <option value="ehp">EHP Focus</option>
+            <option value="no_loss">{t("tree.goal_no_loss")}</option>
+            <option value="dps">{t("tree.goal_dps")}</option>
+            <option value="ehp">{t("tree.goal_ehp")}</option>
           </select>
           <button
             type="button"
             onClick={() => setFollowGuide((v) => !v)}
-            title="When ON, locks Keystones and guide passives from accidental refund"
+            title={t("tree.guardrails_tip")}
             className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition ${
               followGuide
                 ? "border-emerald-700/70 bg-emerald-950/40 text-emerald-300"
@@ -626,7 +626,7 @@ export default function PassiveTreeCanvas({
             }`}
           >
             <ShieldCheck className="h-3 w-3" />
-            {followGuide ? "Guardrails ON" : "Free"}
+            {followGuide ? t("tree.guardrails_on") : t("tree.guardrails_off")}
           </button>
           <button
             type="button"
@@ -635,7 +635,7 @@ export default function PassiveTreeCanvas({
             className="ml-auto inline-flex items-center gap-1.5 rounded border border-[#b58a42] bg-[#24170c] px-2.5 py-1 font-semibold text-[#f2d291] transition hover:border-[#ebd094] disabled:opacity-50"
           >
             {analyzing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-            {analyzing ? "Calculating…" : "Analyze (0 tokens)"}
+            {analyzing ? t("tree.analyzing") : t("tree.analyze")}
           </button>
         </div>
       )}
@@ -690,7 +690,7 @@ export default function PassiveTreeCanvas({
             <button
               onClick={centerOnDiff}
               className="flex h-8 w-8 items-center justify-center rounded-md border border-emerald-700 bg-emerald-950/90 text-emerald-300 transition hover:border-emerald-400"
-              title="Focus Red/Green respec area"
+              title={t("tree.focus_diff")}
             >
               <Target className="h-4 w-4" />
             </button>
@@ -701,28 +701,33 @@ export default function PassiveTreeCanvas({
         <div className="absolute right-3.5 top-3.5 z-10 flex flex-col items-end gap-1.5">
           <div className="pointer-events-none flex flex-wrap items-center gap-2 rounded-md border border-[#2c1618] bg-[#0d0809]/90 px-2.5 py-1.5 text-[10.5px] text-[#b8a5a1]">
             <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-[#f0c665]" /> Shared
+              <span className="h-2 w-2 rounded-full bg-[#f0c665]" /> {t("tree.shared")}
             </span>
             {hasWeaponSets && (
               <>
                 <span className="inline-flex items-center gap-1 text-sky-300">
-                  <span className="h-2 w-2 rounded-full bg-[#38bdf8]" /> Set 1 ({ws1Set.size})
+                  <span className="h-2 w-2 rounded-full bg-[#38bdf8]" /> {t("tree.legend_set_count", { n: 1, count: ws1Set.size })}
                 </span>
                 <span className="inline-flex items-center gap-1 text-orange-300">
-                  <span className="h-2 w-2 rounded-full bg-[#fb923c]" /> Set 2 ({ws2Set.size})
+                  <span className="h-2 w-2 rounded-full bg-[#fb923c]" /> {t("tree.legend_set_count", { n: 2, count: ws2Set.size })}
                 </span>
               </>
             )}
             {treeDiff && (
               <>
                 <span className="inline-flex items-center gap-1 text-red-300">
-                  <span className="h-2 w-2 rounded-full bg-[#ef4444]" /> Remove ({treeDiff.remove_ids.length})
+                  <span className="h-2 w-2 rounded-full bg-[#ef4444]" /> {t("tree.legend_remove", { count: treeDiff.remove_ids.length })}
                 </span>
                 <span className="inline-flex items-center gap-1 text-emerald-300">
-                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Add ({treeDiff.add_ids.length})
+                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> {t("tree.legend_add", { count: treeDiff.add_ids.length })}
                 </span>
               </>
             )}
+          </div>
+          <div className="pointer-events-none rounded-md border border-[#2c1618] bg-[#0d0809]/85 px-2.5 py-1 text-[10.5px] text-[#b8a5a1]">
+            {selectedIds.length > 0
+              ? t("tree.legend_build", { count: selectedIds.length })
+              : t("tree.legend_empty")}
           </div>
           {hasWeaponSets && (
             <div className="flex overflow-hidden rounded-md border border-[#2c1618] bg-[#0d0809]/90 text-[10px]">
@@ -737,7 +742,7 @@ export default function PassiveTreeCanvas({
                       : "text-[#9c8985] hover:text-white"
                   }`}
                 >
-                  {f === "all" ? "All Sets" : `Set ${f}`}
+                  {f === "all" ? t("tree.all_sets") : t("tree.set_n", { n: f })}
                 </button>
               ))}
             </div>
@@ -783,19 +788,19 @@ export default function PassiveTreeCanvas({
               <div className="mt-1 flex flex-wrap gap-1 text-[9.5px] font-semibold">
                 {hoveredRem && (
                   <span className="rounded bg-red-950/90 px-1.5 py-0.5 text-red-300">
-                    REMOVE (Refund)
+                    {t("tree.badge_remove")}
                   </span>
                 )}
                 {hoveredAddStep !== undefined && (
                   <span className="rounded bg-emerald-950/90 px-1.5 py-0.5 text-emerald-300">
-                    ADD (Step #{hoveredAddStep})
+                    {t("tree.badge_add", { step: hoveredAddStep })}
                   </span>
                 )}
                 {hoveredTag === "ws1" && (
-                  <span className="rounded bg-sky-950/90 px-1.5 py-0.5 text-sky-300">Weapon Set 1</span>
+                  <span className="rounded bg-sky-950/90 px-1.5 py-0.5 text-sky-300">{t("tree.badge_ws", { n: 1 })}</span>
                 )}
                 {hoveredTag === "ws2" && (
-                  <span className="rounded bg-orange-950/90 px-1.5 py-0.5 text-orange-300">Weapon Set 2</span>
+                  <span className="rounded bg-orange-950/90 px-1.5 py-0.5 text-orange-300">{t("tree.badge_ws", { n: 2 })}</span>
                 )}
               </div>
             )}
@@ -836,7 +841,7 @@ export default function PassiveTreeCanvas({
                   </>
                 )}
                 <span className="text-[10px] text-[#a5928c]">
-                  net {treeDiff.net_points >= 0 ? `+${treeDiff.net_points}` : treeDiff.net_points} pt
+                  {t("tree.net_points", { points: treeDiff.net_points >= 0 ? `+${treeDiff.net_points}` : treeDiff.net_points })}
                 </span>
               </div>
               {treeDiff.evaluated !== false && (
@@ -856,7 +861,7 @@ export default function PassiveTreeCanvas({
               )}
               {treeDiff.unresolved && treeDiff.unresolved.length > 0 && (
                 <div className="mt-1 text-[10.5px] text-[#c9a3a0]">
-                  Not found on the tree: {treeDiff.unresolved.join(", ")}
+                  {t("tree.not_found", { names: treeDiff.unresolved.join(", ") })}
                 </div>
               )}
             </div>
@@ -864,7 +869,7 @@ export default function PassiveTreeCanvas({
               type="button"
               onClick={() => onApplyDiff?.(null)}
               className="rounded p-1 text-[#9c8985] hover:bg-[#1e1213] hover:text-white"
-              title="Clear diff overlay"
+              title={t("tree.clear_diff")}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -896,7 +901,7 @@ export default function PassiveTreeCanvas({
             {treeDiff.remove_nodes.length > 0 && (
               <div className="rounded border border-red-900/50 bg-red-950/20 p-2">
                 <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-red-300">
-                  Remove / Refund ({treeDiff.remove_nodes.length})
+                  {t("tree.remove_refund", { count: treeDiff.remove_nodes.length })}
                 </div>
                 <ul className="space-y-0.5 text-[10.5px] text-red-100">
                   {treeDiff.remove_nodes.map((n, i) => (
@@ -910,7 +915,7 @@ export default function PassiveTreeCanvas({
             )}
             <div className={`rounded border border-emerald-900/50 bg-emerald-950/20 p-2 ${treeDiff.remove_nodes.length === 0 ? "sm:col-span-2" : ""}`}>
               <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">
-                Add in Order ({treeDiff.add_nodes.length})
+                {t("tree.add_in_order", { count: treeDiff.add_nodes.length })}
               </div>
               <ul className="space-y-0.5 text-[10.5px] text-emerald-100">
                 {treeDiff.add_nodes.map((n, i) => (
