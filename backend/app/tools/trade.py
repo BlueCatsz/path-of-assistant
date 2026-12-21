@@ -1032,8 +1032,12 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
         ids = hit.get("ids") or [hit["id"]]
         if use_weight:
             weight_val = number(item.get("weight"), f"stat weight ({text})")
-            if weight_val is None or weight_val <= 0:
+            if weight_val is None:
                 weight_val = 1.0
+            elif weight_val == 0:
+                # A zero weight means "ignore this stat"; it used to become 1.0. Negative weights are
+                # kept: trade2 supports them for penalizing a mod (they used to flip to +1.0).
+                continue
             for sid in ids:
                 weight_filters.append(
                     {"id": sid, "value": {"weight": round(float(weight_val), 2)}, "disabled": False}

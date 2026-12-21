@@ -6,6 +6,7 @@ them (``scripts/poe2_tool.py``, ``mcp_server.py``) run as separate processes.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -198,14 +199,16 @@ class UnloadLocalLlmRequest(BaseModel):
 async def get_local_llm_status_endpoint() -> dict[str, Any]:
     """Report whether any local Ollama model is currently loaded in GPU VRAM."""
     settings = get_settings()
-    return get_local_llm_status(settings.ollama_base_url, api_key=settings.ollama_api_key)
+    # Blocking httpx call (up to its timeout when Ollama is down): keep it off the event loop.
+    return await asyncio.to_thread(get_local_llm_status, settings.ollama_base_url, api_key=settings.ollama_api_key)
 
 
 @router.post("/api/local-llm/unload")
 async def unload_local_llm_endpoint(req: UnloadLocalLlmRequest | None = None) -> dict[str, Any]:
     """Immediately unload one or all loaded local Ollama models from GPU VRAM."""
     settings = get_settings()
-    return unload_local_llm_models(
+    return await asyncio.to_thread(
+        unload_local_llm_models,
         settings.ollama_base_url,
         model=req.model if req else None,
         api_key=settings.ollama_api_key,
@@ -214,7 +217,8 @@ async def unload_local_llm_endpoint(req: UnloadLocalLlmRequest | None = None) ->
 
 @router.get("/api/settings")
 async def get_settings_endpoint() -> dict[str, Any]:
-    return current_settings()
+    # current_settings() probes the local LLM server (reachability + /api/ps) with blocking httpx.
+    return await asyncio.to_thread(current_settings)
 
 
 @router.put("/api/settings")
@@ -255,5 +259,5 @@ async def update_settings_endpoint(patch: SettingsPatch) -> dict[str, Any]:
         # Free GPU VRAM immediately when switching away from a local Ollama model.
         settings = get_settings()
         if previous_provider == "ollama" and settings.cli_provider != "ollama":
-            unload_local_llm_models(settings.ollama_base_url, api_key=settings.ollama_api_key)
-    return current_settings()
+            await asyncio.to_thread(unload_local_llm_models, settings.ollama_base_url, api_key=settings.ollama_api_key)
+    return await asyncio.to_thread(current_settings)

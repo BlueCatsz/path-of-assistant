@@ -298,3 +298,48 @@ def test_custom_diff_reports_unresolved_and_ignores_tiny_partial_names(tiny_tree
     assert "a" in diff["unresolved"]
     assert any("Nonexistent Keystone" in u for u in diff["unresolved"])
     assert diff["orphaned_ids"] == []
+
+
+# --------------------------------------------------------------------------- weighted trade links / VRAM status
+
+
+def test_weighted_trade_query_skips_zero_weights_and_keeps_negative():
+    from tests.test_live_upgrades import _fake_stats_data
+
+    data = {"stats": _fake_stats_data(), "leagues": [{"id": "Standard", "text": "Standard"}], "items": []}
+    spec = {
+        "stat_mode": "weight",
+        "stats": [
+            {"text": "+#% total to Lightning Resistance", "weight": 0},
+            {"text": "+#% total to Fire Resistance", "weight": -2},
+        ],
+    }
+    link = trade.build_trade_query(spec, data)
+    weights = {
+        f["id"]: f["value"]["weight"]
+        for g in link["query"]["query"]["stats"]
+        if g.get("type") == "weight"
+        for f in g["filters"]
+    }
+    assert "pseudo.pseudo_total_lightning_resistance" not in weights
+    assert weights.get("pseudo.pseudo_total_fire_resistance") == -2.0
+
+
+def test_local_llm_status_tolerates_malformed_sizes(monkeypatch):
+    class _Resp:
+        status_code = 200
+
+        def json(self):
+            return {"models": [{"name": "qwen", "size_vram": "n/a", "size": 4.5e9}]}
+
+    class _Client:
+        def __init__(self, **_kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *_a): return False
+        def get(self, _url): return _Resp()
+
+    monkeypatch.setattr(local_llm.httpx, "Client", _Client)
+    status = local_llm.get_local_llm_status("http://127.0.0.1:11434/v1")
+    assert status["reachable"] is True
+    assert status["loaded_models"][0]["size_vram_bytes"] == 0
+    assert status["loaded_models"][0]["size_bytes"] == 4_500_000_000

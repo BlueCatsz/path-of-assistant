@@ -143,6 +143,13 @@ def is_local_llm_reachable(base_url: str, timeout: float = 1.5, use_cache: bool 
     return ok
 
 
+def _safe_int(value: Any) -> int:
+    try:
+        return max(0, int(float(value or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
 def get_local_llm_status(
     base_url: str,
     api_key: str = "",
@@ -177,8 +184,8 @@ def get_local_llm_status(
         name = str(item.get("name") or item.get("model") or "").strip()
         if not name:
             continue
-        vram_bytes = int(item.get("size_vram") or 0)
-        size_bytes = int(item.get("size") or 0)
+        vram_bytes = _safe_int(item.get("size_vram"))
+        size_bytes = _safe_int(item.get("size"))
         total_vram += vram_bytes
         loaded.append(
             {
