@@ -158,7 +158,19 @@ export interface TreeLayoutNode {
   y: number;
   t: "keystone" | "notable" | "jewel" | "start" | "small";
   n: string;
+  /** Official localized node name when UI language is non-English */
+  ln?: string;
   s: string[];
+}
+
+export interface GemDetail {
+  name: string;
+  localized_name?: string | null;
+  support: boolean;
+  tags: string;
+  weapon?: string;
+  description: string;
+  effects: string[];
 }
 
 export interface TreeLayoutData {
@@ -334,11 +346,48 @@ export async function parsePoE2Items(rawText: string): Promise<ParsedPoEItem[]> 
   return data.items || [];
 }
 
-export async function getPassiveTreeLayout(className: string, ascendancy: string): Promise<TreeLayoutData> {
+export async function getPassiveTreeLayout(
+  className: string,
+  ascendancy: string,
+  lang = "en"
+): Promise<TreeLayoutData> {
   const params = new URLSearchParams({ class_name: className, ascendancy });
+  if (lang && lang !== "en") params.set("lang", lang);
   const res = await fetch(`${API_BASE}/api/passive-tree/layout?${params}`);
   if (!res.ok) throw new Error(`Failed to load passive tree layout (${res.status})`);
   return res.json();
+}
+
+export async function localizeGameText(
+  lang: string,
+  names: string[],
+  stats: string[]
+): Promise<{ names: Record<string, string>; stats: Record<string, string> }> {
+  if (!lang || lang === "en" || (names.length === 0 && stats.length === 0)) {
+    return { names: {}, stats: {} };
+  }
+  const res = await fetch(`${API_BASE}/api/i18n/localize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lang, names, stats }),
+  });
+  if (!res.ok) return { names: {}, stats: {} };
+  return res.json();
+}
+
+export async function getGemDetails(
+  names: string[],
+  lang = "en"
+): Promise<Record<string, GemDetail>> {
+  if (names.length === 0) return {};
+  const res = await fetch(`${API_BASE}/api/gems/details`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ names, lang }),
+  });
+  if (!res.ok) return {};
+  const data = (await res.json()) as { gems?: Record<string, GemDetail> };
+  return data.gems ?? {};
 }
 
 export async function syncLocalPoB2Build(

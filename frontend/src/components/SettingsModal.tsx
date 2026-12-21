@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   Github,
+  Globe,
   Heart,
   Loader2,
   RefreshCw,
@@ -20,6 +21,7 @@ import {
   AppSettings,
   GITHUB_REPO_URL,
   SUPPORT_URL,
+  UiLanguage,
   UpdateResult,
   UpdateStatus,
   checkForUpdates,
@@ -33,6 +35,7 @@ import {
   setPriceCheckEnabled,
   waitForServerRestart,
 } from "@/lib/settings";
+import { UI_LANGUAGES, useI18n } from "@/lib/i18n";
 
 const IDLE_UPDATE: UpdateStatus = {
   state: "idle",
@@ -48,6 +51,7 @@ interface SettingsModalProps {
 }
 
 export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
+  const { lang, setLang, t } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -182,6 +186,19 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     if (settings) void save(() => setOpenInAppWindow(!settings.open_in_app_window));
   };
 
+  const handleLanguageChange = async (next: UiLanguage) => {
+    setSaving(true);
+    setError(null);
+    try {
+      await setLang(next);
+      setSettings((prev) => (prev ? { ...prev, ui_language: next } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the setting.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const cliSelectClass =
     "w-[196px] shrink-0 rounded border border-[#4a2023] bg-[#160b0d] px-2.5 py-1.5 text-xs text-[#f3e9dc] transition hover:border-[#8f2929] focus:border-[#dfba78] focus:outline-none disabled:opacity-50";
 
@@ -191,27 +208,59 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         <div className="flex items-center justify-between border-b border-[#2a1618] px-5 py-4">
           <div className="flex items-center gap-2.5">
             <Settings className="h-5 w-5 text-[#dfba78]" />
-            <h2 className="font-display text-base font-semibold text-[#f3e9dc]">Settings</h2>
+            <h2 className="font-display text-base font-semibold text-[#f3e9dc]">
+              {t("settings.title")}
+            </h2>
           </div>
           <button
             onClick={onClose}
             className="rounded p-1.5 text-[#9c8985] transition hover:bg-[#1d1012] hover:text-[#f3e9dc]"
-            aria-label="Close"
+            aria-label={t("settings.close")}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="space-y-4 p-5">
+          {/* Interface Language */}
+          <div className="rounded border border-[#3a1e20] bg-[#090607] p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <label
+                  htmlFor="ui-language"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#f3e9dc]"
+                >
+                  <Globe className="h-4 w-4 text-[#dfba78]" />
+                  {t("settings.language_title")}
+                </label>
+                <p className="mt-0.5 text-xs text-[#9c8985]">
+                  {t("settings.language_desc")}
+                </p>
+              </div>
+              <select
+                id="ui-language"
+                value={lang}
+                disabled={saving}
+                onChange={(e) => void handleLanguageChange(e.target.value as UiLanguage)}
+                className={cliSelectClass}
+              >
+                {UI_LANGUAGES.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.id === "en" ? opt.nativeLabel : `${opt.nativeLabel} (${opt.englishLabel})`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
           {cli && (
             <div className="space-y-3 rounded border border-[#3a1e20] bg-[#090607] p-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <label htmlFor="cli-provider" className="text-sm font-semibold text-[#f3e9dc]">
-                    AI CLI
+                    {t("settings.ai_cli_title")}
                   </label>
                   <p className="mt-0.5 text-xs text-[#9c8985]">
-                    Answers the chat and the overlay. Applies from your next message.
+                    {t("settings.ai_cli_desc")}
                   </p>
                 </div>
                 <select
@@ -223,7 +272,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                 >
                   {cli.options.map((o) => (
                     <option key={o.id} value={o.id} disabled={!o.installed}>
-                      {o.installed ? o.label : `${o.label} (not installed)`}
+                      {o.installed ? o.label : `${o.label} (${t("settings.not_installed")})`}
                     </option>
                   ))}
                 </select>
@@ -231,10 +280,10 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <label htmlFor="cli-fallback" className="text-sm font-semibold text-[#f3e9dc]">
-                    Fallback CLI
+                    {t("settings.ai_cli_fallback")}
                   </label>
                   <p className="mt-0.5 text-xs text-[#9c8985]">
-                    Takes over when the main one fails or runs out of quota.
+                    {t("settings.ai_cli_fallback_desc")}
                   </p>
                 </div>
                 <select
@@ -244,12 +293,12 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   onChange={(e) => void save(() => setCliFallback(e.target.value))}
                   className={cliSelectClass}
                 >
-                  <option value="">None</option>
+                  <option value="">{t("settings.ai_cli_none")}</option>
                   {cli.options
                     .filter((o) => o.id !== cli.provider)
                     .map((o) => (
                       <option key={o.id} value={o.id} disabled={!o.installed}>
-                        {o.installed ? o.label : `${o.label} (not installed)`}
+                        {o.installed ? o.label : `${o.label} (${t("settings.not_installed")})`}
                       </option>
                     ))}
                 </select>
@@ -281,7 +330,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           {!settings && !error && (
             <div className="flex items-center gap-2 text-xs text-[#9c8985]">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading settings…
+              {t("settings.loading")}
             </div>
           )}
 
@@ -289,17 +338,16 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             <div className="rounded border border-[#3a1e20] bg-[#090607] p-4">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <div className="text-sm font-semibold text-[#f3e9dc]">Live price check</div>
+                  <div className="text-sm font-semibold text-[#f3e9dc]">{t("settings.price_title")}</div>
                   <p className="mt-0.5 text-xs text-[#9c8985]">
-                    Lets the assistant look up current asking prices on the PoE 2 trade site. Off by
-                    default. Trade search links work either way.
+                    {t("settings.price_desc")}
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={price.enabled}
-                  aria-label="Live price check"
+                  aria-label={t("settings.price_title")}
                   onClick={handleToggle}
                   disabled={price.locked || saving}
                   className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -320,7 +368,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <div className="mt-3 flex gap-2 rounded border border-[#7a5a1e]/60 bg-[#1c1508] px-3 py-2.5 text-xs leading-relaxed text-[#e9cf94]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#dfba78]" />
                 <div>
-                  <span className="font-semibold">Risk: </span>
+                  <span className="font-semibold">{t("settings.risk")} </span>
                   {price.risk_note}
                 </div>
               </div>
@@ -328,7 +376,9 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <p className="mt-2.5 text-[11px] text-[#8a7672]">
                 {price.locked
                   ? "Fixed by the TRADE_PRICE_CHECK_ENABLED environment variable this app was started with. Remove it to use this switch."
-                  : `Currently ${price.enabled ? "on" : "off"}. Your choice is saved and stays until you change it.`}
+                  : price.enabled
+                  ? t("settings.currently_on")
+                  : t("settings.currently_off")}
               </p>
             </div>
           )}
@@ -338,18 +388,17 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <div className="text-sm font-semibold text-[#f3e9dc]">
-                    Open in standalone window
+                    {t("settings.window_label")}
                   </div>
                   <p className="mt-0.5 text-xs text-[#9c8985]">
-                    When on, the shortcut opens Chrome or Edge without tabs or an address bar. Turn
-                    off to open in your default browser. Applies next time you launch the app.
+                    {t("settings.window_desc")}
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={settings.open_in_app_window}
-                  aria-label="Open in standalone window"
+                  aria-label={t("settings.window_label")}
                   onClick={handleToggleAppWindow}
                   disabled={saving}
                   className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -387,13 +436,13 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               {updateStatus.state === "checking" && (
                 <span className="inline-flex items-center gap-1 text-[#8a7672]">
                   <Loader2 className="h-3 w-3 animate-spin" />
-                  Checking…
+                  {t("settings.checking")}
                 </span>
               )}
               {updateStatus.state === "up_to_date" && (
                 <span className="inline-flex items-center gap-1 text-emerald-400">
                   <CheckCircle2 className="h-3 w-3" />
-                  Up to date
+                  {t("settings.up_to_date")}
                 </span>
               )}
               {updateStatus.state === "update_available" && updateStatus.latest && (
@@ -430,7 +479,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   ) : (
                     <Download className="h-3 w-3" />
                   )}
-                  {updating ? "Updating…" : "Update"}
+                  {updating ? t("settings.updating") : t("settings.update")}
                 </button>
               )}
               {updateStatus.state === "restart_pending" && updateStatus.can_restart && (
@@ -445,21 +494,21 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   ) : (
                     <RotateCw className="h-3 w-3" />
                   )}
-                  {restarting ? "Restarting…" : "Restart"}
+                  {restarting ? t("settings.restarting") : t("settings.restart")}
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleRecheck}
                 disabled={updateStatus.state === "checking" || updating || restarting}
-                title="Check for updates"
-                aria-label="Check for updates"
+                title={t("settings.check_updates")}
+                aria-label={t("settings.check_updates")}
                 className="inline-flex items-center gap-1 text-xs text-[#9c8985] transition hover:text-[#dfba78] disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3 w-3 ${updateStatus.state === "checking" ? "animate-spin" : ""}`}
                 />
-                Check
+                {t("settings.check")}
               </button>
               <a
                 href={SUPPORT_URL}

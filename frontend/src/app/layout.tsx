@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Cinzel, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import { I18nProvider } from "@/lib/i18n";
 
 const cinzel = Cinzel({
   subsets: ["latin"],
@@ -40,7 +41,7 @@ export default function RootLayout({
       className={`dark ${cinzel.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
     >
       <body className="bg-[#060506] font-sans text-[#eae3db] antialiased selection:bg-[#9a2c2c]/40 selection:text-[#f7ead9]">
-        {children}
+        <I18nProvider>{children}</I18nProvider>
       </body>
     </html>
   );

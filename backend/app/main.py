@@ -107,7 +107,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="PoE 2 Live Build & Wiki Assistant API",
-    version="1.8.7",
+    version="1.8.8",
     lifespan=lifespan,
 )
 
@@ -291,10 +291,101 @@ async def list_models_endpoint(cli: CliProvider):
     return {"models": await asyncio.to_thread(list_cli_models, cli)}
 
 
+class LocalizeGameTextRequest(BaseModel):
+    lang: str = "en"
+    names: list[str] = Field(default_factory=list)
+    stats: list[str] = Field(default_factory=list)
+
+
+@app.post("/api/i18n/localize")
+async def localize_game_text_endpoint(req: LocalizeGameTextRequest):
+    """Translate English PoE 2 item/skill names and stat lines using the game's own translation tables."""
+    from app.item_text_table import load_reverse_table
+
+    rev = load_reverse_table(req.lang)
+    if not rev:
+        return {"names": {}, "stats": {}}
+
+    names_out: dict[str, str] = {}
+    for name in dict.fromkeys(req.names[:400]):
+        localized = rev.localize_name(name)
+        if localized and localized != name:
+            names_out[name] = localized
+
+    stats_out: dict[str, str] = {}
+    for stat in dict.fromkeys(req.stats[:600]):
+        localized = rev.localize_stat(stat)
+        if localized and localized != stat:
+            stats_out[stat] = localized
+
+    return {"names": names_out, "stats": stats_out}
+
+
+class GemDetailsRequest(BaseModel):
+    names: list[str] = Field(default_factory=list)
+    lang: str = "en"
+
+
+@app.post("/api/gems/details")
+async def gem_details_endpoint(req: GemDetailsRequest):
+    """Return PoB2 gem descriptions & effects (with localized names, descriptions, and effects from game data)."""
+    from app.item_text_table import load_gem_table
+    from app.pob_gems import load_gems
+
+    gems = load_gems()
+    if not gems:
+        return {"gems": {}}
+
+    by_lower: dict[str, dict[str, Any]] = {}
+    for g in gems:
+        if g.get("legacy") or g.get("hidden"):
+            continue
+        gname = (g.get("name") or "").strip()
+        if gname and gname.lower() not in by_lower:
+            by_lower[gname.lower()] = g
+
+    gtable = load_gem_table(req.lang) if req.lang and req.lang.lower() != "en" else None
+    out: dict[str, dict[str, Any]] = {}
+
+    for raw_name in dict.fromkeys(req.names[:120]):
+        clean = (raw_name or "").strip()
+        if not clean:
+            continue
+        g = by_lower.get(clean.lower())
+        if not g:
+            # Strip trailing Roman numeral tier if PoB2 stores base name
+            parts = clean.rsplit(" ", 1)
+            if len(parts) == 2 and parts[1] in ("I", "II", "III", "IV", "V"):
+                g = by_lower.get(parts[0].lower())
+        if not g:
+            continue
+        raw_effects = list(g.get("effects") or [])
+        effects = [gtable.localize_stat(e) for e in raw_effects] if gtable else raw_effects
+        raw_desc = g.get("description") or ""
+        desc = gtable.localize_description(raw_desc) if gtable else raw_desc
+        loc_name = gtable.localize_name(clean) if gtable else None
+        out[raw_name] = {
+            "name": clean,
+            "localized_name": loc_name if loc_name and loc_name != clean else None,
+            "support": bool(g.get("support")),
+            "tags": g.get("tags") or "",
+            "weapon": g.get("weapon") or "",
+            "description": desc,
+            "effects": effects[:10],
+        }
+
+    return {"gems": out}
+
+
 @app.get("/api/passive-tree/layout")
-async def passive_tree_layout_endpoint(class_name: str = "", ascendancy: str = ""):
+async def passive_tree_layout_endpoint(
+    class_name: str = "", ascendancy: str = "", lang: str = "en"
+):
     """Return compact x/y coordinates, types, and edges for the interactive PoE 2 Passive Skill Tree canvas."""
+    from app.item_text_table import load_passive_table
+
     tree = get_passive_tree().for_character(class_name, ascendancy)
+    ptable = load_passive_table(lang) if lang and lang.lower() != "en" else None
     nodes_out = []
     edges_out = []
     seen_edges: set[tuple[str, str]] = set()
@@ -320,16 +411,21 @@ async def passive_tree_layout_endpoint(class_name: str = "", ascendancy: str = "
                 )
             )
         )
-        nodes_out.append(
-            {
-                "id": nid,
-                "x": x,
-                "y": y,
-                "t": ntype,
-                "n": n.get("name") or "",
-                "s": (n.get("stats") or [])[:4],
-            }
-        )
+        en_name = n.get("name") or ""
+        raw_stats = (n.get("stats") or [])[:4]
+        localized_stats = [ptable.localize_stat(st) for st in raw_stats] if ptable else raw_stats
+        loc_name = ptable.localize_name(en_name) if ptable else None
+        node_entry: dict[str, Any] = {
+            "id": nid,
+            "x": x,
+            "y": y,
+            "t": ntype,
+            "n": en_name,
+            "s": localized_stats,
+        }
+        if loc_name and loc_name != en_name:
+            node_entry["ln"] = loc_name
+        nodes_out.append(node_entry)
 
     for nid in valid_ids:
         for nb in tree.nodes[nid].get("neighbors") or []:

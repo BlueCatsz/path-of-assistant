@@ -1,7 +1,8 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ItemRating, MobalyticsItem } from "@/lib/api";
+import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
 
 const COLORS: Record<string, { backgroundColor: string; color: string }> = {
   Excellent: { backgroundColor: "#6fd584", color: "#04140a" },
@@ -113,6 +114,7 @@ interface ItemHoverCardProps {
 
 /** Stats of the hovered item and, once rated, why it got its rating. */
 export default function ItemHoverCard({ item, rating, box, board }: ItemHoverCardProps) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDivElement | null>(null);
   const [top, setTop] = useState(box.top);
 
@@ -126,6 +128,21 @@ export default function ItemHoverCard({ item, rating, box, board }: ItemHoverCar
   const rated = new Set(rating?.mods.flatMap((m) => m.lines));
   const mods = own.filter((m) => !rated.has(m));
 
+  const namesToLocalize = useMemo(
+    () => [item.name, item.slot_label, item.rarity, ...runes].filter(Boolean),
+    [item.name, item.slot_label, item.rarity, runes]
+  );
+  const statsToLocalize = useMemo(
+    () => [
+      ...item.stats,
+      ...mods,
+      ...runeMods,
+      ...(rating?.mods.flatMap((m) => m.lines) ?? []),
+    ],
+    [item.stats, mods, runeMods, rating]
+  );
+  const { locName, locStat } = useLocalizedGameTexts(namesToLocalize, statsToLocalize);
+
   return (
     <div
       ref={ref}
@@ -136,10 +153,13 @@ export default function ItemHoverCard({ item, rating, box, board }: ItemHoverCar
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className={`text-[13px] font-semibold ${item.is_unique ? "text-[#f29f4b]" : "text-[#f2de9b]"}`}>
-            {item.name}
+            {locName(item.name)}
           </div>
+          {locName(item.name).toLowerCase() !== item.name.toLowerCase() && (
+            <div className="text-[10.5px] text-[#8a7672]">({item.name})</div>
+          )}
           <div className="text-[#a5928c]">
-            {item.slot_label} • {item.rarity}
+            {locName(item.slot_label)} • {locName(item.rarity)}
           </div>
         </div>
         {rating?.rating && (
@@ -149,8 +169,8 @@ export default function ItemHoverCard({ item, rating, box, board }: ItemHoverCar
         )}
       </div>
 
-      {item.stats.length > 0 && <Lines lines={item.stats} color="text-[#cfc3bc]" />}
-      {mods.length > 0 && <Lines lines={mods} color="text-[#9ec4e6]" />}
+      {item.stats.length > 0 && <Lines lines={item.stats.map(locStat)} color="text-[#cfc3bc]" />}
+      {mods.length > 0 && <Lines lines={mods.map(locStat)} color="text-[#9ec4e6]" />}
       {(totalSockets > 0 || runes.length > 0 || runeMods.length > 0) && (
         <div className="space-y-1 border-t border-[#2c1d16] pt-2 text-[#c9a3e6]">
           {runes.length > 0 && (
@@ -158,23 +178,27 @@ export default function ItemHoverCard({ item, rating, box, board }: ItemHoverCar
               {runes.map((rune, i) => (
                 <span key={i} className="inline-flex items-center gap-1.5 font-medium" style={{ color: runeAccent(rune) }}>
                   <RuneSocketPip rune={rune} filled size="xs" />
-                  <span>{rune}</span>
+                  <span>{locName(rune)}</span>
                 </span>
               ))}
             </div>
           )}
-          {runeMods.length > 0 && <Lines lines={runeMods} color="text-[#d6b7ef]" />}
+          {runeMods.length > 0 && <Lines lines={runeMods.map(locStat)} color="text-[#d6b7ef]" />}
           {emptySockets > 0 && (
             <div className="flex items-center gap-1.5 text-[11px] text-[#9b8a82]">
               {Array.from({ length: emptySockets }).map((_, i) => (
                 <RuneSocketPip key={i} filled={false} size="xs" />
               ))}
-              <span>{emptySockets === 1 ? "1 empty rune socket" : `${emptySockets} empty rune sockets`}</span>
+              <span>
+                {emptySockets === 1
+                  ? t("item.empty_socket")
+                  : t("item.empty_sockets", { count: emptySockets })}
+              </span>
             </div>
           )}
         </div>
       )}
-      {rating && <RatingDetails item={rating} />}
+      {rating && <RatingDetails item={rating} locStat={locStat} />}
     </div>
   );
 }
@@ -189,7 +213,14 @@ function Lines({ lines, color }: { lines: string[]; color: string }) {
   );
 }
 
-function RatingDetails({ item }: { item: ItemRating }) {
+function RatingDetails({
+  item,
+  locStat,
+}: {
+  item: ItemRating;
+  locStat: (s: string) => string;
+}) {
+  const { t } = useI18n();
   return (
     <div className="space-y-2.5 border-t border-[#2c1d16] pt-2.5 text-[11px]">
       <div className="text-[#c3b092]">
@@ -206,16 +237,16 @@ function RatingDetails({ item }: { item: ItemRating }) {
                 className="w-16 shrink-0 font-bold"
                 style={{ color: mod.type === "Prefix" ? "#e2b35c" : mod.type ? "#7fb6e6" : "#8a7a5a" }}
               >
-                {mod.type ? `${mod.type} T${mod.tier}` : "No tier"}
+                {mod.type ? `${mod.type} T${mod.tier}` : t("item.no_tier")}
               </span>
-              <span>{mod.lines.join(" / ")}</span>
+              <span>{mod.lines.map(locStat).join(" / ")}</span>
             </div>
           ))}
         </div>
       )}
 
       <div>
-        <div className="font-bold text-[#e58a6a]">If removed (PoB2)</div>
+        <div className="font-bold text-[#e58a6a]">{t("item.if_removed")}</div>
         {item.impact === null ? (
           <div className="text-[#8a7a5a]">PoB2 could not calculate this</div>
         ) : item.impact.length === 0 ? (

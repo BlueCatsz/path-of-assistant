@@ -32,6 +32,9 @@ PRICE_CHECK_RISK_NOTE = (
 
 OPEN_IN_APP_WINDOW_KEY = "open_in_app_window"
 SELECTED_MODELS_KEY = "selected_models"
+UI_LANGUAGE_KEY = "ui_language"
+
+UiLanguage = Literal["en", "tr", "de", "fr", "es", "pt", "ru", "ja", "zh-TW"]
 
 CLI_LABELS = {
     "agy": "Antigravity (agy)",
@@ -125,6 +128,7 @@ def current_settings() -> dict[str, Any]:
     status = trade_price.price_check_status()
     saved = _read(trade_price.SETTINGS_FILE)
     open_in_app_window = saved.get(OPEN_IN_APP_WINDOW_KEY)
+    ui_language = saved.get(UI_LANGUAGE_KEY)
     settings = get_settings()
     return {
         "trade_price_check": {
@@ -145,6 +149,7 @@ def current_settings() -> dict[str, Any]:
             ],
         },
         "open_in_app_window": open_in_app_window if isinstance(open_in_app_window, bool) else True,
+        "ui_language": ui_language if ui_language in get_args(UiLanguage) else "en",
     }
 
 
@@ -165,6 +170,7 @@ class CliModelChoice(BaseModel):
 class SettingsPatch(BaseModel):
     trade_price_check_enabled: bool | None = None
     open_in_app_window: bool | None = None
+    ui_language: UiLanguage | None = None
     cli_provider: CliProvider | None = None
     cli_fallback_provider: CliProvider | Literal[""] | None = None  # "" = no fallback
     cli_model: CliModelChoice | None = None
@@ -193,6 +199,11 @@ async def update_settings_endpoint(patch: SettingsPatch) -> dict[str, Any]:
     if patch.open_in_app_window is not None:
         try:
             save_setting(OPEN_IN_APP_WINDOW_KEY, patch.open_in_app_window)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Could not save the setting: {exc}")
+    if patch.ui_language is not None:
+        try:
+            save_setting(UI_LANGUAGE_KEY, patch.ui_language)
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"Could not save the setting: {exc}")
     cli_changes = _cli_changes(patch)

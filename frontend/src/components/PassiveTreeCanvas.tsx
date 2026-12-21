@@ -8,6 +8,7 @@ import {
   TreeLayoutNode,
   getPassiveTreeLayout,
 } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 
 interface PassiveTreeCanvasProps {
   characterClass: string;
@@ -16,7 +17,12 @@ interface PassiveTreeCanvasProps {
   onSelectElement: (el: AttachedBuildElement) => void;
 }
 
-let cachedLayout: { characterClass: string; ascendancy: string; data: TreeLayoutData } | null = null;
+let cachedLayout: {
+  characterClass: string;
+  ascendancy: string;
+  lang: string;
+  data: TreeLayoutData;
+} | null = null;
 
 export default function PassiveTreeCanvas({
   characterClass,
@@ -24,11 +30,16 @@ export default function PassiveTreeCanvas({
   selectedIds,
   onSelectElement,
 }: PassiveTreeCanvasProps) {
+  const { lang, t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const cached = cachedLayout?.characterClass === characterClass && cachedLayout.ascendancy === ascendancy
-    ? cachedLayout.data : null;
+  const cached =
+    cachedLayout?.characterClass === characterClass &&
+    cachedLayout.ascendancy === ascendancy &&
+    cachedLayout.lang === lang
+      ? cachedLayout.data
+      : null;
   const [layout, setLayout] = useState<TreeLayoutData | null>(cached);
   const [loading, setLoading] = useState(!cached);
   const [hovered, setHovered] = useState<{
@@ -57,20 +68,31 @@ export default function PassiveTreeCanvas({
   }, [layout]);
 
   useEffect(() => {
-    if (layout) return;
+    if (
+      cachedLayout?.characterClass === characterClass &&
+      cachedLayout.ascendancy === ascendancy &&
+      cachedLayout.lang === lang
+    ) {
+      setLayout(cachedLayout.data);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
+    setLoading(true);
     (async () => {
       try {
-        const data = await getPassiveTreeLayout(characterClass, ascendancy);
+        const data = await getPassiveTreeLayout(characterClass, ascendancy, lang);
         if (cancelled) return;
-        cachedLayout = { characterClass, ascendancy, data };
+        cachedLayout = { characterClass, ascendancy, lang, data };
         setLayout(data);
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => { cancelled = true; };
-  }, [characterClass, ascendancy, layout]);
+    return () => {
+      cancelled = true;
+    };
+  }, [characterClass, ascendancy, lang]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -81,6 +103,7 @@ export default function PassiveTreeCanvas({
     const dpr = window.devicePixelRatio || 1;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
+    if (width === 0 || height === 0) return;
     if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
@@ -214,9 +237,29 @@ export default function PassiveTreeCanvas({
   }, [layout, selectedIds, centerOnBuild]);
 
   useEffect(() => {
-    const onResize = () => draw();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    let rafId: number | null = null;
+    const scheduleDraw = () => {
+      if (rafId != null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        draw();
+      });
+    };
+
+    window.addEventListener("resize", scheduleDraw);
+
+    const container = containerRef.current;
+    let ro: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(scheduleDraw);
+      ro.observe(container);
+    }
+
+    return () => {
+      window.removeEventListener("resize", scheduleDraw);
+      ro?.disconnect();
+      if (rafId != null) cancelAnimationFrame(rafId);
+    };
   }, [draw]);
 
   const findNearestNode = (clientX: number, clientY: number): TreeLayoutNode | null => {
@@ -314,7 +357,7 @@ export default function PassiveTreeCanvas({
       {loading && (
         <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-black/70 text-xs text-[#dfba78]">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading PoE 2 Passive Tree (v1.0)...
+          {t("tree.loading")}
         </div>
       )}
 
@@ -323,21 +366,21 @@ export default function PassiveTreeCanvas({
         <button
           onClick={() => zoomBy(1.28)}
           className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1e20] bg-[#160d10]/90 text-[#f3e9dc] transition hover:border-[#dfba78]"
-          title="Zoom in"
+          title={t("tree.zoom_in")}
         >
           <Plus className="h-4 w-4" />
         </button>
         <button
           onClick={() => zoomBy(0.78)}
           className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1e20] bg-[#160d10]/90 text-[#f3e9dc] transition hover:border-[#dfba78]"
-          title="Zoom out"
+          title={t("tree.zoom_out")}
         >
           <Minus className="h-4 w-4" />
         </button>
         <button
           onClick={centerOnBuild}
           className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1e20] bg-[#160d10]/90 text-[#dfba78] transition hover:border-[#dfba78]"
-          title="Center on build path"
+          title={t("tree.center")}
         >
           <Crosshair className="h-4 w-4" />
         </button>
@@ -346,11 +389,9 @@ export default function PassiveTreeCanvas({
       {/* Top-right Legend */}
       <div className="pointer-events-none absolute right-3.5 top-3.5 z-10 rounded-md border border-[#2c1618] bg-[#0d0809]/85 px-2.5 py-1.5 text-[11px] text-[#b8a5a1]">
         {selectedIds.length > 0 ? (
-          <span>
-            Build path: <strong className="text-[#f0c665]">{selectedIds.length} nodes</strong> — click any node to ask
-          </span>
+          <span>{t("tree.legend_build", { count: selectedIds.length })}</span>
         ) : (
-          <span>Zoom, pan, and click any passive node to ask about it</span>
+          <span>{t("tree.legend_empty")}</span>
         )}
       </div>
 
@@ -376,11 +417,16 @@ export default function PassiveTreeCanvas({
           }}
           className="pointer-events-none absolute z-20 w-60 rounded-md border border-[#7a5828] bg-[#0e090a]/95 p-2.5 shadow-2xl"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-display text-xs font-semibold text-[#f3dca4]">
-              {hovered.node.n}
-            </span>
-            <span className="rounded bg-[#1e130b] px-1.5 py-0.5 text-[9px] uppercase text-[#e2b66d]">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-display text-xs font-semibold text-[#f3dca4]">
+                {hovered.node.ln || hovered.node.n}
+              </div>
+              {hovered.node.ln && (
+                <div className="text-[10px] text-[#9c8985]">({hovered.node.n})</div>
+              )}
+            </div>
+            <span className="shrink-0 rounded bg-[#1e130b] px-1.5 py-0.5 text-[9px] uppercase text-[#e2b66d]">
               {hovered.node.t}
             </span>
           </div>
@@ -391,7 +437,7 @@ export default function PassiveTreeCanvas({
               ))}
             </ul>
           )}
-          <div className="mt-1.5 text-[10px] text-[#9c8985]">Click to attach to chat</div>
+          <div className="mt-1.5 text-[10px] text-[#9c8985]">{t("tree.click_attach")}</div>
         </div>
       )}
     </div>

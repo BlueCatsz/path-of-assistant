@@ -354,3 +354,273 @@ def load_table(language: str = "turkish") -> ItemTextTable | None:
         return ItemTextTable(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return None
+
+
+UI_LANG_TO_TABLE: dict[str, str] = {
+    "tr": "turkish",
+    "fr": "french",
+    "es": "spanish",
+    "pt": "portuguese",
+    "ja": "japanese",
+    "zh-tw": "traditional_chinese",
+    "de": "german",
+    "ru": "russian",
+}
+
+_ROMAN_TIER_RE = re.compile(r"^(.+?)\s+(I{1,3}|IV|V)$")
+
+
+class ReverseItemTextTable:
+    """Translate English PoE 2 game text (item mods, passive stats, base types, skills, runes)
+    into the official localized text from ``data/item_text_<language>.json``."""
+
+    def __init__(self, data: dict[str, Any]):
+        self.language = data.get("language", "")
+        self.templates = [
+            _Template(en, local)
+            for local, en in data.get("stats", [])
+            if local and en and local != en
+        ]
+        # Priority: base_types > item_classes > labels > words
+        names: dict[str, str] = {}
+        for section in ("words", "labels", "item_classes", "base_types"):
+            for local, en in (data.get(section) or {}).items():
+                if local and en:
+                    names[en.lower()] = local
+        self.names = names
+        self.labels: dict[str, str] = {
+            en.lower(): local
+            for local, en in (data.get("labels") or {}).items()
+            if local and en
+        }
+        self._stat_cache: dict[str, str] = {}
+
+    def localize_name(self, name: str) -> str:
+        clean = (name or "").strip()
+        if not clean:
+            return name
+        hit = self.names.get(clean.lower())
+        if hit:
+            return hit
+        # Support gem tiers like "Martial Tempo II" -> "<localized> II"
+        m = _ROMAN_TIER_RE.match(clean)
+        if m:
+            base_hit = self.names.get(m.group(1).strip().lower())
+            if base_hit:
+                return f"{base_hit} {m.group(2)}"
+        # "Rare Name, Base Type" -> localize the base type part
+        if ", " in clean:
+            head, tail = clean.rsplit(", ", 1)
+            tail_hit = self.names.get(tail.strip().lower())
+            if tail_hit:
+                return f"{head}, {tail_hit}"
+        return name
+
+    def localize_stat(self, line: str) -> str:
+        clean = (line or "").strip()
+        if not clean:
+            return line
+        cached = self._stat_cache.get(clean)
+        if cached is not None:
+            return cached
+
+        body, tags = split_trailing_tags(clean)
+        body = body.strip()
+        result: str | None = None
+
+        # 1. Try "Label: value" property lines (e.g. "Quality: +20%", "Physical Damage: 40-80")
+        lm = _LABEL_LINE_RE.match(body)
+        if lm:
+            lbl_local = self.labels.get(lm.group(1).strip().lower())
+            if lbl_local:
+                result = f"{lbl_local}: {lm.group(2)}"
+
+        # 2. Try official stat_descriptions.csd templates
+        if result is None:
+            for tpl in self.templates:
+                translated = tpl.apply(body)
+                if translated:
+                    result = translated
+                    break
+
+        final = (result + tags) if result else line
+        if len(self._stat_cache) < 8192:
+            self._stat_cache[clean] = final
+        return final
+
+
+@lru_cache(maxsize=None)
+def load_reverse_table(ui_lang: str) -> ReverseItemTextTable | None:
+    table_name = UI_LANG_TO_TABLE.get((ui_lang or "").strip().lower())
+    if not table_name:
+        return None
+    path = DATA_DIR / f"item_text_{table_name}.json"
+    try:
+        return ReverseItemTextTable(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return None
+
+
+class PassiveLocalizationTable:
+    """Official PoE 2 localized passive node names and passive stat templates."""
+
+    def __init__(self, names: dict[str, str], stats: list[list[str]], fallback: ReverseItemTextTable | None):
+        self.names = names
+        self.names_lower = {k.lower(): v for k, v in names.items()}
+        self.templates = [
+            _Template(en, local)
+            for local, en in stats
+            if local and en and local != en
+        ]
+        self.fallback = fallback
+        self._stat_cache: dict[str, str] = {}
+
+    def localize_name(self, name: str) -> str | None:
+        if not name:
+            return None
+        return self.names.get(name) or self.names_lower.get(name.lower())
+
+    def localize_stat(self, line: str) -> str:
+        clean = (line or "").strip()
+        if not clean:
+            return line
+        cached = self._stat_cache.get(clean)
+        if cached is not None:
+            return cached
+        result: str | None = None
+        for tpl in self.templates:
+            translated = tpl.apply(clean)
+            if translated:
+                result = translated
+                break
+        if result is None and self.fallback is not None:
+            result = self.fallback.localize_stat(clean)
+        final = result or line
+        if len(self._stat_cache) < 8192:
+            self._stat_cache[clean] = final
+        return final
+
+
+@lru_cache(maxsize=1)
+def _load_passive_text_file() -> dict[str, Any]:
+    path = DATA_DIR / "passive_text.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+@lru_cache(maxsize=None)
+def load_passive_table(ui_lang: str) -> PassiveLocalizationTable | None:
+    code = (ui_lang or "").strip()
+    if not code or code.lower() == "en":
+        return None
+    raw = _load_passive_text_file()
+    entry = raw.get(code) or raw.get(code.lower())
+    fallback = load_reverse_table(code)
+    if not entry and not fallback:
+        return None
+    return PassiveLocalizationTable(
+        names=(entry or {}).get("names") or {},
+        stats=(entry or {}).get("stats") or [],
+        fallback=fallback,
+    )
+
+
+class GemLocalizationTable:
+    """Official PoE 2 localized gem names, descriptions (ActiveSkills + GemEffects), and skill/gem stat templates."""
+
+    def __init__(
+        self,
+        names: dict[str, str],
+        descriptions: dict[str, str],
+        stats: list[list[str]],
+        fallback: ReverseItemTextTable | None,
+    ):
+        self.names = names
+        self.names_lower = {k.lower(): v for k, v in names.items()}
+        self.descriptions = descriptions
+        self.descriptions_lower = {k.strip().lower(): v for k, v in descriptions.items()}
+        self.templates = [
+            _Template(en, local)
+            for local, en in stats
+            if local and en and local != en
+        ]
+        self.fallback = fallback
+        self._stat_cache: dict[str, str] = {}
+
+    def localize_name(self, name: str) -> str | None:
+        clean = (name or "").strip()
+        if not clean:
+            return None
+        hit = self.names.get(clean) or self.names_lower.get(clean.lower())
+        if hit:
+            return hit
+        m = _ROMAN_TIER_RE.match(clean)
+        if m:
+            base = m.group(1).strip()
+            base_hit = self.names.get(base) or self.names_lower.get(base.lower())
+            if base_hit:
+                return f"{base_hit} {m.group(2)}"
+        if self.fallback is not None:
+            fb = self.fallback.localize_name(clean)
+            if fb and fb != clean:
+                return fb
+        return None
+
+    def localize_description(self, desc: str) -> str:
+        clean = (desc or "").strip()
+        if not clean:
+            return desc
+        return (
+            self.descriptions.get(clean)
+            or self.descriptions_lower.get(clean.lower())
+            or desc
+        )
+
+    def localize_stat(self, line: str) -> str:
+        clean = (line or "").strip()
+        if not clean:
+            return line
+        cached = self._stat_cache.get(clean)
+        if cached is not None:
+            return cached
+        result: str | None = None
+        for tpl in self.templates:
+            translated = tpl.apply(clean)
+            if translated:
+                result = translated
+                break
+        if result is None and self.fallback is not None:
+            result = self.fallback.localize_stat(clean)
+        final = result or line
+        if len(self._stat_cache) < 8192:
+            self._stat_cache[clean] = final
+        return final
+
+
+@lru_cache(maxsize=1)
+def _load_gem_text_file() -> dict[str, Any]:
+    path = DATA_DIR / "gem_text.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+@lru_cache(maxsize=None)
+def load_gem_table(ui_lang: str) -> GemLocalizationTable | None:
+    code = (ui_lang or "").strip()
+    if not code or code.lower() == "en":
+        return None
+    raw = _load_gem_text_file()
+    entry = raw.get(code) or raw.get(code.lower())
+    fallback = load_reverse_table(code)
+    if not entry and not fallback:
+        return None
+    return GemLocalizationTable(
+        names=(entry or {}).get("names") or {},
+        descriptions=(entry or {}).get("descriptions") or {},
+        stats=(entry or {}).get("stats") or [],
+        fallback=fallback,
+    )

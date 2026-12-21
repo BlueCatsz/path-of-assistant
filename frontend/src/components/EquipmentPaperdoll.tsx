@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, GripVertical, Loader2, Shield, Sparkles, X } from "lucide-react";
+import { useLocalizedGameTexts } from "@/lib/i18n";
 import {
   AttachedBuildElement,
   BuildGuide,
@@ -60,6 +61,7 @@ const NO_RATINGS: Record<string, ItemRating> = {};
 const RatingsContext = createContext(NO_RATINGS);
 /** Slot whose advice is open */
 const SelectedContext = createContext<string | null>(null);
+const LocNameContext = createContext<(name: string) => string>((n) => n);
 
 /** The part of a stage name that tells the stages apart: "lvl 28-40 - My guide" -> "lvl 28-40" */
 function stageLabels(stages: string[]): string[] {
@@ -85,6 +87,7 @@ function SlotBox({
   onHover,
 }: SlotBoxProps) {
   const ratings = useContext(RatingsContext);
+  const locName = useContext(LocNameContext);
   const rating = item ? ratings[item.slot]?.rating : null;
   const selected = useContext(SelectedContext) === item?.slot;
   const socketInfo = item ? splitMods(item) : null;
@@ -150,7 +153,7 @@ function SlotBox({
                 item.is_unique ? "text-[#f29f4b]" : "text-[#f2de9b]"
               }`}
             >
-              {item.name}
+              {locName(item.name)}
             </div>
           </div>
         </>
@@ -256,9 +259,16 @@ export default function EquipmentPaperdoll({
   const weaponSetOf = (slot: string) => WEAPON_SETS.find(({ suffix }) => new RegExp(`^(main|off)Hand${suffix}$`).test(slot))?.set;
   const advisedSet = advised ? weaponSetOf(advised.item.slot) : undefined;
 
+  const allItemNames = useMemo(
+    () => [...items, ...(swapItems ?? [])].map((it) => it.name).filter(Boolean),
+    [items, swapItems]
+  );
+  const { locName } = useLocalizedGameTexts(allItemNames, []);
+
   return (
     <RatingsContext.Provider value={ratings}>
     <SelectedContext.Provider value={advised?.item.slot ?? null}>
+    <LocNameContext.Provider value={locName}>
     <div className="flex flex-col items-center py-1.5 [overflow-anchor:none]">
       <div className="mb-2 flex flex-wrap items-center justify-center gap-2 text-[11px] text-[#9c8985]">
         <span>
@@ -535,6 +545,7 @@ export default function EquipmentPaperdoll({
         />
       )}
     </div>
+    </LocNameContext.Provider>
     </SelectedContext.Provider>
     </RatingsContext.Provider>
   );

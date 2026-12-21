@@ -21,10 +21,13 @@ export interface CliSetting {
   options: { id: string; label: string; installed: boolean }[];
 }
 
+export type UiLanguage = "en" | "tr" | "de" | "fr" | "es" | "pt" | "ru" | "ja" | "zh-TW";
+
 export interface AppSettings {
   cli: CliSetting;
   trade_price_check: PriceCheckSetting;
   open_in_app_window: boolean;
+  ui_language?: UiLanguage;
 }
 
 async function readError(res: Response, fallback: string): Promise<string> {
@@ -223,6 +226,9 @@ export const setPriceCheckEnabled = (enabled: boolean) =>
 
 export const setOpenInAppWindow = (enabled: boolean) =>
   saveSettings({ open_in_app_window: enabled });
+
+export const setUiLanguage = (ui_language: UiLanguage) =>
+  saveSettings({ ui_language });
 
 export const setCliProvider = (provider: string) => saveSettings({ cli_provider: provider });
 

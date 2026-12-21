@@ -75,6 +75,7 @@ import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
 import SkillsGrid from "./SkillsGrid";
 import { resourceWarnings } from "@/lib/resourceWarnings";
+import { useI18n } from "@/lib/i18n";
 
 interface UIMessage {
   id: string;
@@ -309,6 +310,7 @@ const MAX_ATTACHED_IMAGES = 4;
 const MAX_IMAGE_DATA_URL_CHARS = 12_000_000;
 
 export default function ChatInterface() {
+  const { t } = useI18n();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [activeEnvKey, setActiveEnvKey] = useState("general");
@@ -1240,7 +1242,7 @@ export default function ChatInterface() {
             <div className="flex items-center gap-1.5">
               <FolderKanban className="h-3.5 w-3.5 text-[#dfba78]" />
               <span className="font-display text-xs font-semibold text-[#dfba78]">
-                Environments
+                {t("nav.environments")}
               </span>
             </div>
             <button
@@ -1249,7 +1251,7 @@ export default function ChatInterface() {
               title="Start a new chat in General"
             >
               <Plus className="h-3 w-3" />
-              New chat
+              {t("nav.new_chat")}
             </button>
           </div>
 
@@ -1400,7 +1402,7 @@ export default function ChatInterface() {
                   disabled={mobaLoading || !mobaUrl.trim()}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
                 >
-                  {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Import"}
+                  {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("nav.import_build")}
                 </button>
               </form>
 
@@ -1411,7 +1413,7 @@ export default function ChatInterface() {
                 title="Reload your latest local Path of Building 2 XML save (Ctrl+S)"
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
-                <span className="hidden [@container(min-width:700px)]:inline">Refresh PoB2</span>
+                <span className="hidden [@container(min-width:700px)]:inline">{t("nav.sync_pob")}</span>
               </button>
 
               <button
@@ -1425,17 +1427,17 @@ export default function ChatInterface() {
                 ) : (
                   <Layers className="h-3.5 w-3.5 text-[#dfba78]" />
                 )}
-                <span className="hidden [@container(min-width:700px)]:inline">{overlayStatus || "Overlay"}</span>
+                <span className="hidden [@container(min-width:700px)]:inline">{overlayStatus || t("nav.overlay")}</span>
               </button>
 
               <button
                 onClick={() => setMemoryModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
                 title={memSummary ? `Pinned build memory: ${memSummary}` : "Pinned build memory"}
-                aria-label="Memory"
+                aria-label={t("nav.build_memory")}
               >
                 <BookmarkCheck className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:820px)]:inline">Memory</span>
+                <span className="hidden [@container(min-width:820px)]:inline">{t("nav.build_memory")}</span>
               </button>
 
               <button
@@ -1462,7 +1464,7 @@ export default function ChatInterface() {
                 title="Hide visual build panel and expand chat"
               >
                 <X className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:820px)]:inline">Hide</span>
+                <span className="hidden [@container(min-width:820px)]:inline">{t("nav.hide")}</span>
               </button>
             </div>
 
@@ -1485,7 +1487,7 @@ export default function ChatInterface() {
                 }`}
               >
                 <Shield className="h-3.5 w-3.5" />
-                Equipment{" "}
+                {t("nav.equipment")}{" "}
                 {activeVariant ? `(${activeVariant.items.length + (activeVariant.swap_items?.length ?? 0)})` : ""}
               </button>
               <button
@@ -1497,7 +1499,7 @@ export default function ChatInterface() {
                 }`}
               >
                 <Swords className="h-3.5 w-3.5" />
-                Skills {activeVariant ? `(${activeVariant.skills.length})` : ""}
+                {t("nav.skills")} {activeVariant ? `(${activeVariant.skills.length})` : ""}
               </button>
               <button
                 onClick={() => setWorkspaceTab("tree")}
@@ -1508,7 +1510,7 @@ export default function ChatInterface() {
                 }`}
               >
                 <Network className="h-3.5 w-3.5" />
-                Passive Tree
+                {t("nav.passive_tree")}
               </button>
               {zoneChip}
             </div>
@@ -1550,20 +1552,34 @@ export default function ChatInterface() {
           {/* Görsel Build Sahnesi */}
           <div className="flex-1 overflow-y-auto px-4 py-2">
             {workspaceTab === "tree" ? (
-              <PassiveTreeCanvas
-                key={`${treeClass}:${treeAscendancy}`}
-                characterClass={treeClass}
-                ascendancy={treeAscendancy}
-                selectedIds={activeVariant?.passives?.selected_ids || []}
-                onSelectElement={attachElement}
-              />
+              <div className="space-y-3">
+                <PassiveTreeCanvas
+                  key={`${treeClass}:${treeAscendancy}`}
+                  characterClass={treeClass}
+                  ascendancy={treeAscendancy}
+                  selectedIds={activeVariant?.passives?.selected_ids || []}
+                  onSelectElement={attachElement}
+                />
+                <div className="flex justify-center pb-2 pt-1">
+                  <a
+                    href={SUPPORT_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-[#b58a42]/80 bg-gradient-to-b from-[#24170c] to-[#150d07] px-4 py-1.5 text-xs font-semibold text-[#f2d291] shadow-[0_0_18px_rgba(223,186,120,0.14)] transition hover:border-[#ebd094] hover:from-[#2f1e0f] hover:to-[#1d120a] hover:text-[#fff0c9] hover:shadow-[0_0_24px_rgba(223,186,120,0.26)]"
+                    title="Support Path of Assistant (Buy me a coffee)"
+                  >
+                    <Heart className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
+                    <span>Support Path of Assistant</span>
+                  </a>
+                </div>
+              </div>
             ) : !loadedBuild || !activeVariant ? (
               <div className="flex h-full flex-col items-center justify-center text-center">
                 <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full border border-[#5a2428] bg-[#140a0b] text-[#e2b66d]">
                   <Sparkles className="h-6 w-6" />
                 </div>
                 <h2 className="font-display text-xl font-semibold text-[#f3e9dc]">
-                  Import a PoB2 or Mobalytics Build
+                  {t("empty.title")}
                 </h2>
                 <p className="mt-2 max-w-md text-xs leading-relaxed text-[#9c8985]">
                   Each imported build creates its own{" "}
@@ -1575,7 +1591,7 @@ export default function ChatInterface() {
                   className="mt-4 inline-flex items-center gap-1.5 rounded border border-[#5c4527] bg-[#18110a] px-3.5 py-2 text-xs font-medium text-[#dfba78] transition hover:border-[#dfba78]"
                 >
                   <Network className="h-4 w-4" />
-                  Open PoE 2 Passive Tree
+                  {t("empty.open_tree")}
                 </button>
               </div>
             ) : (
@@ -2188,7 +2204,7 @@ export default function ChatInterface() {
                       ) : msg.isStreaming ? (
                         <div className="flex items-center gap-2 text-xs text-[#9e8c88]">
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
-                          <span>Analyzing...</span>
+                          <span>{t("chat.analyzing")}</span>
                         </div>
                       ) : null}
 
@@ -2197,12 +2213,10 @@ export default function ChatInterface() {
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="space-y-1">
                               <div className="font-semibold text-[#f8c8c8]">
-                                This chat ran into an issue
+                                {t("chat.error_title")}
                               </div>
                               <p className="text-[11.5px] leading-relaxed text-[#d9b2b2]">
-                                Long conversations can hit context limits or time out. Start a new
-                                chat in this environment to continue cleanly — your imported build
-                                and Build Memory stay intact.
+                                {t("chat.error_body")}
                               </p>
                             </div>
                             <button
@@ -2213,7 +2227,7 @@ export default function ChatInterface() {
                               className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:brightness-110"
                             >
                               <Plus className="h-3.5 w-3.5" />
-                              Start New Chat
+                              {t("chat.start_new")}
                             </button>
                           </div>
                           <div className="border-t border-[#4f1d21] pt-1.5 font-mono text-[10.5px] text-[#c78f8f]">

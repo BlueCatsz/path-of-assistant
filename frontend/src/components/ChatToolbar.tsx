@@ -8,6 +8,7 @@ import {
   Undo2,
   Waypoints,
 } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 interface ChatToolbarProps {
   hasBuild: boolean;
@@ -21,6 +22,7 @@ interface ChatToolbarProps {
 
 /** Item and build questions, one click away from the chat input. */
 export default function ChatToolbar(props: ChatToolbarProps) {
+  const { t } = useI18n();
   const icon = "h-3.5 w-3.5 shrink-0 text-[#dfba78]";
   const tool = (label: string, title: string, glyph: ReactNode, onClick: () => void, disabled = false) => (
     <button
@@ -35,35 +37,35 @@ export default function ChatToolbar(props: ChatToolbarProps) {
     </button>
   );
   return (
-    <div className="mb-2 flex flex-wrap gap-1.5" role="toolbar" aria-label="Chat tools">
+    <div className="mb-2 flex flex-wrap gap-1.5" role="toolbar" aria-label={t("toolbar.label")}>
       {tool(
-        "Compare item",
-        props.hasBuild ? "Compare an item with your equipped gear in PoB2" : "Show an item's exact stats",
+        t("toolbar.compare"),
+        props.hasBuild ? t("toolbar.compare_tip_build") : t("toolbar.compare_tip_nobuild"),
         <ClipboardPaste className={icon} />,
         props.onCompareItem
       )}
       {tool(
-        "Price check",
-        "Ask what an item is worth",
+        t("toolbar.price"),
+        t("toolbar.price_tip"),
         <Coins className={icon} />,
-        () => props.onPrefill("How much is this worth right now? ")
+        () => props.onPrefill(t("toolbar.price_prefill"))
       )}
       {tool(
-        "Trade search",
-        "Get a ready trade site link",
+        t("toolbar.trade"),
+        t("toolbar.trade_tip"),
         <Search className={icon} />,
-        () => props.onPrefill("Find me a trade search link for: ")
+        () => props.onPrefill(t("toolbar.trade_prefill"))
       )}
       {tool(
-        "Passive path",
-        "Shortest way to a passive node",
+        t("toolbar.passive_path"),
+        t("toolbar.passive_path_tip"),
         <Waypoints className={icon} />,
-        () => props.onPrefill("What is the shortest passive tree path to: ")
+        () => props.onPrefill(t("toolbar.passive_path_prefill"))
       )}
       {props.localChanges > 0 &&
         tool(
-          `Undo equipped (${props.localChanges})`,
-          "Discard the items marked as equipped here",
+          t("toolbar.undo_equipped", { count: props.localChanges }),
+          t("toolbar.undo_tip"),
           <Undo2 className={icon} />,
           props.onUndo,
           props.undoing
