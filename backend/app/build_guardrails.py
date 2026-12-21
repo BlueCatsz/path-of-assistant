@@ -43,7 +43,29 @@ def _extract_pob_stats(loaded_build: dict[str, Any] | None) -> dict[str, Any]:
     return {}
 
 
-def _check_resistances(pob_stats: dict[str, Any], warnings: list[dict[str, str]]) -> dict[str, Any]:
+def _allocated_keystones(loaded_build: dict[str, Any] | None) -> set[str]:
+    """Lower-cased keystone names on the build's tree (flattened or ``variants[0]`` layout)."""
+    if not isinstance(loaded_build, dict):
+        return set()
+    passives = loaded_build.get("passives")
+    if not isinstance(passives, dict):
+        variants = loaded_build.get("variants") or []
+        first = variants[0] if variants and isinstance(variants[0], dict) else {}
+        passives = first.get("passives") if isinstance(first.get("passives"), dict) else {}
+    names: set[str] = set()
+    for ks in passives.get("keystones") or []:
+        name = ks.get("name") if isinstance(ks, dict) else ks
+        if name:
+            names.add(str(name).strip().lower())
+    return names
+
+
+def _check_resistances(
+    pob_stats: dict[str, Any],
+    warnings: list[dict[str, str]],
+    *,
+    chaos_immune: bool = False,
+) -> dict[str, Any]:
     res = pob_stats.get("resistances") if isinstance(pob_stats.get("resistances"), dict) else {}
     checked: dict[str, Any] = {}
     for key, label in (("fire", "Fire"), ("cold", "Cold"), ("lightning", "Lightning")):
@@ -72,7 +94,11 @@ def _check_resistances(pob_stats: dict[str, Any], warnings: list[dict[str, str]]
     chaos = res.get("chaos")
     if isinstance(chaos, (int, float)) and not isinstance(chaos, bool):
         checked["chaos"] = {"value": chaos, "warn_below": CHAOS_RES_WARN_BELOW}
-        if chaos < CHAOS_RES_WARN_BELOW:
+        if chaos_immune:
+            # Chaos Inoculation makes the character immune to chaos damage: chaos res is irrelevant,
+            # and telling the AI it is a problem pushes it to recommend useless gear swaps.
+            checked["chaos"]["immune"] = True
+        elif chaos < CHAOS_RES_WARN_BELOW:
             _add_warning(
                 warnings,
                 "warning",
@@ -178,7 +204,8 @@ def evaluate_build_guardrails(
     warnings: list[dict[str, str]] = []
     pob_stats = _extract_pob_stats(loaded_build)
 
-    resistances = _check_resistances(pob_stats, warnings) if pob_stats else {}
+    chaos_immune = "chaos inoculation" in _allocated_keystones(loaded_build)
+    resistances = _check_resistances(pob_stats, warnings, chaos_immune=chaos_immune) if pob_stats else {}
     resources = _check_resources(pob_stats, warnings) if pob_stats else {}
     guide_report = _check_guide(guide, loaded_build, variant, warnings) if guide else None
 
