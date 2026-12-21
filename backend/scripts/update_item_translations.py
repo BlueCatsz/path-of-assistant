@@ -47,6 +47,17 @@ LABEL_IDS = {
 # Defence labels the game takes from elsewhere; same wording as app/item_parser.py knows them.
 EXTRA_LABELS = {
     "Turkish": {"Kaçınma Puanı": "Evasion Rating", "Kaçınma": "Evasion Rating", "Blok Şansı": "Block chance", "Ruh": "Spirit"},
+    # Words the Spanish client writes inside displayed values where the English client keeps
+    # the '(augmented)' / '(rune)' / '(implicit)' spellings (see item_text_table.MOD_TAGS).
+    "Spanish": {
+        "aumentado": "augmented",
+        "runa": "rune",
+        "implícito": "implicit",
+        "encantamiento": "enchant",
+        "fracturado": "fractured",
+        "profanado": "desecrated",
+        "fabricado": "crafted",
+    },
 }
 
 

@@ -242,6 +242,98 @@ def test_game_client_class_names_find_the_same_slot_as_english():
     for local, english in load_table().item_classes.items():
         assert infer_candidate_slots({"item_class": local}) == infer_candidate_slots({"item_class": english}), local
 
+    # Spanish client: the class names find the equipped slot too ('Cascos' -> 'Helmets' -> helmet)
+    assert infer_candidate_slots({"item_class": "Cascos"}) == ["helmet"]
+    assert infer_candidate_slots({"item_class": "Botas"}) == ["boots"]
+    assert infer_candidate_slots({"item_class": "Anillos"}) == ["leftRing", "rightRing"]
+    assert infer_candidate_slots({"item_class": "Armaduras corporales"}) == ["body"]
+
+
+def test_compare_spanish_helmet_and_weapon_end_to_end():
+    from app.item_parser import parse_poe2_items_with_text
+
+    spanish_helm = """Clase de objeto: Cascos
+Rareza: Raro
+Corona de Hierro
+Yelmo reforzado
+--------
+Calidad: +20% (aumentado)
+Armadura: 260 (aumentado)
+--------
+Engarces: S S
+--------
+Nivel de objeto: 80
+--------
++20 a la vida máxima (runa)
+--------
++90 a la vida máxima
++35% a la resistencia al rayo
+"""
+    spanish_bow = """Clase de objeto: Arcos
+Rareza: Raro
+Canto de Tormenta
+Arco de doble cuerda
+--------
+Calidad: +20% (aumentado)
+Daño físico: 120-240 (aumentado)
+Daño de rayo: 30-110 (aumentado)
+Probabilidad de impacto crítico: 6,50%
+Ataques por segundo: 1,55 (aumentado)
+--------
+Nivel de objeto: 81
+--------
++32% a la resistencia al fuego
++110 a la vida máxima
+"""
+    # Multi-item paste splits Spanish items cleanly on 'Clase de objeto:'
+    assert len(parse_poe2_items_with_text(spanish_helm + "\n" + spanish_bow)) == 2
+
+    build = _mock_loaded_build()
+    build["variants"][0]["items"].append(
+        {
+            "slot": "helmet",
+            "name": "Old Crown",
+            "rarity": "Rare",
+            "item_class": "Helmets",
+            "stats": ["Armour: 140"],
+            "modifiers": ["+40 to maximum Life"],
+        }
+    )
+
+    helm_res = compare_item_against_build(spanish_helm, loaded_build=build)
+    assert helm_res["matched_slot"] == "helmet"
+    assert helm_res["verdict"] == "upgrade"
+    cand_h = helm_res["candidate"]
+    assert cand_h["item_class"] == "Helmets"
+    assert cand_h["rarity"] == "Rare"
+    assert cand_h["name"] == "Corona de Hierro"
+    assert cand_h["base_type"] == "Guarded Helm"
+    assert cand_h["quality"] == 20
+    assert cand_h["item_level"] == 80
+    assert cand_h["sockets"] == 2
+    assert cand_h["rune_mods"] == ["+20 to maximum Life"]
+    assert cand_h["defences"]["armour"] == 260.0
+    assert cand_h["highlights"]["max_life"] == 110
+    assert cand_h["resistances"]["lightning"] == 35
+    assert helm_res["deltas"]["defences"]["armour"] == 120.0
+    assert helm_res["deltas"]["highlights"]["max_life"] == 70
+
+    bow_res = compare_item_against_build(spanish_bow, loaded_build=build)
+    assert bow_res["matched_slot"] == "mainHand"
+    assert bow_res["verdict"] == "upgrade"
+    cand_b = bow_res["candidate"]
+    assert cand_b["item_class"] == "Bows"
+    assert cand_b["rarity"] == "Rare"
+    assert cand_b["name"] == "Canto de Tormenta"
+    assert cand_b["base_type"] == "Dualstring Bow"
+    assert cand_b["quality"] == 20
+    assert cand_b["item_level"] == 81
+    assert cand_b["dps"]["physical_dps"] == 279.0
+    assert cand_b["dps"]["total_dps"] > 380.0
+    assert bow_res["deltas"]["dps"]["diff"] > 0
+    assert bow_res["deltas"]["dps"]["pct"] > 50
+    assert bow_res["deltas"]["highlights"]["max_life"] == 110
+
 
 def test_infer_candidate_slots():
     assert infer_candidate_slots({"item_class": "Bows"}) == ["mainHand"]

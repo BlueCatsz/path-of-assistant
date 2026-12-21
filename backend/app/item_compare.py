@@ -12,7 +12,7 @@ from app.item_parser import (
     parse_poe2_items,
     parse_single_item,
 )
-from app.item_text_table import load_table
+from app.item_text_table import available_languages, load_table
 from app.item_translate import english_text_for_metrics
 from app.weapon_dps import weapon_dps_from_base
 
@@ -188,11 +188,15 @@ _RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)")
 def infer_candidate_slots(item: dict[str, Any]) -> list[str]:
     """Determine which equipped PoB2 slot(s) a parsed Ctrl+C item corresponds to."""
     raw_class = (item.get("item_class") or "").strip().lower()
-    # The game's own name of the class first ('Ayakkabı' -> 'Boots'); the Turkish names listed
-    # above are other spellings of it
-    table = load_table()
-    if table is not None:
-        raw_class = table.item_classes.get(raw_class, raw_class).lower()
+    # The game's own name of the class first ('Ayakkabı' -> 'Boots', 'Casco' -> 'Helmet'): every
+    # client language with a game text table is tried, so the slot matches the equipped build item
+    for language in available_languages():
+        table = load_table(language)
+        if table is not None:
+            english_class = table.item_classes.get(raw_class, "").lower()
+            if english_class:
+                raw_class = english_class
+                break
     if raw_class in WEAPON_CLASSES:
         return ["mainHand"]
     if raw_class in OFFHAND_CLASSES:
@@ -603,14 +607,20 @@ def character_impact_from_pob(
 
 
 def apply_english_metrics(item: dict[str, Any], english_text: str) -> None:
-    """Replace a parsed non-English item's life / resistance numbers with those of its English text."""
+    """Populate a parsed non-English item's structural fields and metrics from its English text."""
     english_item = (parse_poe2_items(english_text) or [parse_single_item(english_text)])[0]
     if "error" in english_item:
         return
-    for key in ("resistances", "highlights"):
+    if not item.get("name") and english_item.get("name"):
+        item["name"] = english_item["name"]
+    for key in ("item_class", "rarity", "base_type", "item_level", "quality", "sockets", "empty_sockets"):
+        val = english_item.get(key)
+        if val is not None and (key != "quality" or val != 0):
+            item[key] = val
+    for key in ("properties", "dps", "defences", "resistances", "highlights", "rune_mods"):
         if english_item.get(key):
             item[key] = english_item[key]
-        else:
+        elif key in ("resistances", "highlights"):
             item.pop(key, None)
 
 

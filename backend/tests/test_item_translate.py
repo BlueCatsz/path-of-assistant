@@ -485,3 +485,97 @@ def test_magic_weapon_whose_damage_fits_no_base_is_rejected():
     result = translate_item_offline(_magic_cultist_bow("Emilim Kuvvetlendiren Tarikatçı Yayı", "122-137"))
     assert not result["ok"]
     assert "'Cultist Bow'" in result["error"]
+
+
+SPANISH_HELM = """Clase de objeto: Cascos
+Rareza: Raro
+Yelmo reforzado
+--------
+Calidad: +20%
+Armadura: 154 (aumentado)
+--------
+Nivel: 12
+--------
++52(28-56) a la armadura
++7(6-10)% a la resistencia al rayo
+"""
+
+
+def test_detects_the_client_language_of_a_copy():
+    from app.item_translate import detect_language
+
+    assert detect_language(SPANISH_HELM) == "spanish"
+    assert detect_language(TURKISH_HELM) == "turkish"
+    assert detect_language(ENGLISH_HELM) is None
+
+
+def test_spanish_item_translates_without_the_cli():
+    from app.item_translate import translate_item_offline
+
+    result = translate_item_offline(SPANISH_HELM)
+    assert result["ok"] is True, result
+    assert result["source"] == "game data"
+    assert result["text"] == (
+        "Item Class: Helmets\nRarity: Rare\nGuarded Helm\n--------\nQuality: +20%\n"
+        "Armour: 154 (augmented)\n--------\nLevel: 12\n--------\n+52(28-56) to Armour\n"
+        "+7(6-10)% to Lightning Resistance"
+    )
+
+
+def test_spanish_item_goes_through_the_public_api_without_the_cli():
+    import asyncio
+
+    from app.item_translate import translate_item_to_english
+
+    calls: list[str] = []
+    out = asyncio.run(translate_item_to_english(SPANISH_HELM, runner=_runner("x", calls)))
+    assert out["ok"] is True and out["source"] == "game data" and calls == []
+
+
+def test_unknown_spanish_line_is_reported():
+    from app.item_translate import translate_item_offline
+
+    out = translate_item_offline(SPANISH_HELM + "Una línea completamente inventada\n")
+    assert out["ok"] is False and out["unknown"] == ["Una línea completamente inventada"]
+
+
+def test_spanish_trailing_mod_tags_and_unscalable_value_are_translated():
+    from app.item_text_table import load_table
+
+    table = load_table("spanish")
+    mod = table.mod_line("+52 a la armadura (implícito)")
+    assert mod == "+52 to Armour (implicit)", mod
+    for es_tag, en_tag in (
+        ("runa", "rune"),
+        ("encantamiento", "enchant"),
+        ("fracturado", "fractured"),
+        ("profanado", "desecrated"),
+        ("fabricado", "crafted"),
+        ("aumentado", "augmented"),
+    ):
+        assert table.mod_line(f"+52 a la armadura ({es_tag})") == f"+52 to Armour ({en_tag})"
+    # Parenthesised labels that are NOT mod tags must not be substituted
+    assert table._tags_to_english("+52 a la armadura (Vida)") == "+52 a la armadura (Vida)"
+    fixed = table.mod_line("+100 a la armadura — Valor fijo")
+    assert fixed == "+100 to Armour — Unscalable Value", fixed
+
+
+def test_detect_language_uses_header_fast_path_without_scanning_lines(monkeypatch):
+    from app.item_translate import _with_known_lines, detect_language
+
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("header fast path should not scan all lines")
+
+    monkeypatch.setattr(item_translate, "_known_line_count", _boom)
+    assert detect_language(SPANISH_HELM) == "spanish"
+    assert detect_language(TURKISH_HELM) == "turkish"
+    assert detect_language(ENGLISH_HELM) is None
+
+    # When language is None, _with_known_lines returns early without loading a table
+    loaded: list[str] = []
+    import app.item_text_table as table_mod
+
+    orig_load = table_mod.load_table
+    monkeypatch.setattr(table_mod, "load_table", lambda lang="turkish": loaded.append(lang) or orig_load(lang))
+    assert _with_known_lines("src", "translated", None) == "translated"
+    assert loaded == []

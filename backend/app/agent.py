@@ -109,7 +109,7 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
 - Never confuse PoE 1 with PoE 2 mechanics.
 - When a `LOADED BUILD CONTEXT` is present it already holds the character's complete allocated passive tree (every node, small ones counted and summed), the runes in each item and each gem's level. Use them and never say you cannot see the allocated passives, runes or skills; only for a node's neighbours, pathing or point costs use the `tree-*` tools, always with `--allocated` set to its `Allocated node ids` so the cost counts from what the character already has, and list the nodes of the returned `path` in order when the user asks what to take next.
 - Trust deterministic DPS numbers and passive path point totals from `poe2_tool.py` / the Item Parser — never redo weapon DPS math mentally.
-- Always respond in the **same language as the user's latest message** (Turkish if they write in Turkish, English if in English), even when earlier turns of the conversation were in another language, keeping official PoE 2 item, skill, ascendancy, passive node, and league names in English.
+- Always respond in the **same language as the user's latest message** (Spanish if they write in Spanish, Turkish if they write in Turkish, English if in English), even when earlier turns of the conversation were in another language, keeping official PoE 2 item, skill, ascendancy, passive node, and league names in English.
 - Include clickable Markdown links to the sources you used.
 - {no_working_notes}
 """
@@ -1247,8 +1247,33 @@ def _looks_turkish(text: str) -> bool:
     return len(words) >= 2
 
 
+# Only Spanish-specific characters take the single-character fast path: áéíóú also appear in
+# English loanwords ('café') and other languages, where the word list below is the safer route.
+_SPANISH_CHARS_RE = re.compile(r"[ñ¿¡Ñ]")
+_SPANISH_WORDS_RE = re.compile(
+    r"\b(qu[eé]|c[oó]mo|cu[aá]l|d[oó]nde|gracias|hola|quiero|necesito|puedo|tengo|mejor|vida|"
+    r"da[nñ]o|resistencia|objeto|ítem|arma|casco|botas|guantes|anillo|amuleto|cintur[oó]n|"
+    r"gema|pasiva|ascendencia|da[nñ]ado|escudo|varita|arco|br[uú]jula)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_spanish(text: str) -> bool:
+    text = text or ""
+    if _SPANISH_CHARS_RE.search(text):
+        return True
+    # Distinct words: one repeated word proves nothing, and "build" is as much English as Spanish
+    words = {w.lower() for w in _SPANISH_WORDS_RE.findall(text)}
+    return len(words) >= 2
+
+
 def _language_directive(latest_user_text: str) -> str:
     """Closing reminder placed after the user's message, where every CLI's model honours it."""
+    if _looks_spanish(latest_user_text):
+        return (
+            "IMPORTANT: The user wrote in Spanish. Write your entire answer in Spanish. "
+            "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
+        )
     if _looks_turkish(latest_user_text):
         return (
             "IMPORTANT: The user wrote in Turkish. Write your entire answer in Turkish. "
