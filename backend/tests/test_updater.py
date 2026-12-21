@@ -44,8 +44,9 @@ def test_is_protected_path():
 
 
 def test_allowed_https_url():
-    assert updater._is_allowed_https_url("https://api.github.com/repos/a/b/zipball/v1.5.2") is True
-    assert updater._is_allowed_https_url("https://codeload.github.com/a/b/legacy.zip/refs/tags/v1.5.2") is True
+    assert updater._is_allowed_https_url("https://api.github.com/repos/a/b/zipball/v1.5.2") is False
+    assert updater._is_allowed_https_url("https://codeload.github.com/a/b/zip/refs/tags/v1.5.2") is True
+    assert updater._is_allowed_https_url("https://github.com/a/b/archive/refs/tags/v1.5.2.zip") is True
     assert updater._is_allowed_https_url("https://github.com/a/b/releases/download/v1.8.0/PathOfAssistant-win.zip") is True
     assert updater._is_allowed_https_url("https://release-assets.githubusercontent.com/github-production-release-asset/1/2") is True
     assert updater._is_allowed_https_url("https://objects.githubusercontent.com/github-production-release-asset/1/2") is True
@@ -368,7 +369,7 @@ async def test_apply_update_zip_end_to_end(tmp_path, monkeypatch):
                 "tag_name": "v1.5.2",
                 "version": "1.5.2",
                 "html_url": "https://github.com/ariftahab/path-of-assistant/releases/tag/v1.5.2",
-                "zipball_url": "https://api.github.com/repos/ariftahab/path-of-assistant/zipball/v1.5.2",
+                "zipball_url": "https://github.com/ariftahab/path-of-assistant/archive/refs/tags/v1.5.2.zip",
             },
             None,
         )
@@ -458,7 +459,7 @@ async def test_apply_update_prefers_release_asset_with_prebuilt_frontend(tmp_pat
                 "version": "1.8.0",
                 "html_url": "https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.0",
                 "asset_url": asset_url,
-                "zipball_url": "https://api.github.com/repos/ariftahab/path-of-assistant/zipball/v1.8.0",
+                "zipball_url": "https://github.com/ariftahab/path-of-assistant/archive/refs/tags/v1.8.0.zip",
             },
             None,
         )
@@ -494,26 +495,56 @@ def test_source_only_zip_keeps_existing_frontend_out(tmp_path):
 
 
 @pytest.mark.anyio
-async def test_fetch_latest_release_reads_release_asset_url(monkeypatch):
-    class FakeResp:
-        status_code = 200
+async def test_apply_update_falls_back_to_tag_archive_when_asset_returns_404(tmp_path, monkeypatch):
+    updater._status_cache.clear()
+    payload = _build_zip(
+        {
+            "backend/app/main.py": b'version="1.8.0"\n',
+            "frontend/package.json": b'{"name": "fe"}',
+        }
+    )
+    asset_url = "https://github.com/ariftahab/path-of-assistant/releases/download/v1.8.0/PathOfAssistant-win.zip"
+    zipball_url = "https://github.com/ariftahab/path-of-assistant/archive/refs/tags/v1.8.0.zip"
 
-        def json(self):
-            return {
+    async def fake_fetch(_current):
+        return (
+            {
                 "tag_name": "v1.8.0",
+                "version": "1.8.0",
                 "html_url": "https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.0",
-                "zipball_url": "https://api.github.com/repos/ariftahab/path-of-assistant/zipball/v1.8.0",
-                "assets": [
-                    {
-                        "name": "PathOfAssistant-Setup.exe",
-                        "browser_download_url": "https://github.com/ariftahab/path-of-assistant/releases/download/v1.8.0/PathOfAssistant-Setup.exe",
-                    },
-                    {
-                        "name": "PathOfAssistant-win.zip",
-                        "browser_download_url": "https://github.com/ariftahab/path-of-assistant/releases/download/v1.8.0/PathOfAssistant-win.zip",
-                    },
-                ],
-            }
+                "asset_url": asset_url,
+                "zipball_url": zipball_url,
+            },
+            None,
+        )
+
+    attempted: list[str] = []
+
+    async def fake_download(url, _current):
+        attempted.append(url)
+        if url == asset_url:
+            raise updater._DownloadNotFoundError("Download failed (HTTP 404).")
+        return payload
+
+    monkeypatch.setattr(updater, "_fetch_latest_release", fake_fetch)
+    monkeypatch.setattr(updater, "_download_zipball", fake_download)
+    monkeypatch.setattr(updater.shutil, "which", lambda _name: None)
+
+    result = await updater.apply_update("1.7.6", root=tmp_path)
+    assert attempted == [asset_url, zipball_url]
+    assert result["status"] == "updated"
+    assert result["version"] == "1.8.0"
+
+
+@pytest.mark.anyio
+async def test_fetch_latest_release_uses_web_redirect_without_github_api(monkeypatch):
+    requested: list[tuple[str, str]] = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, location: str = "", url: str = ""):
+            self.status_code = status_code
+            self.headers = {"location": location} if location else {}
+            self.url = url
 
     class FakeClient:
         def __init__(self, **_kw):
@@ -525,11 +556,64 @@ async def test_fetch_latest_release_reads_release_asset_url(monkeypatch):
         async def __aexit__(self, *_a):
             return False
 
-        async def get(self, *_a, **_kw):
-            return FakeResp()
+        async def head(self, url, **_kw):
+            requested.append(("HEAD", url))
+            return FakeResp(302, location="https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.0")
 
     monkeypatch.setattr(updater.httpx, "AsyncClient", FakeClient)
     release, err = await updater._fetch_latest_release("1.7.6")
     assert err is None
     assert release is not None
+    assert requested == [("HEAD", "https://github.com/ariftahab/path-of-assistant/releases/latest")]
+    assert all("api.github.com" not in u for _, u in requested)
+    assert release["tag_name"] == "v1.8.0"
+    assert release["version"] == "1.8.0"
+    assert release["html_url"] == "https://github.com/ariftahab/path-of-assistant/releases/tag/v1.8.0"
     assert release["asset_url"] == "https://github.com/ariftahab/path-of-assistant/releases/download/v1.8.0/PathOfAssistant-win.zip"
+    assert release["zipball_url"] == "https://github.com/ariftahab/path-of-assistant/archive/refs/tags/v1.8.0.zip"
+
+
+@pytest.mark.anyio
+async def test_fetch_latest_release_handles_no_releases_and_405_fallback(monkeypatch):
+    class FakeResp:
+        def __init__(self, status_code: int, location: str = ""):
+            self.status_code = status_code
+            self.headers = {"location": location} if location else {}
+            self.url = ""
+
+    class NoReleasesClient:
+        def __init__(self, **_kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        async def head(self, _url, **_kw):
+            return FakeResp(302, location="https://github.com/ariftahab/path-of-assistant/releases")
+
+    monkeypatch.setattr(updater.httpx, "AsyncClient", NoReleasesClient)
+    release, err = await updater._fetch_latest_release("1.7.6")
+    assert release is None and err == "No releases found."
+
+    class Head405Client:
+        def __init__(self, **_kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        async def head(self, _url, **_kw):
+            return FakeResp(405)
+
+        async def get(self, _url, **_kw):
+            return FakeResp(302, location="/ariftahab/path-of-assistant/releases/tag/v1.9.0")
+
+    monkeypatch.setattr(updater.httpx, "AsyncClient", Head405Client)
+    release, err = await updater._fetch_latest_release("1.7.6")
+    assert err is None and release is not None and release["version"] == "1.9.0"

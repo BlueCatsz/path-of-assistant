@@ -16,17 +16,16 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 import httpx
 
 GITHUB_REPO = "ariftahab/path-of-assistant"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
-GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+GITHUB_LATEST_RELEASE_URL = f"{GITHUB_REPO_URL}/releases/latest"
 RELEASE_ASSET_NAME = "PathOfAssistant-win.zip"
 ALLOWED_DOWNLOAD_HOSTS = frozenset(
     {
-        "api.github.com",
         "github.com",
         "codeload.github.com",
         "release-assets.githubusercontent.com",
@@ -288,50 +287,69 @@ def _install_mode(root: Path) -> str:
     return "git" if (root / ".git").exists() else "zip"
 
 
+class _DownloadNotFoundError(RuntimeError):
+    """Raised when a release download URL returns HTTP 404 (e.g. asset not uploaded yet)."""
+
+
+def _extract_release_tag(url: str) -> str | None:
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() != "github.com":
+        return None
+    marker = "/releases/tag/"
+    if marker not in parsed.path:
+        return None
+    raw_tag = parsed.path.split(marker, 1)[1].strip("/").split("/", 1)[0]
+    tag = unquote(raw_tag).strip()
+    return tag or None
+
+
 async def _fetch_latest_release(current_version: str) -> tuple[dict[str, str] | None, str | None]:
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "User-Agent": f"PathOfAssistant/{current_version}",
-    }
+    """Discover the latest release tag via github.com's /releases/latest redirect (no api.github.com)."""
+    headers = {"User-Agent": f"PathOfAssistant/{current_version}"}
+    current_url = GITHUB_LATEST_RELEASE_URL
+    tag: str | None = None
+
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            res = await client.get(GITHUB_LATEST_RELEASE_API, headers=headers)
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+            for _ in range(5):
+                res = await client.head(current_url, headers=headers)
+                if res.status_code == 405:
+                    res = await client.get(current_url, headers=headers)
+                if res.status_code in (301, 302, 303, 307, 308):
+                    location = res.headers.get("location")
+                    if not location:
+                        return None, "Invalid release response."
+                    next_url = urljoin(current_url, location)
+                    parsed = urlsplit(next_url)
+                    if parsed.scheme != "https" or (parsed.hostname or "").lower() != "github.com":
+                        return None, "Invalid release response."
+                    tag = _extract_release_tag(next_url)
+                    if tag:
+                        break
+                    if parsed.path.rstrip("/").endswith("/releases"):
+                        return None, "No releases found."
+                    current_url = next_url
+                    continue
+                if res.status_code == 404:
+                    return None, "No releases found."
+                if res.status_code in (403, 429):
+                    return None, "GitHub rate limit reached."
+                if res.status_code == 200:
+                    tag = _extract_release_tag(str(res.url))
+                    if tag:
+                        break
+                    return None, "No releases found."
+                return None, "Could not reach GitHub."
     except httpx.HTTPError:
         return None, "Could not reach GitHub."
 
-    if res.status_code == 404:
-        return None, "No releases found."
-    if res.status_code == 403:
-        return None, "GitHub rate limit reached."
-    if res.status_code != 200:
-        return None, "Could not reach GitHub."
-
-    try:
-        payload = res.json()
-    except ValueError:
-        return None, "Invalid release response."
-
-    tag = str(payload.get("tag_name") or "").strip()
     if not tag:
-        return None, "Invalid release response."
+        return None, "No releases found."
 
-    html_url = str(payload.get("html_url") or "").strip()
-    if not html_url.startswith("https://"):
-        html_url = f"{GITHUB_REPO_URL}/releases"
-
-    zipball_url = str(payload.get("zipball_url") or "").strip()
-    if not zipball_url or not _is_allowed_https_url(zipball_url):
-        zipball_url = ""
-
-    asset_url = ""
-    for asset in payload.get("assets") or []:
-        if not isinstance(asset, dict):
-            continue
-        if str(asset.get("name") or "").strip().lower() == RELEASE_ASSET_NAME.lower():
-            candidate = str(asset.get("browser_download_url") or "").strip()
-            if candidate and _is_allowed_https_url(candidate):
-                asset_url = candidate
-                break
+    tag_quoted = quote(tag, safe=".-_+~")
+    html_url = f"{GITHUB_REPO_URL}/releases/tag/{tag_quoted}"
+    asset_url = f"{GITHUB_REPO_URL}/releases/download/{tag_quoted}/{RELEASE_ASSET_NAME}"
+    zipball_url = f"{GITHUB_REPO_URL}/archive/refs/tags/{tag_quoted}.zip"
 
     return {
         "tag_name": tag,
@@ -401,8 +419,10 @@ async def _download_zipball(url: str, current_version: str) -> bytes:
                     location = res.headers.get("location")
                     if not location:
                         raise RuntimeError("Invalid redirect from GitHub.")
-                    current_url = location
+                    current_url = urljoin(current_url, location)
                     continue
+                if res.status_code == 404:
+                    raise _DownloadNotFoundError("Download failed (HTTP 404).")
                 if res.status_code != 200:
                     raise RuntimeError(f"Download failed (HTTP {res.status_code}).")
                 buf = io.BytesIO()
@@ -688,10 +708,17 @@ async def apply_update(current_version: str, root: Path = PROJECT_ROOT) -> dict[
             elif mode == "git":
                 changed = await asyncio.to_thread(_apply_git_update, root)
             else:
-                download_url = release.get("asset_url") or release.get("zipball_url") or ""
-                if not download_url:
+                asset_url = release.get("asset_url") or ""
+                zipball_url = release.get("zipball_url") or ""
+                if not asset_url and not zipball_url:
                     raise RuntimeError("Release archive URL missing; download manually from GitHub.")
-                zip_bytes = await _download_zipball(download_url, current_version)
+                try:
+                    zip_bytes = await _download_zipball(asset_url or zipball_url, current_version)
+                except _DownloadNotFoundError:
+                    if asset_url and zipball_url and zipball_url != asset_url:
+                        zip_bytes = await _download_zipball(zipball_url, current_version)
+                    else:
+                        raise
                 changed, prebuilt_frontend = await asyncio.to_thread(_extract_and_apply_zip, zip_bytes, root)
             if prebuilt_frontend:
                 warnings = await asyncio.to_thread(_post_update_steps, root, changed, prebuilt_frontend=True)
