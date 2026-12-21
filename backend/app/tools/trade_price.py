@@ -712,7 +712,24 @@ async def _request(
             ),
         }
     elif status != 200:
-        error = {"error": "trade_http_error", "status": status, "message": f"{what} failed (HTTP {status}); no price was read."}
+        detail = ""
+        try:
+            err_json = resp.json()
+            if isinstance(err_json, dict):
+                err_obj = err_json.get("error")
+                if isinstance(err_obj, dict) and err_obj.get("message"):
+                    detail = str(err_obj["message"]).strip()[:200]
+                elif isinstance(err_obj, str):
+                    detail = err_obj.strip()[:200]
+        except ValueError:
+            detail = ""
+        suffix = f" ({detail})" if detail else ""
+        error = {
+            "error": "trade_http_error",
+            "status": status,
+            **({"detail": detail} if detail else {}),
+            "message": f"{what} failed (HTTP {status}){suffix}; no price was read.",
+        }
     else:
         try:
             payload = resp.json()
