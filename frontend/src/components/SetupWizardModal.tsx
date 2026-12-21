@@ -22,6 +22,7 @@ import {
   MobalyticsBuild,
   SetupStatus,
   getSetupStatus,
+  parseMobalyticsHtml,
   syncLocalPoB2Build,
   uploadBuildGuide,
 } from "@/lib/api";
@@ -143,14 +144,25 @@ export default function SetupWizardModal({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!sessionId) {
-      setError("Sync a PoB2 build first.");
-      return;
-    }
     setUploadingGuide(true);
     setError(null);
     setNotice(null);
     try {
+      if (/\.html?$/i.test(file.name)) {
+        const html = await file.text();
+        const parsed = await parseMobalyticsHtml(html, file.name, sessionId);
+        onBuildSynced(parsed);
+        const noteLen = parsed.guide_notes?.trim().length || 0;
+        setNotice(
+          `Imported saved HTML "${parsed.title}" (${parsed.variants.length} variant(s)${noteLen ? " + written guide notes" : ""}).`
+        );
+        await refreshStatus(parsed.session?.id || sessionId);
+        return;
+      }
+      if (!sessionId) {
+        setError("Sync a PoB2 build first before attaching a .build/.zip guide.");
+        return;
+      }
       const guide = await uploadBuildGuide(sessionId, file);
       setNotice(guide ? `Guide attached (${guide.stages.length} stages).` : "Guide attached.");
       await refreshStatus(sessionId);
@@ -337,7 +349,7 @@ export default function SetupWizardModal({
                 <p className="mt-1 text-[11px] text-[#9c8985]">
                   {guideLoaded
                     ? `${status.session.guide_name} · ${status.session.guardrails_count} active guardrails`
-                    : "Import a full Mobalytics URL or .build/.zip here (all variants & skills, not a chat link)."}
+                    : "Import pobb.in, a .build/.zip, or a browser-saved Mobalytics .html (Ctrl+S → HTML Only for full notes)."}
                 </p>
                 <form onSubmit={handleImportFullUrl} className="mt-2 flex flex-wrap items-center gap-2">
                   <input
@@ -358,7 +370,7 @@ export default function SetupWizardModal({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".build,.zip,.json"
+                    accept=".build,.zip,.json,.html,.htm"
                     onChange={handleUploadGuideFile}
                     className="hidden"
                   />
@@ -369,7 +381,7 @@ export default function SetupWizardModal({
                     className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1 text-[#d1c5be] hover:border-[#c89b54] disabled:opacity-50"
                   >
                     {uploadingGuide ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
-                    .build/.zip
+                    .build/.zip/.html
                   </button>
                 </form>
               </section>

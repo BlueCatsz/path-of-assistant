@@ -931,10 +931,18 @@ export interface FindBestLiveItem {
   attr_breaks?: string[];
   has_break?: boolean;
   helps_spirit_deficit?: boolean;
+  marginal_warning?: string | null;
   mods?: string[];
   direct_trade_url: string;
   seller: string;
   whisper: string;
+}
+
+export interface FindBestRetryOption {
+  action: "include_whispers" | "relax_weights";
+  label: string;
+  factor?: number;
+  description?: string;
 }
 
 export interface FindBestLiveResult {
@@ -944,7 +952,11 @@ export interface FindBestLiveResult {
   current?: string;
   query_source?: string;
   min_weight?: number | null;
+  weight_relax_factor?: number;
+  instant_buyout_only?: boolean;
   applied_constraints?: string[];
+  empty_reason?: string | null;
+  retry_options?: FindBestRetryOption[];
   partial?: boolean;
   budget_plan?: {
     total_budget: number;
@@ -1017,6 +1029,19 @@ export async function findItemUpgrade(sessionId: string, slot: string): Promise<
   return (await postItemCheck("/api/item-upgrade", { session_id: sessionId, slot })).upgrade;
 }
 
+/** Parse a user-saved Mobalytics HTML page offline (0 network requests, full guide notes). */
+export async function parseMobalyticsHtml(
+  html: string,
+  filename: string,
+  sessionId?: string | null
+): Promise<MobalyticsBuild> {
+  return postItemCheck("/api/mobalytics/parse-html", {
+    html,
+    filename,
+    session_id: sessionId || undefined,
+  });
+}
+
 /** Direct deterministic PoB2 Trader live listing search & comparison (0 LLM tokens). */
 export async function findBestLiveUpgrade(
   sessionId: string,
@@ -1026,6 +1051,8 @@ export async function findBestLiveUpgrade(
     currency: string;
     weights?: string;
     max_per_item?: number;
+    instant_buyout_only?: boolean;
+    weight_relax_factor?: number;
     required_stats?: string[];
   }
 ): Promise<FindBestLiveResult> {

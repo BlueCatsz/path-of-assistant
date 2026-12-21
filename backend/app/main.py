@@ -48,7 +48,7 @@ from app.item_translate import (
     translate_item_to_english,
 )
 from app.item_upgrades import find_upgrades
-from app.mobalytics_parser import fetch_and_parse_mobalytics_build
+from app.mobalytics_parser import fetch_and_parse_mobalytics_build, parse_mobalytics_html
 from app.overlay_state import overlay_hub
 from app.passive_tree import get_passive_tree
 from app.pob_engine import pob_engine
@@ -226,6 +226,8 @@ class ItemFindBestRequest(ItemRatingsRequest):
     weights: str | None = Field(default=None, max_length=200)
     max_per_item: float | None = Field(default=None, gt=0)
     max_candidates: int = Field(default=20, ge=1, le=20)
+    instant_buyout_only: bool = True
+    weight_relax_factor: float = Field(default=1.0, ge=0.75, le=1.0)
     required_stats: list[str] | None = None
     auto_constraints: bool = True
 
@@ -239,6 +241,12 @@ class PobTradeQueryRequest(ItemRatingsRequest):
     instant_buyout_only: bool = True
     required_stats: list[str] | None = None
     auto_constraints: bool = True
+
+
+class ParseMobalyticsHtmlRequest(BaseModel):
+    html: str = Field(..., min_length=1, max_length=8_000_000)
+    filename: str = Field(default="mobalytics-build.html", max_length=255)
+    session_id: str | None = None
 
 
 class GuideUploadRequest(BaseModel):
@@ -584,6 +592,8 @@ async def item_find_best_endpoint(req: ItemFindBestRequest):
         weights=req.weights,
         max_per_item=req.max_per_item,
         max_candidates=req.max_candidates,
+        instant_buyout_only=req.instant_buyout_only,
+        weight_relax_factor=req.weight_relax_factor,
         required_stats=req.required_stats,
         auto_constraints=req.auto_constraints,
         guide_slot=guide_slot_info,
@@ -971,6 +981,58 @@ async def import_pob_endpoint(req: ImportPoBRequest):
         loaded_build=build,
     )
     return {**build, "session": created_session}
+
+
+@app.get("/api/economy/status")
+async def economy_status_endpoint():
+    """Return offline poe.ninja cache status without making network calls."""
+    from app.economy_cache import economy_cache
+
+    return economy_cache.status()
+
+
+@app.post("/api/economy/refresh")
+async def economy_refresh_endpoint(league: str | None = None):
+    """Refresh the local poe.ninja PoE 2 price cache."""
+    from app.economy_cache import economy_cache
+
+    ok, message = await economy_cache.refresh(league=league)
+    return {"ok": ok, "message": message, "status": economy_cache.status()}
+
+
+@app.post("/api/mobalytics/parse-html")
+async def parse_mobalytics_html_endpoint(req: ParseMobalyticsHtmlRequest):
+    """Parse a user-saved Mobalytics HTML page offline (zero network requests, full guide notes)."""
+    source_label = f"local-html://{req.filename}"
+    try:
+        build = parse_mobalytics_html(req.html, source_label)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not parse saved HTML: {exc}")
+
+    env_key = build.get("url") or source_label
+    env_title = build["title"]
+    created_session = None
+
+    if req.session_id:
+        existing = session_store.get_session(req.session_id, include_messages=True, include_build=False)
+        if existing and existing["env_key"] == "general" and len(existing.get("messages") or []) == 0:
+            created_session = session_store.update_session(
+                req.session_id,
+                title=f"{env_title} — Chat 1",
+                env_key=env_key,
+                env_title=env_title,
+                loaded_build=build,
+            )
+        else:
+            created_session = session_store.create_session(
+                title=f"{env_title} — New Chat",
+                env_key=env_key,
+                env_title=env_title,
+                loaded_build=build,
+            )
+    return {**build, "cached": False, "session": created_session}
 
 
 @app.post("/api/mobalytics/parse")

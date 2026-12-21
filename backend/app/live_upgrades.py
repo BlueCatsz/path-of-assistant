@@ -294,6 +294,7 @@ async def generate_pob_trade_link(
     required_stats: list[str] | None = None,
     auto_constraints: bool = True,
     audit: dict[str, Any] | None = None,
+    weight_relax_factor: float = 1.0,
 ) -> dict[str, Any]:
     """Generate the EXACT PoB2 ``TradeQueryGenerator`` query + compact gzipped trade2 URL."""
     pob_slot = resolve_pob_slot(slot)
@@ -331,6 +332,16 @@ async def generate_pob_trade_link(
     query_table = tq["query"]
     if count_groups:
         query_table.setdefault("stats", []).extend(count_groups)
+    base_min_weight = tq.get("min_weight")
+    relax = max(0.75, min(1.0, float(weight_relax_factor or 1.0)))
+    effective_min_weight = base_min_weight
+    if relax < 1.0 and isinstance(base_min_weight, (int, float)) and base_min_weight > 0:
+        stats_list = query_table.get("stats")
+        if isinstance(stats_list, list) and stats_list and isinstance(stats_list[0], dict):
+            val_obj = stats_list[0].get("value")
+            if isinstance(val_obj, dict) and isinstance(val_obj.get("min"), (int, float)):
+                effective_min_weight = round(float(val_obj["min"]) * relax, 4)
+                val_obj["min"] = effective_min_weight
     resolved_league = _default_league_from_data(data, league)
     url = encode_pob_trade_url(resolved_league, query_table)
     return {
@@ -340,7 +351,9 @@ async def generate_pob_trade_link(
         "league": resolved_league,
         "stat_weights": stat_weights,
         "stat_count": tq.get("stat_count", 0),
-        "min_weight": tq.get("min_weight"),
+        "min_weight": effective_min_weight,
+        "base_min_weight": base_min_weight,
+        "weight_relax_factor": relax,
         "max_price": max_price,
         "currency": currency if max_price else None,
         "status": (query_table.get("status") or {}).get("option"),
@@ -532,6 +545,7 @@ async def find_best_live_upgrades(
     required_stats: list[str] | None = None,
     auto_constraints: bool = True,
     guide_slot: dict[str, Any] | None = None,
+    weight_relax_factor: float = 1.0,
 ) -> dict[str, Any]:
     """Fetch real PoB2-weighted trade2 listings and rank them in headless PoB2 by gain per currency."""
     if not trade_price.price_check_enabled():
@@ -585,6 +599,7 @@ async def find_best_live_upgrades(
         required_stats=required_stats,
         auto_constraints=auto_constraints,
         audit=audit,
+        weight_relax_factor=weight_relax_factor,
     )
     applied_constraints: list[str] = []
     if pob_tq.get("ok"):
@@ -649,11 +664,31 @@ async def find_best_live_upgrades(
                         return {**err, "weighted_trade_url": link.get("url"), "applied_constraints": applied_constraints}
                     ids = [i for i in (srch.get("result") or []) if isinstance(i, str)][:cand_limit]
                     if not ids:
+                        retry_options: list[dict[str, Any]] = []
+                        if instant_buyout_only:
+                            retry_options.append(
+                                {
+                                    "action": "include_whispers",
+                                    "label": "Retry incl. whisper trades",
+                                    "description": "Same strict weight, Spirit/Res & budget — opt in to normal online listings.",
+                                }
+                            )
+                        if weight_relax_factor >= 0.999 and min_weight:
+                            retry_options.append(
+                                {
+                                    "action": "relax_weights",
+                                    "label": "Retry with 10% lower min weight",
+                                    "factor": 0.90,
+                                    "description": "Keeps Spirit/Res & budget; PoB2 still filters out downgrades.",
+                                }
+                            )
                         return {
                             "slot": target["slot"],
                             "current": target["current"],
                             "query_source": query_source,
                             "min_weight": min_weight,
+                            "weight_relax_factor": weight_relax_factor,
+                            "instant_buyout_only": instant_buyout_only,
                             "applied_constraints": applied_constraints,
                             "budget_plan": {
                                 "total_budget": total_budget,
@@ -664,9 +699,11 @@ async def find_best_live_upgrades(
                             "guide_slot": guide_slot,
                             "winner": None,
                             "runner_ups": [],
+                            "empty_reason": "no_instant_buyout_matches" if instant_buyout_only else "no_matches",
+                            "retry_options": retry_options,
                             "message": (
-                                f"No live listings matched within {per_slot_cap:g} {budget_currency}. "
-                                "Try raising max_per_item or checking the weighted link."
+                                f"No strict {'instant-buyout ' if instant_buyout_only else ''}listings matched "
+                                f"within {per_slot_cap:g} {budget_currency}."
                             ),
                             "disclosure": trade_price.DISCLOSURE,
                         }
@@ -746,6 +783,40 @@ async def find_best_live_upgrades(
 
         item_obj = entry.get("item") if isinstance(entry.get("item"), dict) else {}
         listing_obj = entry.get("listing") if isinstance(entry.get("listing"), dict) else {}
+        # Flag tiny overpriced upgrades (<3% gain costing >50% of slot cap) rather than blindly hyping them.
+        marginal_warning: str | None = None
+        if (
+            same_cur
+            and price_amt is not None
+            and per_slot_cap > 0
+            and price_amt > per_slot_cap * 0.5
+            and max(dps_pct, ehp_pct) < 3.0
+        ):
+            marginal_warning = (
+                f"Marginal upgrade ({dps_pct:+.1f}% DPS / {ehp_pct:+.1f}% EHP) "
+                f"for {price_amt:g} {price_cur} — likely overpriced for this slot."
+            )
+
+        # Log LOCAL_VS_LIVE_MISMATCH when a unique's cached poe.ninja price diverges sharply from live trade2.
+        if item_obj.get("rarity") == "Unique" or item_obj.get("frameType") == 3:
+            try:
+                from app.economy_cache import economy_cache, log_price_mismatch
+
+                local_entry = economy_cache.lookup(
+                    str(item_obj.get("name") or ""),
+                    str(item_obj.get("typeLine") or ""),
+                )
+                live_div = economy_cache.to_divine(price_amt, price_cur) if (price_amt and price_cur) else None
+                if local_entry and local_entry.div_value > 0 and live_div and live_div > 0:
+                    log_price_mismatch(
+                        item_name=str(item_obj.get("name") or item_obj.get("typeLine") or ""),
+                        local_div=local_entry.div_value,
+                        live_div=live_div,
+                        context=f"find_best:{target['slot']}",
+                    )
+            except Exception:
+                pass
+
         evaluated.append(
             {
                 "name": " ".join(p for p in (item_obj.get("name"), item_obj.get("typeLine")) if p).strip(),
@@ -768,6 +839,7 @@ async def find_best_live_upgrades(
                 "attr_breaks": attr_breaks,
                 "has_break": has_break,
                 "helps_spirit_deficit": helps_deficit,
+                "marginal_warning": marginal_warning,
                 "mods": _extract_listing_mods(entry),
                 "direct_trade_url": _direct_item_url(link["league"], entry, category_opt, query_table=query_table),
                 "seller": (listing_obj.get("account") or {}).get("name") or "",
@@ -775,22 +847,30 @@ async def find_best_live_upgrades(
             }
         )
 
-    # Prefer items with zero Res/Spirit/Attribute breaks, then highest PoB2 gain per currency unit.
-    # Tie-break toward items that actively improve a negative unreserved Spirit deficit.
-    evaluated.sort(
+    # Strict quality gate: never recommend a downgrade over what the user currently wears.
+    strict_upgrades = [r for r in evaluated if r["gain"] > 0]
+    strict_upgrades.sort(
         key=lambda r: (
             r["has_break"],
+            bool(r["marginal_warning"]),
             -(r["gain_per_unit"] if r["gain_per_unit"] is not None else -1e9),
             not r["helps_spirit_deficit"],
             -r["gain"],
         )
     )
-    winner = evaluated[0] if evaluated else None
+    winner = strict_upgrades[0] if strict_upgrades else None
+    empty_message = None
+    if not winner and evaluated:
+        empty_message = (
+            f"Checked {len(evaluated)} listing(s), but none were a net PoB2 upgrade over your current item."
+        )
     return {
         "slot": target["slot"],
         "current": target["current"],
         "query_source": query_source,
         "min_weight": min_weight,
+        "weight_relax_factor": weight_relax_factor,
+        "instant_buyout_only": instant_buyout_only,
         "applied_constraints": applied_constraints,
         "partial": partial,
         "budget_plan": {
@@ -807,6 +887,7 @@ async def find_best_live_upgrades(
         "guide_slot": guide_slot,
         "evaluated_count": len(evaluated),
         "winner": winner,
-        "runner_ups": evaluated[1:4],
+        "runner_ups": strict_upgrades[1:4],
+        "message": empty_message,
         "disclosure": trade_price.DISCLOSURE,
     }

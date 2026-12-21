@@ -323,3 +323,106 @@ def test_find_best_live_upgrades_uses_shared_lock_fetches_20_and_ranks_safely(mo
     decoded = _decode_pob_url(res["winner"]["direct_trade_url"])
     assert decoded["filters"]["trade_filters"]["filters"]["account"] == {"input": "seller_1"}
     assert decoded["stats"][0]["value"] == {"min": 100, "max": 102}
+
+
+def test_find_best_empty_returns_strict_option_c_retry_options(monkeypatch):
+    class FakeGuard:
+        state_path = None
+        def load(self): pass
+        def save(self): return True
+        def wait_needed(self, _p, _c=1): return 0.0
+        def record_check(self): pass
+
+    monkeypatch.setattr(trade_price, "GUARD", FakeGuard())
+    monkeypatch.setattr(trade_price, "price_check_enabled", lambda: True)
+    monkeypatch.setattr(live_upgrades.pob_engine, "audit_items", lambda _x: {"dps_stat": "CombinedDPS", "base": {}, "slots": []})
+    monkeypatch.setattr(live_upgrades, "find_upgrades", lambda *_a, **_k: [])
+
+    async def fake_generate(*_a, **_k):
+        return {
+            "ok": True,
+            "league": "Conquerors of Wraeclast",
+            "min_weight": 50.0,
+            "applied_constraints": ["Keep current Spirit (+45)"],
+            "url": trade.encode_pob_trade_url("Conquerors of Wraeclast", {"stats": []}),
+            "query": {"query": {"status": {"option": "securable"}, "stats": [{"type": "weight", "value": {"min": 50.0}, "filters": []}]}},
+        }
+
+    async def fake_request(_guard, _policy, _send, _link):
+        return {"id": "empty_q", "result": []}, None
+
+    monkeypatch.setattr(live_upgrades, "generate_pob_trade_link", fake_generate)
+    monkeypatch.setattr(trade_price, "_request", fake_request)
+
+    res = asyncio.run(
+        live_upgrades.find_best_live_upgrades(
+            "<PathOfBuilding2/>",
+            total_budget=22,
+            currency="divine",
+            slot="Amulet",
+        )
+    )
+    assert res["winner"] is None
+    assert res["empty_reason"] == "no_instant_buyout_matches"
+    assert res["instant_buyout_only"] is True
+    actions = [o["action"] for o in res["retry_options"]]
+    assert actions == ["include_whispers", "relax_weights"]
+
+
+def test_find_best_filters_downgrades_and_flags_marginal_overpriced(monkeypatch):
+    class FakeGuard:
+        state_path = None
+        def load(self): pass
+        def save(self): return True
+        def wait_needed(self, _p, _c=1): return 0.0
+        def record_check(self): pass
+
+    base_stats = {"CombinedDPS": 10000, "TotalEHP": 20000, "FireResist": 75, "ColdResist": 75, "LightningResist": 75, "Spirit": 200, "SpiritUnreserved": 0}
+    monkeypatch.setattr(trade_price, "GUARD", FakeGuard())
+    monkeypatch.setattr(trade_price, "price_check_enabled", lambda: True)
+    monkeypatch.setattr(live_upgrades.pob_engine, "audit_items", lambda _x: {"dps_stat": "CombinedDPS", "base": base_stats, "slots": []})
+    monkeypatch.setattr(live_upgrades, "find_upgrades", lambda *_a, **_k: [])
+
+    async def fake_generate(*_a, **_k):
+        return {
+            "ok": True,
+            "league": "Conquerors of Wraeclast",
+            "min_weight": 40.0,
+            "applied_constraints": [],
+            "url": trade.encode_pob_trade_url("Conquerors of Wraeclast", {"stats": []}),
+            "query": {"query": {"status": {"option": "securable"}, "stats": [{"type": "weight", "value": {"min": 40.0}, "filters": []}]}},
+        }
+
+    async def fake_request(_guard, policy, _send, _link):
+        if policy == "search":
+            return {"id": "q1", "result": ["id_down", "id_tiny"]}, None
+        return {
+            "result": [
+                {"item": {"frameType": 2, "name": "Downgrade", "typeLine": "Gold Amulet"}, "listing": {"account": {"name": "a"}, "price": {"amount": 2, "currency": "divine"}, "weight": 40}},
+                {"item": {"frameType": 2, "name": "TinyExpensive", "typeLine": "Gold Amulet"}, "listing": {"account": {"name": "b"}, "price": {"amount": 8, "currency": "divine"}, "weight": 41}},
+            ]
+        }, None
+
+    def fake_compare(_xml, text: str):
+        if "Downgrade" in text:
+            return {"slots": [{"slot": "Amulet", "before": base_stats, "after": {**base_stats, "CombinedDPS": 9500}}]}
+        return {"slots": [{"slot": "Amulet", "before": base_stats, "after": {**base_stats, "CombinedDPS": 10150, "TotalEHP": 20200}}]}
+
+    monkeypatch.setattr(live_upgrades, "generate_pob_trade_link", fake_generate)
+    monkeypatch.setattr(trade_price, "_request", fake_request)
+    monkeypatch.setattr(live_upgrades.pob_engine, "compare_item", fake_compare)
+
+    res = asyncio.run(
+        live_upgrades.find_best_live_upgrades(
+            "<PathOfBuilding2/>",
+            total_budget=22,
+            currency="divine",
+            slot="Amulet",
+        )
+    )
+    assert res["evaluated_count"] == 2
+    assert res["winner"]["name"] == "TinyExpensive Gold Amulet"
+    assert res["runner_ups"] == []  # downgrade excluded
+    assert res["winner"]["marginal_warning"] is not None
+    assert "likely overpriced" in res["winner"]["marginal_warning"]
+

@@ -247,6 +247,12 @@ function LiveItemRow({ item, primary = false }: { item: FindBestLiveItem; primar
           ))}
         </ul>
       )}
+      {item.marginal_warning && (
+        <div className="mt-1 flex items-center gap-1 rounded border border-amber-700/50 bg-amber-950/30 px-1.5 py-0.5 text-[10px] text-amber-200">
+          <AlertTriangle className="h-3 w-3 shrink-0" />
+          <span>{item.marginal_warning}</span>
+        </div>
+      )}
       {breaks.length > 0 ? (
         <div className="mt-1 space-y-0.5 text-[10px] text-amber-300">
           {breaks.map((b) => (
@@ -410,7 +416,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
     }
   };
 
-  const runDirectPoBTrader = async () => {
+  const runDirectPoBTrader = async (opts?: { includeWhispers?: boolean; relaxFactor?: number }) => {
     if (!calculated || inactiveSet || !sessionId || liveBusy) return;
     setLiveBusy(true);
     setLiveError(null);
@@ -419,12 +425,16 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
     const total = Number(budgetAmount);
     const validTotal = Number.isFinite(total) && total > 0 ? total : 22;
     const perSlotCap = Math.round(validTotal * 0.4 * 100) / 100;
+    const instantOnly = !opts?.includeWhispers;
+    const relaxFactor = opts?.relaxFactor ?? 1.0;
     try {
       const res = await findBestLiveUpgrade(sessionId, {
         slot: item.slot,
         total_budget: validTotal,
         currency: budgetCurrency,
         weights,
+        instant_buyout_only: instantOnly,
+        weight_relax_factor: relaxFactor,
       });
       if (res.error === "price_check_disabled") {
         // Live price check is OFF — fall back to headless PoB2 weighted URL (0 GGG API calls, 0 LLM tokens).
@@ -593,7 +603,31 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
               )}
             </>
           ) : (
-            <p className="text-[11px] text-[#c3b092]">{liveResult.message || "No matching listings found."}</p>
+            <div className="space-y-1.5">
+              <p className="text-[11px] text-[#c3b092]">{liveResult.message || "No matching listings found."}</p>
+              {liveResult.retry_options && liveResult.retry_options.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {liveResult.retry_options.map((opt) => (
+                    <button
+                      key={opt.action}
+                      type="button"
+                      disabled={liveBusy}
+                      title={opt.description}
+                      onClick={() =>
+                        void runDirectPoBTrader(
+                          opt.action === "include_whispers"
+                            ? { includeWhispers: true, relaxFactor: liveResult.weight_relax_factor ?? 1.0 }
+                            : { includeWhispers: liveResult.instant_buyout_only === false, relaxFactor: opt.factor ?? 0.9 }
+                        )
+                      }
+                      className="rounded border border-[#6b5230] bg-[#1a120a] px-2 py-0.5 text-[10px] font-medium text-[#f2d291] hover:border-[#ebd094] disabled:opacity-50"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
           {liveResult.weighted_trade_url && (
             <a
