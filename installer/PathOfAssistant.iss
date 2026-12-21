@@ -3,7 +3,7 @@
 ; Invoked by installer/build_release.py with /DMyAppVersion=... /DSourceDir=...
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.8.4"
+  #define MyAppVersion "1.8.5"
 #endif
 
 #ifndef SourceDir
