@@ -463,6 +463,29 @@ class PobEngine:
             "analyze passive respec with",
         )
 
+    def passive_eval(
+        self,
+        build_xml: str,
+        *,
+        add_ids: list[str],
+        remove_ids: list[str],
+        weapon_set: int = 0,
+    ) -> dict[str, Any] | None:
+        """Evaluate an arbitrary custom add/remove passive diff using PoB2's calculator."""
+        if not build_xml or not self.available():
+            return None
+        params: dict[str, Any] = {
+            "addIds": [str(x) for x in add_ids],
+            "removeIds": [str(x) for x in remove_ids],
+            "weaponSet": int(weapon_set) if weapon_set in (1, 2) else 0,
+        }
+        return self._run_item_op(
+            build_xml,
+            {"op": "passive_eval", "params": params},
+            COMPARE_TIMEOUT_S,
+            "evaluate passive diff with",
+        )
+
     def try_mods(self, build_xml: str, slot: str, variants: list[list[str]]) -> list[dict[str, Any] | None] | None:
         """Stats of ``build_xml`` with the item in ``slot`` rebuilt from each list of explicit mod lines.
 

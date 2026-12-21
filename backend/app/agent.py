@@ -93,7 +93,14 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
    - `gems [--name "<name>"] [--for-skill "<skill gem>"] [--query "<words>"] [--type support|skill|all]` → Every skill and support gem of the game with its exact effect, from the installed Path of Building 2. Use `--for-skill` for "which supports fit / are better for this skill": it lists only supports that can go on it, and recommend only from that list. The player's unsocketed gems are not known: say which ones to look for.
    - `pob-build --id <PoB2 build id> [--section Items|Skills|Tree|Config|Build]` → The raw PoB2 file of the loaded build, only for something the build context does not show.
    - `pob-trade-query --id <PoB2 build id> --slot "<slot>" --weights "TotalDPS:1.0[,TotalEHP:0.4,...]" [--max-price N --currency divine|exalted|chaos] [--require-stat "<mod>"]` → Runs PoB2's **REAL** `TradeQueryGenerator` headlessly (explicit/enchant/implicit/rune stat weights trimmed to stay under GGG's complexity limit, baseline `minWeight` cutoff, `securable` instant-buyout `H4sI...` URL, and AUTOMATIC Spirit/Resistance floor protection derived from the build so replacements never drop Spirit or break caps!). Twin stat IDs like `# to Spirit` are grouped safely automatically. Whenever returning an `H4sI...` link (not a `sorted_trade_url`), remind the user in one short line to click **`Sum` ↓** at the bottom of the trade page to sort by highest Weighted Sum.
-   - `pob-respec --id <PoB2 build id> [--mode respec|next] [--points 5] [--weapon-set 0|1|2] [--goal no_loss|dps|ehp] [--free-optimize]` → Exact headless PoB2 passive tree respec & next-points calculator respecting Shared / Weapon Set 1 / Weapon Set 2, tree connectivity (`node.depends`), Spirit/Res/Attribute safety rails, and guide locks. When a `Passive Tree Respec Plan` is precomputed in context, the UI ALREADY renders a **"Show Respec on Tree"** Red/Green interactive diagram button — NEVER claim you cannot interact with the passive tree; explain the exact removals/additions, Weapon Set labels, and Before → After PoB2 stats concisely.
+   - `pob-respec --id <PoB2 build id> [--mode respec|next] [--points 5] [--weapon-set 0|1|2] [--goal no_loss|dps|ehp] [--free-optimize]` → Exact headless PoB2 passive tree respec & next-points calculator respecting Shared / Weapon Set 1 / Weapon Set 2, tree connectivity (`node.depends`), Spirit/Res/Attribute safety rails, and guide locks. When a `Passive Tree Respec Plan` is precomputed in context, the UI ALREADY renders a **"Show Respec on Tree"** Red/Green interactive diagram button — explain the exact removals/additions, Weapon Set labels, and Before → After PoB2 stats concisely.
+   - **Custom Red/Green Passive Tree Marking (ANY turn/follow-up):** When recommending specific nodes to add, remove, or swap, append at the end:
+     ````
+     ```tree_diff
+     {{"remove": ["Node"], "add": ["Target"], "weapon_set": 0, "summary": "Goal"}}
+     ```
+     ````
+     (`weapon_set`: `0`=Shared, `1`/`2`=Set 1/2; repeat duplicate names per removal). The app auto-paths, computes PoB2 stats, hides the block, and adds the **Show Respec on Tree** button. NEVER say you cannot mark custom nodes on the app's Passive Tree.
    - `pob-upgrades --id <PoB2 build id> [--slot <slot>] [--max-price N --currency exalted|divine|chaos] [--limit 3]` → Headless PoB2 what-if upgrade finder returning exact DPS/EHP/res gains + cap warnings (call ONCE first to see WHICH slots improve most).
    - `pob-find-best --id <PoB2 build id> --total-budget N --currency divine|exalted|chaos [--slot "<slot>"] [--weights "..."] [--require-stat "<mod>"] [--max-per-item M]` → Opt-in (requires Live price check ON in Settings): uses PoB2's real `TradeQueryGenerator` + automatic Spirit/Res protection, fetches up to 20 real `securable` instant-buyout listings capped at ~40% of total budget per slot, runs EACH listing through PoB2, rejects Spirit/Res/Attribute breaks, and returns the **#1 winning item** with compact 1-item `H4sI...` buy link + whisper + `sorted_trade_url` (pre-sorted by Weighted Sum ↓!). For gear upgrade questions, keep tool calls tight (2–3 calls max: `pob-upgrades` once, then `pob-find-best` or `pob-trade-query` for the top 1–2 slots — do NOT call `read_file` or passive searches unless asked). When a user states a **total** budget (e.g. `22 div`), NEVER splurge it all on 1 item. If inviting the user to paste items from the trade site (Ctrl+C / Copy Item), always remind them to include each item's **price** (e.g. `4 div`) because Copy Item omits price — otherwise you cannot compare value per divine.
    - `trade-link [--category "Two-Handed Sword"] [--rarity rare] [--name "<unique or base>"] [--stat "+80 to maximum Life" ...] [--min-pdps 450] [--max-level <char level>] [--max-price 5 --currency exalted]` → Ready-to-open `pathofexile.com/trade2` search URL with filters applied (mod text is resolved to official trade stat IDs; prefix `pseudo:` for totals like `--stat "pseudo:total maximum Life 60"`). Whenever you recommend buying or upgrading an item, include the returned `url` as a Markdown link. Copy that `url` value character for character from the tool's JSON output: never retype, shorten, decode, re-encode or edit any part of it (not the league, not the `q=` query, not a price or a sort), and never build one from memory or from an earlier link. To change a search in any way, run the tool again with different filters and use the new `url`. Give exactly ONE link per search you ran; if a link you wrote looks wrong, do not write a corrected one by hand, run the tool again. NEVER hand-write trade URLs or stat IDs.
@@ -3949,6 +3956,31 @@ async def _answer_chat_turn(
 
     sources = _dedupe_sources(sources)
     final_answer = "".join(collected_tokens).strip()
+
+    # If the assistant emitted a ```tree_diff JSON directive on any turn (including follow-ups),
+    # resolve it deterministically against the local tree + PoB2 and stream a live Red/Green diagram.
+    if loaded_build and final_answer:
+        from app.passive_respec import build_custom_tree_diff, extract_tree_diff_directive
+
+        cleaned_answer, tree_directive = extract_tree_diff_directive(final_answer)
+        if tree_directive is not None:
+            eval_xml: str | None = None
+            eval_xml_path = _snapshot_path(loaded_build.get("pob_xml_path"))
+            if eval_xml_path is None and active_session and session_id:
+                stored_for_diff = session_store.get_session(session_id, include_messages=False, include_build=True)
+                eval_xml_path = _snapshot_path(((stored_for_diff or {}).get("loaded_build") or {}).get("pob_xml_path"))
+            if eval_xml_path is not None:
+                eval_xml = eval_xml_path.read_text(encoding="utf-8", errors="replace")
+            custom_diff = await asyncio.to_thread(
+                build_custom_tree_diff,
+                tree_directive,
+                loaded_build=loaded_build,
+                build_xml=eval_xml,
+            )
+            if custom_diff:
+                yield {"type": "tree_diff", "tree_diff": custom_diff}
+                final_answer = cleaned_answer
+
     if trace_enabled:
         debug_trace.record_turn(
             {

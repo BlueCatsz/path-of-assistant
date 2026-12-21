@@ -1131,3 +1131,86 @@ function poa_passive_respec(argJson)
 		recommendations = topSwaps,
 	})
 end
+
+-- Exact headless PoB2 evaluation for an arbitrary custom add/remove passive diff.
+-- Never mutates spec.allocNodes or node.allocMode permanently.
+function poa_passive_eval(argJson)
+	local build = currentBuild()
+	if not build or not build.spec or not build.calcsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	local okArg, args = pcall(json.decode, argJson or "{}")
+	if not okArg or type(args) ~= "table" then args = { } end
+
+	local reqWs = math.floor(tonumber(args.weaponSet) or 0)
+	if reqWs ~= 1 and reqWs ~= 2 then reqWs = 0 end
+
+	local spec = build.spec
+	local activeWs = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or 1
+	local ws = reqWs > 0 and reqWs or activeWs
+
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	if not calcFunc or not calcBase then
+		return json.encode({ ok = false, error = "PoB2 calculator unavailable." })
+	end
+	local useFullDPS = (calcBase.FullDPS or 0) > 0
+	local dpsKey = useFullDPS and "FullDPS" or "CombinedDPS"
+
+	local okBase, baseOut = pcall(calcFunc, { weaponSet = ws }, useFullDPS)
+	if not okBase or not baseOut then
+		return json.encode({ ok = false, error = "Could not compute baseline stats." })
+	end
+	local baseStats = pickStats(baseOut)
+
+	local addSet = { }
+	local remSet = { }
+	local savedModes = { }
+	if type(args.addIds) == "table" then
+		for _, id in ipairs(args.addIds) do
+			local node = spec.nodes[tonumber(id)]
+			if node then
+				addSet[node] = true
+				savedModes[node] = node.allocMode
+				if reqWs > 0 and not node.ascendancyName and node.type ~= "Keystone" and node.type ~= "Socket" and not node.containJewelSocket then
+					node.allocMode = reqWs
+				else
+					node.allocMode = 0
+				end
+			end
+		end
+	end
+	if type(args.removeIds) == "table" then
+		for _, id in ipairs(args.removeIds) do
+			local node = spec.nodes[tonumber(id)]
+			if node then
+				remSet[node] = true
+			end
+		end
+	end
+
+	local okEval, afterOut = pcall(calcFunc, { addNodes = addSet, removeNodes = remSet, weaponSet = ws }, useFullDPS)
+	for node, oldMode in pairs(savedModes) do
+		node.allocMode = oldMode
+	end
+	if not okEval or not afterOut then
+		return json.encode({ ok = false, error = "Could not evaluate custom passive diff." })
+	end
+	local afterStats = pickStats(afterOut)
+	local function pctDelta(before, after)
+		if before and before > 0 then return ((after or 0) / before - 1) * 100 end
+		return 0
+	end
+	local dpsPct = pctDelta(baseStats[dpsKey] or 0, afterStats[dpsKey] or 0)
+	local ehpPct = pctDelta(baseStats.TotalEHP or 0, afterStats.TotalEHP or 0)
+
+	return json.encode({
+		ok = true,
+		dps_stat = dpsKey,
+		weapon_set = reqWs,
+		calc_weapon_set = ws,
+		dps_pct = math.floor(dpsPct * 100 + 0.5) / 100,
+		ehp_pct = math.floor(ehpPct * 100 + 0.5) / 100,
+		before = baseStats,
+		after = afterStats,
+	})
+end

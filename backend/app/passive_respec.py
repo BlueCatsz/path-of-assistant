@@ -10,6 +10,7 @@ Wraps the headless LuaJIT ``poa_passive_respec`` evaluator with:
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -337,3 +338,204 @@ def format_respec_for_prompt(plan: dict[str, Any]) -> str:
         "- Note: Tell the player to click **Show Respec on Tree** below this reply to inspect the Red (remove) / Green (add) / Weapon Set diagram in the Passive Tree tab."
     )
     return "\n".join(lines)
+
+
+_TREE_DIFF_BLOCK_RE = re.compile(r"```tree_diff\s*(\{.*?\})\s*```", re.I | re.S)
+
+
+def extract_tree_diff_directive(text: str) -> tuple[str, dict[str, Any] | None]:
+    """Extract and remove a fenced `` ```tree_diff `` JSON directive from an assistant reply."""
+    raw = text or ""
+    matches = list(_TREE_DIFF_BLOCK_RE.finditer(raw))
+    if not matches:
+        return raw, None
+    parsed: dict[str, Any] | None = None
+    for m in reversed(matches):
+        try:
+            obj = json.loads(m.group(1))
+            if isinstance(obj, dict):
+                parsed = obj
+                break
+        except ValueError:
+            continue
+    if parsed is None:
+        return raw, None
+    cleaned = _TREE_DIFF_BLOCK_RE.sub("", raw).strip()
+    return cleaned, parsed
+
+
+def _get_passives_dict(loaded_build: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(loaded_build, dict):
+        return {}
+    if isinstance(loaded_build.get("passives"), dict):
+        return loaded_build["passives"]
+    variants = loaded_build.get("variants")
+    if isinstance(variants, list) and variants and isinstance(variants[0], dict):
+        p = variants[0].get("passives")
+        if isinstance(p, dict):
+            return p
+    return {}
+
+
+def build_custom_tree_diff(
+    directive: dict[str, Any],
+    *,
+    loaded_build: dict[str, Any] | None,
+    build_xml: str | None = None,
+) -> dict[str, Any] | None:
+    """Resolve an arbitrary AI-recommended passive diff onto the real tree with PoB2 math."""
+    tree = get_passive_tree()
+    tree_nodes = tree.nodes
+    passives = _get_passives_dict(loaded_build)
+    allocated_ids = [str(n) for n in (passives.get("selected_ids") or []) if str(n).isdigit()]
+    allocated_set = set(allocated_ids)
+
+    ws_map = passives.get("weapon_set_nodes") if isinstance(passives.get("weapon_set_nodes"), dict) else {}
+    ws1_set = {str(n) for n in (ws_map.get("1") or [])}
+    ws2_set = {str(n) for n in (ws_map.get("2") or [])}
+
+    def alloc_mode_of(nid: str) -> int:
+        if nid in ws1_set:
+            return 1
+        if nid in ws2_set:
+            return 2
+        return 0
+
+    try:
+        req_ws = int(directive.get("weapon_set") or 0)
+    except (TypeError, ValueError):
+        req_ws = 0
+    if req_ws not in (0, 1, 2):
+        req_ws = 0
+
+    raw_remove = directive.get("remove") or directive.get("remove_nodes") or []
+    raw_add = directive.get("add") or directive.get("add_nodes") or []
+    if not isinstance(raw_remove, list):
+        raw_remove = []
+    if not isinstance(raw_add, list):
+        raw_add = []
+
+    # Resolve removals against actually allocated nodes (supports duplicate names like "Projectile Speed").
+    remove_ids: list[str] = []
+    used_rem: set[str] = set()
+    for entry in raw_remove:
+        token = str(entry.get("id") or entry.get("name") or "") if isinstance(entry, dict) else str(entry or "")
+        token = token.strip()
+        if not token:
+            continue
+        if token.isdigit() and token in allocated_set and token not in used_rem:
+            remove_ids.append(token)
+            used_rem.add(token)
+            continue
+        low = token.lower()
+        exact = [nid for nid in allocated_ids if nid not in used_rem and (tree_nodes.get(nid, {}).get("name") or "").strip().lower() == low]
+        cands = exact or [nid for nid in allocated_ids if nid not in used_rem and low in (tree_nodes.get(nid, {}).get("name") or "").strip().lower()]
+        if cands:
+            if req_ws in (1, 2):
+                cands.sort(key=lambda nid: (alloc_mode_of(nid) != req_ws, nid))
+            pick = cands[0]
+            remove_ids.append(pick)
+            used_rem.add(pick)
+
+    # Resolve additions with automatic shortest-path travel routing from remaining allocated tree.
+    remaining_allocated = allocated_set - set(remove_ids)
+    anchor_set = remaining_allocated if remaining_allocated else allocated_set
+    add_tokens: list[str] = []
+    for entry in raw_add:
+        token = str(entry.get("id") or entry.get("name") or "") if isinstance(entry, dict) else str(entry or "")
+        token = token.strip()
+        if token:
+            add_tokens.append(token)
+
+    add_ids: list[str] = []
+    if add_tokens and anchor_set:
+        routed = tree.plan_from_allocated(anchor_set, add_tokens)
+        for step_entry in routed.get("path") or []:
+            nid = str(step_entry.get("id") or "")
+            if nid and nid not in allocated_set and nid not in add_ids:
+                add_ids.append(nid)
+    elif add_tokens:
+        for tok in add_tokens:
+            nid = tok if tok.isdigit() and tok in tree_nodes else tree.resolve_node_id(tok, main_tree_only=True)
+            if nid and nid not in add_ids:
+                add_ids.append(nid)
+
+    if not remove_ids and not add_ids:
+        return None
+
+    remove_nodes = [
+        {
+            "id": nid,
+            "name": str((tree_nodes.get(nid) or {}).get("name") or nid),
+            "type": tree._node_type(tree_nodes[nid]) if nid in tree_nodes else "Normal",
+            "alloc_mode": alloc_mode_of(nid),
+            "alloc_mode_label": _ALLOC_MODE_LABELS.get(alloc_mode_of(nid), "Shared"),
+            "stats": [str(s) for s in ((tree_nodes.get(nid) or {}).get("stats") or [])],
+        }
+        for nid in remove_ids
+    ]
+    add_nodes = [
+        {
+            "id": nid,
+            "name": str((tree_nodes.get(nid) or {}).get("name") or nid),
+            "type": tree._node_type(tree_nodes[nid]) if nid in tree_nodes else "Normal",
+            "alloc_mode": req_ws,
+            "alloc_mode_label": _ALLOC_MODE_LABELS.get(req_ws, "Shared"),
+            "stats": [str(s) for s in ((tree_nodes.get(nid) or {}).get("stats") or [])],
+            "step": idx,
+        }
+        for idx, nid in enumerate(add_ids, 1)
+    ]
+
+    eval_res: dict[str, Any] | None = None
+    if build_xml and pob_engine.available():
+        eval_res = pob_engine.passive_eval(
+            build_xml,
+            add_ids=add_ids,
+            remove_ids=remove_ids,
+            weapon_set=req_ws,
+        )
+
+    dps_stat = str((eval_res or {}).get("dps_stat") or "CombinedDPS")
+    before = _compact_stats((eval_res or {}).get("before"), dps_stat)
+    after = _compact_stats((eval_res or {}).get("after"), dps_stat)
+    dps_pct = round(float((eval_res or {}).get("dps_pct") or 0.0), 2)
+    ehp_pct = round(float((eval_res or {}).get("ehp_pct") or 0.0), 2)
+
+    ws_label = _ALLOC_MODE_LABELS.get(req_ws, "Shared")
+    target_names = [n["name"] for n in add_nodes if n["type"] in ("keystone", "notable")]
+    title = str(directive.get("summary") or "").strip() or (
+        " → ".join(target_names[:3]) if target_names else "Custom Passive Plan"
+    )
+    mode = "respec" if remove_ids else "next"
+    pts_rem = len(remove_ids)
+    pts_add = len(add_ids)
+
+    return {
+        "target_id": add_ids[-1] if add_ids else remove_ids[0],
+        "target_name": title,
+        "target_type": "Custom",
+        "guide_aligned": False,
+        "mode": mode,
+        "goal": "no_loss",
+        "follow_guide": True,
+        "weapon_set": req_ws,
+        "weapon_set_label": ws_label,
+        "points_refunded": pts_rem,
+        "points_added": pts_add,
+        "net_points": pts_add - pts_rem,
+        "dps_pct": dps_pct,
+        "ehp_pct": ehp_pct,
+        "score": round(dps_pct + ehp_pct, 2),
+        "remove_ids": remove_ids,
+        "add_ids": add_ids,
+        "remove_nodes": remove_nodes,
+        "add_nodes": add_nodes,
+        "before": before,
+        "after": after,
+        "summary": (
+            f"{title} ({pts_rem} rem / {pts_add} add, {ws_label}): "
+            f"DPS {dps_pct:+.1f}% · EHP {ehp_pct:+.1f}%"
+        ),
+        "options": [],
+    }

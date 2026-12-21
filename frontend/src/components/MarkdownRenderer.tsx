@@ -18,16 +18,24 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
 };
 
+const COMPLETE_TREE_DIFF_RE = /```tree_diff\s*\{[\s\S]*?```/gi;
+const TRAILING_TREE_DIFF_RE = /```tree_diff[\s\S]*$/i;
+
+function stripTreeDiffDirectives(text: string): string {
+  return text.replace(COMPLETE_TREE_DIFF_RE, "").replace(TRAILING_TREE_DIFF_RE, "").trimEnd();
+}
+
 const MarkdownRenderer = memo(function MarkdownRenderer({
   content,
 }: MarkdownRendererProps) {
+  const visibleContent = stripTreeDiffDirectives(content);
   return (
     <div className="poe-markdown text-sm sm:text-[15px] text-zinc-200">
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS}
         components={MARKDOWN_COMPONENTS}
       >
-        {content}
+        {visibleContent}
       </ReactMarkdown>
     </div>
   );
