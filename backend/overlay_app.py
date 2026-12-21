@@ -410,6 +410,44 @@ def _http_post_json(url: str, payload: dict[str, Any], timeout: float = 5.0) -> 
         return None
 
 
+def _resolve_server_port(explicit_port: int | None = None) -> int:
+    """Find a running Path of Assistant server (saved port or 8765..8775), else first free port."""
+    import socket
+
+    if explicit_port is not None:
+        return explicit_port
+    env_port = os.environ.get("PORT", "").strip()
+    if env_port.isdigit():
+        return int(env_port)
+
+    port_file = BACKEND_DIR / "data" / "server_port.txt"
+    candidates: list[int] = []
+    try:
+        saved = port_file.read_text(encoding="utf-8").strip()
+        if saved.isdigit():
+            candidates.append(int(saved))
+    except OSError:
+        pass
+    for p in range(8765, 8776):
+        if p not in candidates:
+            candidates.append(p)
+
+    for p in candidates:
+        if _http_get_json(f"http://127.0.0.1:{p}/api/overlay/state", timeout=0.8):
+            return p
+
+    for p in range(8765, 8776):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind(("127.0.0.1", p))
+            return p
+        except OSError:
+            continue
+        finally:
+            sock.close()
+    return 8765
+
+
 def _ensure_backend_running(port: int) -> subprocess.Popen[bytes] | None:
     """Start local FastAPI server if not already listening on 127.0.0.1:<port> with overlay support."""
     overlay_state_url = f"http://127.0.0.1:{port}/api/overlay/state"
@@ -418,6 +456,12 @@ def _ensure_backend_running(port: int) -> subprocess.Popen[bytes] | None:
         return None
 
     logger.info("Starting local Path of Assistant server on port %d...", port)
+    try:
+        port_file = BACKEND_DIR / "data" / "server_port.txt"
+        port_file.parent.mkdir(parents=True, exist_ok=True)
+        port_file.write_text(str(port), encoding="utf-8")
+    except OSError:
+        pass
     creation_flags = 0x08000000 if IS_WINDOWS else 0  # CREATE_NO_WINDOW
     python_exe = sys.executable
     if IS_WINDOWS and python_exe.lower().endswith("pythonw.exe"):
@@ -1105,7 +1149,7 @@ class OverlayBridge:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Path of Assistant — ToS-Safe PoE 2 In-Game Overlay")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8765")))
+    parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--mode", choices=tuple(MODE_GEOMETRY.keys()), default="mini")
     parser.add_argument("--debug", action="store_true", help="Enable WebView2 developer tools")
     args = parser.parse_args()
@@ -1117,12 +1161,13 @@ def main() -> None:
         logger.error("pywebview is not installed. Run: pip install pywebview")
         sys.exit(1)
 
-    server_proc = _ensure_backend_running(args.port)
-    controller = OverlayController(port=args.port)
+    port = _resolve_server_port(args.port)
+    server_proc = _ensure_backend_running(port)
+    controller = OverlayController(port=port)
     bridge = OverlayBridge(controller)
 
     x, y, w, h = controller._anchor_geometry(args.mode)
-    overlay_url = f"http://127.0.0.1:{args.port}/overlay?native=1"
+    overlay_url = f"http://127.0.0.1:{port}/overlay?native=1"
 
     window = webview.create_window(
         title=OVERLAY_TITLE,

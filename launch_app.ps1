@@ -1,10 +1,11 @@
 param([switch]$NoBrowser)
 $ErrorActionPreference = "SilentlyContinue"
-$Port = 8765
-$Url = "http://127.0.0.1:$Port"
-$HealthUrl = "$Url/api/health"
+$DefaultPort = 8765
+$MaxPort = 8775
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BackendDir = Join-Path $RootDir "backend"
+$DataDir = Join-Path $BackendDir "data"
+$PortFile = Join-Path $DataDir "server_port.txt"
 $PythonExe = Join-Path $BackendDir ".venv\Scripts\python.exe"
 
 # Refresh PATH from the registry so tools installed by winget (e.g. agy) are found
@@ -31,32 +32,81 @@ if ($CombinedPaths) {
 }
 
 function Test-ServerReady {
+    param([int]$CheckPort)
     try {
-        $r = Invoke-WebRequest -Uri $HealthUrl -UseBasicParsing -TimeoutSec 2
-        return ($r.StatusCode -eq 200)
+        $r = Invoke-WebRequest -Uri "http://127.0.0.1:$CheckPort/api/health" -UseBasicParsing -TimeoutSec 2
+        if ($r.StatusCode -ne 200) { return $false }
+        $json = $r.Content | ConvertFrom-Json
+        return ($json.status -eq "ok")
     } catch {
         return $false
     }
 }
 
+function Test-PortFree {
+    param([int]$CheckPort)
+    $listener = $null
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $CheckPort)
+        $listener.Start()
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($listener) { $listener.Stop() }
+    }
+}
+
+function Find-RunningPort {
+    $candidates = @()
+    if (Test-Path $PortFile) {
+        $saved = (Get-Content -Path $PortFile -Raw -ErrorAction SilentlyContinue).Trim()
+        if ($saved -match '^\d+$') { $candidates += [int]$saved }
+    }
+    $candidates += ($DefaultPort..$MaxPort)
+    foreach ($p in ($candidates | Select-Object -Unique)) {
+        $listening = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue
+        if ($listening -and (Test-ServerReady -CheckPort $p)) { return $p }
+    }
+    return $null
+}
+
+function Find-FreePort {
+    foreach ($p in ($DefaultPort..$MaxPort)) {
+        if (Test-PortFree -CheckPort $p) { return $p }
+    }
+    return $DefaultPort
+}
+
 # Give the server a moment to finish sending the restart response before stopping it.
 if ($NoBrowser) { Start-Sleep -Milliseconds 800 }
 
+$RunningPort = Find-RunningPort
+
 # An in-app update leaves this file: the running server still has the old code, so stop it first.
 # "pip" means the Python packages changed too; they can only be replaced while the server is stopped.
-$UpdateFlag = Join-Path $BackendDir "data\update_pending.txt"
+$UpdateFlag = Join-Path $DataDir "update_pending.txt"
 if (Test-Path $UpdateFlag) {
-    if (Test-ServerReady) {
+    if ($RunningPort) {
         & (Join-Path $RootDir "stop_app.ps1") | Out-Null
-        for ($i = 0; ($i -lt 25) -and (Test-ServerReady); $i++) { Start-Sleep -Milliseconds 200 }
+        for ($i = 0; ($i -lt 25) -and (Test-ServerReady -CheckPort $RunningPort); $i++) { Start-Sleep -Milliseconds 200 }
+        $RunningPort = $null
     }
     if ((Get-Content -Path $UpdateFlag -Raw).Trim() -eq "pip") {
         & $PythonExe -m pip install -r (Join-Path $BackendDir "requirements.txt") | Out-Null
         if ($LASTEXITCODE -eq 0) { Remove-Item -Path $UpdateFlag -Force }
+    } else {
+        Remove-Item -Path $UpdateFlag -Force
     }
 }
 
-if (-not (Test-ServerReady)) {
+if ($RunningPort) {
+    $Port = $RunningPort
+} else {
+    $Port = Find-FreePort
+    if (-not (Test-Path $DataDir)) { New-Item -ItemType Directory -Path $DataDir -Force | Out-Null }
+    Set-Content -Path $PortFile -Value "$Port" -NoNewline
+
     Start-Process -FilePath $PythonExe `
         -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "$Port" `
         -WorkingDirectory $BackendDir `
@@ -64,9 +114,11 @@ if (-not (Test-ServerReady)) {
 
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Milliseconds 400
-        if (Test-ServerReady) { break }
+        if (Test-ServerReady -CheckPort $Port) { break }
     }
 }
+
+$Url = "http://127.0.0.1:$Port"
 
 if (-not $NoBrowser) {
     # Respect the "Open in standalone window" choice from backend/data/app_settings.json (default on)

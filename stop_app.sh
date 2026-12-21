@@ -11,6 +11,14 @@ while [ -L "$SOURCE" ]; do
 done
 ROOT_DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
 PID_FILE="${ROOT_DIR}/backend/data/server.pid"
+PORT_FILE="${ROOT_DIR}/backend/data/server_port.txt"
+if [ -f "$PORT_FILE" ]; then
+    SAVED_PORT="$(tr -d '[:space:]' < "$PORT_FILE" 2>/dev/null || true)"
+    case "$SAVED_PORT" in
+        ''|*[!0-9]*) ;;
+        *) PORT="$SAVED_PORT" ;;
+    esac
+fi
 
 stop_pid() {
     local pid="$1"
@@ -30,13 +38,7 @@ if [ -f "$PID_FILE" ]; then
     rm -f "$PID_FILE"
 fi
 
-if command -v lsof >/dev/null 2>&1; then
-    for pid in $(lsof -ti "tcp:${PORT}" -sTCP:LISTEN 2>/dev/null || true); do
-        stop_pid "$pid"
-    done
-elif command -v fuser >/dev/null 2>&1; then
-    fuser -k "${PORT}/tcp" >/dev/null 2>&1 || true
-elif command -v pkill >/dev/null 2>&1; then
+if command -v pkill >/dev/null 2>&1; then
     pkill -f "uvicorn app.main:app.*--port ${PORT}" >/dev/null 2>&1 || true
 fi
 

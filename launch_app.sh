@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-PORT=8765
-URL="http://127.0.0.1:${PORT}"
-HEALTH_URL="${URL}/api/health"
+DEFAULT_PORT=8765
+MAX_PORT=8775
+PORT=$DEFAULT_PORT
 NO_BROWSER=0
 
 for arg in "$@"; do
@@ -24,6 +24,7 @@ BACKEND_DIR="${ROOT_DIR}/backend"
 DATA_DIR="${BACKEND_DIR}/data"
 PYTHON_BIN="${BACKEND_DIR}/.venv/bin/python"
 PID_FILE="${DATA_DIR}/server.pid"
+PORT_FILE="${DATA_DIR}/server_port.txt"
 LOG_FILE="${DATA_DIR}/server.log"
 UPDATE_FLAG="${DATA_DIR}/update_pending.txt"
 
@@ -44,11 +45,54 @@ if [ ! -x "$PYTHON_BIN" ]; then
 fi
 
 is_server_ready() {
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsS --max-time 2 "$HEALTH_URL" >/dev/null 2>&1
-    else
-        "$PYTHON_BIN" -c "import urllib.request; urllib.request.urlopen('${HEALTH_URL}', timeout=2)" >/dev/null 2>&1
+    local check_port="${1:-$PORT}"
+    local check_url="http://127.0.0.1:${check_port}/api/health"
+    "$PYTHON_BIN" -c '
+import json, sys, urllib.request
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=2) as r:
+        data = json.loads(r.read().decode("utf-8"))
+        sys.exit(0 if r.status == 200 and data.get("status") == "ok" else 1)
+except Exception:
+    sys.exit(1)
+' "$check_url" >/dev/null 2>&1
+}
+
+find_running_port() {
+    local candidates=""
+    if [ -f "$PORT_FILE" ]; then
+        local saved
+        saved="$(tr -d '[:space:]' < "$PORT_FILE" 2>/dev/null || true)"
+        case "$saved" in
+            ''|*[!0-9]*) ;;
+            *) candidates="$saved" ;;
+        esac
     fi
+    local p
+    for p in $candidates $(seq "$DEFAULT_PORT" "$MAX_PORT"); do
+        if is_server_ready "$p"; then
+            echo "$p"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_free_port() {
+    "$PYTHON_BIN" -c '
+import socket, sys
+for port in range(int(sys.argv[1]), int(sys.argv[2]) + 1):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", port))
+        print(port)
+        sys.exit(0)
+    except OSError:
+        pass
+    finally:
+        s.close()
+print(sys.argv[1])
+' "$DEFAULT_PORT" "$MAX_PORT"
 }
 
 # Give the server a moment to finish sending the restart response before stopping it.
@@ -56,14 +100,17 @@ if [ "$NO_BROWSER" -eq 1 ]; then
     sleep 0.8
 fi
 
+RUNNING_PORT="$(find_running_port || true)"
+
 # Handle pending in-app update: restart server and install updated requirements if flagged.
 if [ -f "$UPDATE_FLAG" ]; then
-    if is_server_ready; then
+    if [ -n "$RUNNING_PORT" ]; then
         "${ROOT_DIR}/stop_app.sh" >/dev/null 2>&1 || true
         for _ in $(seq 1 25); do
-            is_server_ready || break
+            is_server_ready "$RUNNING_PORT" || break
             sleep 0.2
         done
+        RUNNING_PORT=""
     fi
     FLAG_CONTENT="$(tr -d '[:space:]' < "$UPDATE_FLAG" 2>/dev/null || true)"
     if [ "$FLAG_CONTENT" = "pip" ]; then
@@ -75,7 +122,11 @@ if [ -f "$UPDATE_FLAG" ]; then
     fi
 fi
 
-if ! is_server_ready; then
+if [ -n "$RUNNING_PORT" ]; then
+    PORT="$RUNNING_PORT"
+else
+    PORT="$(find_free_port)"
+    printf '%s' "$PORT" > "$PORT_FILE"
     (
         cd "$BACKEND_DIR"
         nohup "$PYTHON_BIN" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT" \
@@ -85,11 +136,13 @@ if ! is_server_ready; then
 
     for _ in $(seq 1 30); do
         sleep 0.4
-        if is_server_ready; then
+        if is_server_ready "$PORT"; then
             break
         fi
     done
 fi
+
+URL="http://127.0.0.1:${PORT}"
 
 if [ "$NO_BROWSER" -eq 1 ]; then
     exit 0

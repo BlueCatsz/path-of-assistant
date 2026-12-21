@@ -114,6 +114,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -1798,9 +1799,18 @@ async def overlay_launch_endpoint():
     python_exe = backend_dir / ".venv" / "Scripts" / "python.exe"
     exe = str(pythonw if pythonw.is_file() else (python_exe if python_exe.is_file() else Path(sys.executable)))
 
+    port_args: list[str] = []
+    port_file = backend_dir / "data" / "server_port.txt"
+    try:
+        saved_port = port_file.read_text(encoding="utf-8").strip()
+        if saved_port.isdigit():
+            port_args = ["--port", saved_port]
+    except OSError:
+        pass
+
     try:
         proc = _overlay_proc = subprocess.Popen(
-            [exe, str(overlay_script)],
+            [exe, str(overlay_script), *port_args],
             cwd=str(backend_dir),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

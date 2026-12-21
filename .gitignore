@@ -40,5 +40,7 @@ backend/data/item_translations.json
 backend/data/trade_price_state.*
 backend/data/app_settings.json*
 backend/data/update_pending.txt
+backend/data/server_port.txt
+backend/data/server.pid
 backend/data/trade_data_cache.json*
 backend/data/pob_gems.json

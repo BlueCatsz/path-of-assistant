@@ -25,7 +25,17 @@ def default_api_base() -> str:
     if explicit:
         return explicit
     port = os.environ.get("PORT", "").strip()
-    return f"http://127.0.0.1:{port if port.isdigit() else DEFAULT_PORT}"
+    if port.isdigit():
+        return f"http://127.0.0.1:{port}"
+    try:
+        from pathlib import Path
+
+        saved = (Path(__file__).resolve().parents[2] / "data" / "server_port.txt").read_text(encoding="utf-8").strip()
+        if saved.isdigit():
+            return f"http://127.0.0.1:{saved}"
+    except OSError:
+        pass
+    return f"http://127.0.0.1:{DEFAULT_PORT}"
 
 
 def _refusal(code: str, message: str) -> dict[str, Any]:
