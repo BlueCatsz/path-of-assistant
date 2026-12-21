@@ -332,6 +332,14 @@ async def generate_pob_trade_link(
     query_table = tq["query"]
     if count_groups:
         query_table.setdefault("stats", []).extend(count_groups)
+    # Normalize bare boolean misc_filters (PoB2 writes "mirrored": false, while
+    # GGG's trade2 REST POST endpoint expects {"option": "false"}).
+    misc_filters = (query_table.get("filters") or {}).get("misc_filters")
+    if isinstance(misc_filters, dict) and isinstance(misc_filters.get("filters"), dict):
+        mf = misc_filters["filters"]
+        for key in ("mirrored", "corrupted"):
+            if isinstance(mf.get(key), bool):
+                mf[key] = {"option": "true" if mf[key] else "false"}
     base_min_weight = tq.get("min_weight")
     relax = max(0.75, min(1.0, float(weight_relax_factor or 1.0)))
     effective_min_weight = base_min_weight
