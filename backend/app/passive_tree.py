@@ -107,7 +107,7 @@ class PassiveTreeEngine:
             if "options" not in node:
                 continue
             options = {key.lower(): value for key, value in node["options"].items()}
-            option = options.get(base) or options.get(asc)
+            option = options.get(asc) or options.get(base)
             if option:
                 # Option IDs identify effects. Edges and allocations use the original node ID.
                 view.nodes[nid] = {**node, **option, "id": nid}
@@ -461,7 +461,11 @@ class PassiveTreeEngine:
 
     def _main_tree_sources(self, allocated_ids: list[str] | set[str] | None) -> set[str]:
         """The allocated ids a route may start from: known main-tree nodes (ascendancy ones are not)."""
-        return {str(nid) for nid in (allocated_ids or []) if self._is_traversable_main(str(nid))}
+        return {
+            cid
+            for nid in (allocated_ids or [])
+            if self._is_traversable_main(cid := self.canonical_id(str(nid)))
+        }
 
     def _distances_from_set(self, sources: set[str]) -> dict[str, int]:
         dists: dict[str, int] = {s: 0 for s in sources}
@@ -476,7 +480,11 @@ class PassiveTreeEngine:
         return dists
 
     def plan_from_allocated(
-        self, allocated_ids: list[str] | set[str], targets: list[str]
+        self,
+        allocated_ids: list[str] | set[str],
+        targets: list[str],
+        class_name: str | None = None,
+        ascendancy: str | None = None,
     ) -> dict[str, Any]:
         """Cheapest way to 1-8 targets from the nodes a character already has.
 
@@ -484,6 +492,9 @@ class PassiveTreeEngine:
         nodes in the order to take them, from the allocated tree outward. Same traversal rules as
         ``plan_path``: main tree only, ascendancy nodes are neither walked through nor started from.
         """
+        view = self.for_character(class_name or "", ascendancy or "")
+        if view is not self:
+            return view.plan_from_allocated(allocated_ids, targets, class_name, ascendancy)
         sources = self._main_tree_sources(allocated_ids)
         if not sources:
             return {
@@ -498,8 +509,8 @@ class PassiveTreeEngine:
         not_found: list[str] = []
         for tname in targets[:8]:
             key = str(tname).strip()
-            if key.isdigit() and self._is_traversable_main(key):
-                remaining.append((self.nodes[key].get("name") or key, key))
+            if key.isdigit() and self._is_traversable_main(cid := self.canonical_id(key)):
+                remaining.append((self.nodes[cid].get("name") or cid, cid))
                 continue
             candidates = self._candidate_ids(key, main_tree_only=True)
             if not candidates:
@@ -531,8 +542,15 @@ class PassiveTreeEngine:
         max_distance: int = 6,
         stat_filter: str | None = None,
         limit: int = 12,
+        class_name: str | None = None,
+        ascendancy: str | None = None,
     ) -> dict[str, Any]:
         """Keystones and Notables the character does NOT have, by new points needed from the allocated tree."""
+        view = self.for_character(class_name or "", ascendancy or "")
+        if view is not self:
+            return view.find_nearby_unallocated(
+                allocated_ids, max_distance, stat_filter, limit, class_name, ascendancy
+            )
         sources = self._main_tree_sources(allocated_ids)
         if not sources:
             return {
@@ -590,7 +608,7 @@ class PassiveTreeEngine:
         for key, ids in (attribute_overrides or {}).items():
             for nid in ids or []:
                 if key in labels:
-                    chosen[str(nid)] = labels[key]
+                    chosen[self.canonical_id(str(nid))] = labels[key]
 
         ascendancy: list[dict[str, Any]] = []
         keystones: list[dict[str, Any]] = []
@@ -605,7 +623,7 @@ class PassiveTreeEngine:
         seen: set[str] = set()
 
         for raw in selected_ids or []:
-            nid = str(raw)
+            nid = self.canonical_id(str(raw))
             if nid in seen:
                 continue
             seen.add(nid)
