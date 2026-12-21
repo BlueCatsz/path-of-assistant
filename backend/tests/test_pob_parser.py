@@ -242,3 +242,48 @@ def test_session_left_by_a_failed_import_opens_again(tmp_path, monkeypatch):
     assert r.json()["loaded_build"]["pob_stats"]["defence"] == {"life": 1, "chaos_max_hit": None}
     latest = store.get_latest_build_for_env("pob2://x")
     assert latest["pob_stats"]["defence"]["chaos_max_hit"] is None
+
+
+@pytest.mark.parametrize(
+    "character, ascendancy, internal_id, shared, effect, name, stat",
+    [
+        ("Shadow", "Assassin", 4, "36479", "13829", "Weak Points", "Impale"),
+        ("Monk", "Invoker", 10, "36479", "53574", "Essence of the Storm", "Extra Lightning"),
+        ("Duelist", "Knight", 3, "11037", "64346", "Combatant", "holding a Shield"),
+        ("Mercenary", "Tactician", 9, "11037", "36843", "Volatile Catalyst", "Area of Effect"),
+        ("Witch", "Infernalist", 1, "3823", "17324", "Power of the Dead", "Minions deal"),
+        ("Sorceress", "Stormweaver", 7, "3823", None, "Elemental Force", "Elemental Resistances"),
+        ("Huntress", "Amazon", 8, "19104", "39628", "Reflex Action", "Parry Damage"),
+        ("Ranger", "Deadeye", 2, "19104", None, "Eagle Eye", "Accuracy Rating"),
+        ("Warrior", "Titan", 6, "5710", "2327", "Brutal", "Stun Buildup"),
+        ("Druid", "Oracle", 11, "5777", "54594", "Natural Essence", "Armour"),
+    ],
+)
+def test_class_variant_import(character, ascendancy, internal_id, shared, effect, name, stat):
+    # Ranger and Sorceress use the base node without a separate effect ID.
+    named = SAMPLE_POB_XML.replace("Ranger", character).replace("Deadeye", ascendancy)
+    imports = [named.replace("50459,4313,6789", shared)]
+    if effect:
+        imports.append(named.replace("50459,4313,6789", effect))
+    imports.append(
+        f'<PathOfBuilding2><Build/><Tree><Spec classInternalId="{internal_id}" '
+        f'nodes="{shared}"/></Tree></PathOfBuilding2>'
+    )
+    for xml in imports:
+        build = parse_pob_xml(xml)
+        assert build["class_name"] == character
+        passives = build["variants"][0]["passives"]
+        assert passives["selected_ids"] == [shared]
+        notable, = passives["notables"]
+        assert notable["name"] == name
+        assert stat in notable["stats"][0]
+
+
+def test_active_spec_internal_class_id_without_build_class():
+    xml = """<PathOfBuilding2><Build/><Tree activeSpec="2">
+        <Spec classInternalId="10" nodes="36479"/>
+        <Spec classInternalId="4" nodes="36479"/>
+    </Tree></PathOfBuilding2>"""
+    build = parse_pob_xml(xml)
+    assert build["class_name"] == "Shadow"
+    assert build["variants"][0]["passives"]["notables"][0]["name"] == "Weak Points"

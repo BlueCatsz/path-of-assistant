@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections import deque
+from copy import copy
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -71,6 +72,51 @@ class PassiveTreeEngine:
                 if asc:
                     self.ascendancy_to_class[asc.strip().lower()] = cname
 
+        self._is_view = False
+        self._option_ids = {
+            str(option["id"]): nid
+            for nid, node in self.nodes.items()
+            for option in node.get("options", {}).values() if "id" in option
+        }
+        self._index_nodes()
+
+    def canonical_id(self, nid: str) -> str:
+        return self._option_ids.get(nid, nid)
+
+    def for_character(self, class_name: str = "", ascendancy: str = "") -> PassiveTreeEngine:
+        """Resolve PoB switchable nodes without changing the shared graph or other sessions."""
+        if self._is_view:
+            return self
+        key = (class_name or "").strip().lower()
+        asc = (ascendancy or "").strip().lower()
+        if key in self.ascendancy_to_class:
+            asc = key
+        base = self.ascendancy_to_class.get(key, key)
+        if base not in self.class_start_ids:
+            base = self.ascendancy_to_class.get(asc, "")
+        if not base:
+            return self
+        return self._character_view(base, asc if self.ascendancy_to_class.get(asc) == base else "")
+
+    @lru_cache(maxsize=32)
+    def _character_view(self, base: str, asc: str) -> PassiveTreeEngine:
+        view = copy(self)
+        view._is_view = True
+        view.nodes = self.nodes.copy()
+        for nid, node in self.nodes.items():
+            if "options" not in node:
+                continue
+            options = {key.lower(): value for key, value in node["options"].items()}
+            option = options.get(base) or options.get(asc)
+            if option:
+                # Option IDs identify effects. Edges and allocations use the original node ID.
+                view.nodes[nid] = {**node, **option, "id": nid}
+        view._name_to_ids = {}
+        view.class_start_ids = {}
+        view._index_nodes()
+        return view
+
+    def _index_nodes(self) -> None:
         for nid, node in self.nodes.items():
             for cname in node.get("classesStart") or []:
                 self.class_start_ids[cname.strip().lower()] = nid
@@ -199,6 +245,9 @@ class PassiveTreeEngine:
         limit: int = 12,
     ) -> dict[str, Any]:
         """Level 1 + 2 search: find Keystones, Notables, Ascendancies, or Small passives with exact stats and point distance."""
+        view = self.for_character(class_origin, ascendancy)
+        if view is not self:
+            return view.search_nodes(query, node_type, class_origin, ascendancy, limit)
         limit = max(1, min(limit, 25))
         tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9%+-]+", query or "") if len(t) >= 2]
         asc_filter = ascendancy.strip().lower() if ascendancy else None
@@ -292,6 +341,9 @@ class PassiveTreeEngine:
 
     def plan_path(self, start: str, targets: list[str]) -> dict[str, Any]:
         """Compute exact shortest-path passive point cost and cumulative stats from a class/node to 1-6 targets."""
+        view = self.for_character(start)
+        if view is not self:
+            return view.plan_path(start, targets)
         start_id, start_label = self.resolve_start_id(start)
         if not start_id:
             return {
@@ -613,6 +665,9 @@ class PassiveTreeEngine:
         limit: int = 12,
     ) -> dict[str, Any]:
         """Find the closest reachable Keystones and Notables within `max_distance` points of an anchor node or class start."""
+        view = self.for_character(anchor)
+        if view is not self:
+            return view.find_nearby_notables(anchor, max_distance, stat_filter, limit)
         anchor_id, anchor_label = self.resolve_start_id(anchor)
         if not anchor_id:
             return {"error": f"Could not resolve anchor class or node '{anchor}'."}

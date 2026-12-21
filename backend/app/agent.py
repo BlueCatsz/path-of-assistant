@@ -241,7 +241,7 @@ def _encode_provider_conv_id(provider: str, raw_id: str) -> str:
     return f"{provider}:{raw_id}" if raw_id else ""
 
 
-def _detect_class_and_nodes(text: str) -> tuple[str | None, str | None, list[str]]:
+def _detect_class_and_nodes(text: str, fallback_class: str = "") -> tuple[str | None, str | None, list[str]]:
     tree = get_passive_tree()
     lower = text.lower()
 
@@ -281,6 +281,7 @@ def _detect_class_and_nodes(text: str) -> tuple[str | None, str | None, list[str
                 detected_class = eng_cls
                 break
 
+    tree = tree.for_character(detected_class or fallback_class, detected_asc)
     matched_nodes: list[str] = []
     seen: set[str] = set()
     for name_lower, ids in tree._name_to_ids.items():
@@ -692,10 +693,14 @@ def _passive_plan_block(
     With a loaded build the route starts from the character's allocated nodes, so the cost is what
     is still to spend; without one it starts from the class start as before.
     """
-    detected_cls, _detected_asc, matched_nodes = _detect_class_and_nodes(latest_user_text)
+    build = loaded_build or {}
+    memory = character_memory or {}
+    fallback = build.get("class_name") or build.get("ascendancy") or memory.get("class_name") or memory.get("ascendancy") or ""
+    detected_cls, detected_asc, matched_nodes = _detect_class_and_nodes(latest_user_text, fallback)
+    active_cls = detected_cls or fallback
     if not matched_nodes:
         return None
-    tree = get_passive_tree()
+    tree = get_passive_tree().for_character(active_cls, detected_asc)
     allocated = _allocated_node_ids(loaded_build)
     if allocated:
         plan = tree.plan_from_allocated(allocated, matched_nodes)
@@ -714,7 +719,6 @@ def _passive_plan_block(
                 + json.dumps(plan, indent=2, ensure_ascii=False)
                 + "\n```"
             )
-    active_cls = detected_cls or ((character_memory or {}).get("class_name") or None)
     if not active_cls:
         return None
     plan = tree.plan_path(start=active_cls, targets=matched_nodes)

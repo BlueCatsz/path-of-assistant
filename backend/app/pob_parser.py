@@ -606,12 +606,19 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     selected_ids: list[str] = []
     attribute_overrides: dict[str, list[str]] = {}
     jewels: list[dict[str, Any]] = []
+    tree = get_passive_tree()
     tree_el = root.find("Tree")
     if tree_el is not None:
         active_spec = int(tree_el.attrib.get("activeSpec") or 1)
         specs = tree_el.findall("Spec")
         spec = specs[active_spec - 1] if 0 < active_spec <= len(specs) else (specs[0] if specs else None)
         if spec is not None:
+            internal_id = spec.get("classInternalId")
+            if internal_id:
+                class_name = next(
+                    (c["name"] for c in tree.classes if str(c.get("integerId")) == internal_id),
+                    class_name,
+                )
             raw_nodes = spec.attrib.get("nodes") or ""
             selected_ids = [n.strip() for n in raw_nodes.split(",") if n.strip().isdigit()]
             override_el = spec.find("Overrides/AttributeOverride")
@@ -626,7 +633,8 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                     node_id = (socket_el.attrib.get("nodeId") or "").strip()
                     jewels.append({**_build_item(jewel, "jewel", "Jewel"), "node_id": node_id})
 
-    tree = get_passive_tree()
+    tree = tree.for_character(class_name, ascendancy)
+    selected_ids = [tree.canonical_id(nid) for nid in selected_ids]
     keystones: list[dict[str, Any]] = []
     notables: list[dict[str, Any]] = []
     for nid in selected_ids:

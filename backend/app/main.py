@@ -283,9 +283,9 @@ async def list_models_endpoint(cli: CliProvider):
 
 
 @app.get("/api/passive-tree/layout")
-async def passive_tree_layout_endpoint():
+async def passive_tree_layout_endpoint(class_name: str = "", ascendancy: str = ""):
     """Return compact x/y coordinates, types, and edges for the interactive PoE 2 Passive Skill Tree canvas."""
-    tree = get_passive_tree()
+    tree = get_passive_tree().for_character(class_name, ascendancy)
     nodes_out = []
     edges_out = []
     seen_edges: set[tuple[str, str]] = set()

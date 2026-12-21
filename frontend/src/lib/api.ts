@@ -334,8 +334,9 @@ export async function parsePoE2Items(rawText: string): Promise<ParsedPoEItem[]> 
   return data.items || [];
 }
 
-export async function getPassiveTreeLayout(): Promise<TreeLayoutData> {
-  const res = await fetch(`${API_BASE}/api/passive-tree/layout`);
+export async function getPassiveTreeLayout(className: string, ascendancy: string): Promise<TreeLayoutData> {
+  const params = new URLSearchParams({ class_name: className, ascendancy });
+  const res = await fetch(`${API_BASE}/api/passive-tree/layout?${params}`);
   if (!res.ok) throw new Error(`Failed to load passive tree layout (${res.status})`);
   return res.json();
 }

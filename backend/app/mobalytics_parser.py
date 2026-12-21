@@ -167,7 +167,9 @@ def _extract_skills(skill_gems_data: dict[str, Any] | None) -> list[dict[str, An
     return out
 
 
-def _resolve_passive_nodes(passive_tree_data: dict[str, Any] | None) -> dict[str, Any]:
+def _resolve_passive_nodes(
+    passive_tree_data: dict[str, Any] | None, class_name: str = "", ascendancy: str = ""
+) -> dict[str, Any]:
     if not isinstance(passive_tree_data, dict):
         return {"total_selected": 0, "selected_ids": [], "keystones": [], "notables": []}
     main_tree = passive_tree_data.get("mainTree") or {}
@@ -175,13 +177,13 @@ def _resolve_passive_nodes(passive_tree_data: dict[str, Any] | None) -> dict[str
     if not isinstance(slugs, list) or not slugs:
         return {"total_selected": 0, "selected_ids": [], "keystones": [], "notables": []}
 
-    tree = get_passive_tree()
+    tree = get_passive_tree().for_character(class_name, ascendancy)
     selected_ids: list[str] = []
     keystones: list[dict[str, Any]] = []
     notables: list[dict[str, Any]] = []
 
     for slug in slugs:
-        nid = str(slug).replace("node-", "").strip()
+        nid = tree.canonical_id(str(slug).replace("node-", "").strip())
         selected_ids.append(nid)
         node = tree.nodes.get(nid)
         if not node:
@@ -262,6 +264,17 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
                 if isinstance(cv, dict) and cv.get("id"):
                     variant_titles[str(cv["id"])] = cv.get("title") or "Default"
 
+    tags = [
+        t.get("name")
+        for t in (doc.get("tags") or {}).get("data", [])
+        if isinstance(t, dict) and t.get("name")
+    ]
+    tree = get_passive_tree()
+    class_name = next((t for t in tags if t.lower() in tree.class_start_ids), "")
+    ascendancy = next((t for t in tags if t.lower() in tree.ascendancy_to_class), "")
+    if not class_name and ascendancy:
+        class_name = tree.ascendancy_to_class[ascendancy.lower()].title()
+
     raw_variants = (doc_data.get("buildVariants") or {}).get("values") or []
     variants: list[dict[str, Any]] = []
     for idx, v in enumerate(raw_variants):
@@ -281,7 +294,7 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
 
         skills = _extract_skills(v.get("skillGems"))
         gem_reqs = (v.get("skillGems") or {}).get("gemRequirements") or {}
-        passives = _resolve_passive_nodes(v.get("passiveTree"))
+        passives = _resolve_passive_nodes(v.get("passiveTree"), class_name, ascendancy)
 
         variants.append(
             {
@@ -294,11 +307,6 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
             }
         )
 
-    tags = [
-        t.get("name")
-        for t in (doc.get("tags") or {}).get("data", [])
-        if isinstance(t, dict) and t.get("name")
-    ]
     author = (doc.get("author") or {}).get("name") or ""
     build_title = (
         doc_data.get("name")
@@ -312,6 +320,8 @@ def parse_mobalytics_html(html: str, url: str) -> dict[str, Any]:
         "title": build_title,
         "author": author,
         "tags": tags,
+        "class_name": class_name,
+        "ascendancy": ascendancy,
         "guide_notes": _collect_rich_text(content_blocks),
         "variants": variants,
     }
