@@ -139,6 +139,8 @@ const EN = {
   "item.no_tier": "No tier",
   "item.empty_socket": "1 empty rune socket",
   "item.empty_sockets": "{count} empty rune sockets",
+  "trade.pob2_weighted": "PoB2-weighted: the search ranks items by how much their mods help this build.",
+  "trade.by_mods": "PoB2 could not weigh this slot: the search looks for the first three mods above.",
 } as const;
 
 export type TranslationKey = keyof typeof EN;
@@ -239,6 +241,8 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "item.no_tier": "Kademesiz",
     "item.empty_socket": "1 boş rün yuvası",
     "item.empty_sockets": "{count} boş rün yuvası",
+    "trade.pob2_weighted": "PoB2 ağırlıklı: arama, eşyaları modlarının bu build'e ne kadar katkı sağladığına göre sıralar.",
+    "trade.by_mods": "PoB2 bu slot için ağırlık hesaplayamadı: arama yukarıdaki ilk üç modu arar.",
   },
   de: {
     "nav.environments": "Umgebungen",
@@ -311,6 +315,8 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Updates",
     "settings.check_updates": "Nach Updates suchen",
     "settings.close": "Schließen",
+    "trade.pob2_weighted": "PoB2-gewichtet: Die Suche ordnet Items danach, wie sehr ihre Mods diesem Build helfen.",
+    "trade.by_mods": "PoB2 konnte diesen Slot nicht gewichten: Die Suche verwendet die ersten drei Mods oben.",
   },
   fr: {
     "nav.environments": "Environnements",
@@ -383,6 +389,8 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Mises à jour",
     "settings.check_updates": "Vérifier les mises à jour",
     "settings.close": "Fermer",
+    "trade.pob2_weighted": "Pondéré par PoB2 : la recherche classe les objets selon l'apport de leurs mods à ce build.",
+    "trade.by_mods": "PoB2 n'a pas pu pondérer cet emplacement : la recherche utilise les trois premiers mods ci-dessus.",
   },
   es: {
     "nav.environments": "Entornos",
@@ -455,6 +463,8 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Actualizaciones",
     "settings.check_updates": "Buscar actualizaciones",
     "settings.close": "Cerrar",
+    "trade.pob2_weighted": "Ponderado por PoB2: la búsqueda ordena los objetos según cuánto ayudan sus mods a esta build.",
+    "trade.by_mods": "PoB2 no pudo ponderar este espacio: la búsqueda usa los tres primeros mods de arriba.",
   },
   pt: {
     "nav.environments": "Ambientes",
@@ -527,6 +537,8 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Atualizações",
     "settings.check_updates": "Verificar atualizações",
     "settings.close": "Fechar",
+    "trade.pob2_weighted": "Ponderado pelo PoB2: a busca ordena os itens pelo quanto seus mods ajudam esta build.",
+    "trade.by_mods": "O PoB2 não conseguiu ponderar este espaço: a busca usa os três primeiros mods acima.",
   },
   ru: {
     "nav.environments": "Профили",
@@ -599,6 +611,8 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Обновления",
     "settings.check_updates": "Проверить обновления",
     "settings.close": "Закрыть",
+    "trade.pob2_weighted": "Взвешено PoB2: поиск сортирует предметы по тому, насколько их моды помогают этому билду.",
+    "trade.by_mods": "PoB2 не смог рассчитать веса для этого слота: поиск ищет первые три мода из списка выше.",
   },
   ja: {
     "nav.environments": "環境",
@@ -671,6 +685,8 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "アップデート",
     "settings.check_updates": "アップデートを確認",
     "settings.close": "閉じる",
+    "trade.pob2_weighted": "PoB2による重み付け：MODがこのビルドにどれだけ役立つかの順にアイテムを並べて検索します。",
+    "trade.by_mods": "PoB2はこのスロットの重みを計算できませんでした。上の最初の3つのMODで検索します。",
   },
   "zh-TW": {
     "nav.environments": "環境",
@@ -743,6 +759,8 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "更新",
     "settings.check_updates": "檢查更新",
     "settings.close": "關閉",
+    "trade.pob2_weighted": "PoB2 加權：搜尋會依詞綴對此流派的幫助程度排序物品。",
+    "trade.by_mods": "PoB2 無法計算此欄位的權重：將以上方前三個詞綴搜尋。",
   },
 };
 

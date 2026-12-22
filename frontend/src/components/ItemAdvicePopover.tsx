@@ -3,6 +3,7 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ExternalLink, Loader2, MessageSquare, Minus, Sparkles, X } from "lucide-react";
 import { GuideSlot, ItemUpgrade, MobalyticsItem, findItemUpgrade, openTradeLink } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import { CARD_MARGIN, CARD_WIDTH, cardLeft } from "./ItemHoverCard";
 
 const SLOT_NOUNS: Record<string, string> = {
@@ -46,6 +47,8 @@ function Card({ title, tone = "", children }: { title: ReactNode; tone?: string;
 }
 
 function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) {
+  const { t } = useI18n();
+  const linkKind = t(upgrade.trade_link_type === "pob2_weighted" ? "trade.pob2_weighted" : "trade.by_mods");
   return (
     <Card title="Replace it with" tone="border-[#3f6b47]">
       <div className="mb-0.5 text-[#a5928c]">
@@ -79,7 +82,7 @@ function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) 
             onClick={(e) => void openTradeLink(e, upgrade.trade_url ?? undefined)}
             target="_blank"
             rel="noopener noreferrer"
-            title="Opens the official trade site with the first three mods"
+            title={linkKind}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#6b5230] px-3 py-1.5 font-medium text-[#ecc987] transition hover:border-[#dfba78]"
           >
             Find {noun === "gloves" || noun === "boots" || noun === "body armour" ? "better" : "a better"} {noun}
@@ -93,6 +96,7 @@ function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) 
           {upgrade.advice.action === "wait" ? `Better to wait for level ${upgrade.advice.level}` : "Worth buying now"}
         </span>
       </div>
+      {upgrade.trade_url && <div className="mt-1.5 text-xs text-[#a5928c]">{linkKind}</div>}
       {upgrade.advice.action === "wait" && <div className="mt-1.5 text-xs text-[#a5928c]">{upgrade.advice.text}</div>}
     </Card>
   );

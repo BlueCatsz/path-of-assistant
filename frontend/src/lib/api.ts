@@ -906,6 +906,8 @@ export interface ItemUpgrade {
   compare: { label: string; now: number; target: number }[];
   advice: { action: "now" | "wait"; level: number; text: string };
   trade_url: string | null;
+  /** "pob2_weighted": ranked by PoB2's weights for this build; "mod_filters": the first three mods */
+  trade_link_type?: "pob2_weighted" | "mod_filters" | null;
 }
 
 async function postItemCheck(path: string, body: object) {
