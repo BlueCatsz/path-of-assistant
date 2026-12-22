@@ -1,13 +1,13 @@
 #!/usr/bin/python3
-"""Path of Assistant — TRIAL of the in-game overlay on Linux (Wayland layer-shell).
+"""Path of Assistant: the in-game overlay on Linux (Wayland). The Windows one is overlay_app.py.
 
-This only answers "can it work?". It is not a finished feature; the Windows overlay is overlay_app.py.
+A normal window on top, a desktop shortcut the user approves, and the clipboard. It never reads game
+memory, injects anything or sends input to the game. Tested on KDE Plasma 6; GNOME cannot show it,
+because it has no layer-shell.
 
-It uses a normal window on top, a desktop shortcut the user approves, and the clipboard. It never
-reads game memory, injects anything or sends input to the game.
-
-Needs the system Python (not the venv) with: gtk3, gtk-layer-shell, webkit2gtk-4.1 (2.40 or newer),
-python-gobject, python-cairo, wl-clipboard, xorg-xprop. The Path of Assistant server must already be running.
+Needs the system Python (not the venv) with GTK 3, gtk-layer-shell, WebKitGTK 4.1 (2.40 or newer), PyGObject
+and pycairo, plus wl-clipboard and xprop. On Arch: gtk3 gtk-layer-shell webkit2gtk-4.1 python-gobject
+python-cairo wl-clipboard xorg-xprop. The Path of Assistant server must already be running.
 
     /usr/bin/python3 backend/overlay_linux.py
 """
@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -25,20 +26,25 @@ import time
 import webbrowser
 from typing import Any, Callable
 
-os.environ["GDK_BACKEND"] = "wayland"  # layer-shell only exists on Wayland
+os.environ["GDK_BACKEND"] = "wayland,x11"  # the window needs Wayland; X11 only tells where the game is
 
 try:
     import cairo
     import gi
 
     gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkX11", "3.0")
     gi.require_version("Gtk", "3.0")
     gi.require_version("GtkLayerShell", "0.1")
     gi.require_version("JavaScriptCore", "4.1")
     gi.require_version("WebKit2", "4.1")
-    from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, JavaScriptCore, WebKit2
+    from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, GtkLayerShell, JavaScriptCore, WebKit2
 except (ImportError, ValueError) as exc:
-    sys.exit(f"Missing a system package ({exc}). Start this with /usr/bin/python3, not the venv.")
+    sys.exit(
+        f"Missing a system package ({exc}). Needed: GTK 3, gtk-layer-shell, WebKitGTK 4.1, PyGObject and pycairo "
+        "(Arch: gtk3 gtk-layer-shell webkit2gtk-4.1 python-gobject python-cairo). "
+        "Start this with /usr/bin/python3, not the venv."
+    )
 
 from app.item_parser import is_poe_item_text
 from overlay_app import (
@@ -56,6 +62,7 @@ from overlay_app import (
 
 GAME_CLASS = "steam_app_2694490"  # window class Steam gives PoE 2
 DEFAULT_KEY = "CTRL+ALT+o"
+TOOLS = {"wl-paste": "wl-clipboard", "xprop": "xorg-xprop"}
 
 # The overlay page talks to its window through window.pywebview.api, as on Windows. Every call gets an answer.
 # The desktop does not move this kind of window, so the page also reports how far the pointer dragged its handle.
@@ -101,17 +108,40 @@ def open_in_browser(uri: str) -> None:
         webbrowser.open(uri)
 
 
-def game_is_in_front() -> bool:
-    """PoE 2 runs through XWayland, so its window is visible to xprop like any other X11 window."""
+def game_windows(root_property: str) -> list[int]:
+    """The game's windows among those in a list the desktop keeps. PoE 2 runs through XWayland, so xprop sees it."""
     try:
-        root = subprocess.run(["xprop", "-root", "_NET_ACTIVE_WINDOW"], capture_output=True, text=True, timeout=2)
-        window = root.stdout.split("#")[-1].strip()
-        if not window.startswith("0x"):
-            return False
-        cls = subprocess.run(["xprop", "-id", window, "WM_CLASS"], capture_output=True, text=True, timeout=2)
-        return f'"{GAME_CLASS}"' in cls.stdout
+        root = subprocess.run(["xprop", "-root", root_property], capture_output=True, text=True, timeout=2)
+        windows = [w for w in re.findall(r"0x[0-9a-f]+", root.stdout) if int(w, 16)]
+        return [int(w, 16) for w in windows if f'"{GAME_CLASS}"' in subprocess.run(
+            ["xprop", "-id", w, "WM_CLASS"], capture_output=True, text=True, timeout=2).stdout]
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return []
+
+
+def game_is_in_front() -> bool:
+    return bool(game_windows("_NET_ACTIVE_WINDOW"))
+
+
+def game_screen() -> Any:
+    """The screen the game is on, or None while it is not running."""
+    windows = game_windows("_NET_CLIENT_LIST")
+    x11 = Gdk.Display.open(os.environ.get("DISPLAY", "")) if windows else None
+    if x11 is None:
+        return None
+    try:
+        game = GdkX11.X11Window.foreign_new_for_display(x11, windows[0])
+        if game is None:
+            return None
+        _ok, x, y = game.get_origin()
+        # X11 counts in real pixels, the desktop in scaled ones: compare the size of the whole desktop in both
+        display = Gdk.Display.get_default()
+        areas = [display.get_monitor(n).get_geometry() for n in range(display.get_n_monitors())]
+        scale = max(a.x + a.width for a in areas) / x11.get_default_screen().get_root_window().get_width()
+        return display.get_monitor_at_point(round((x + game.get_width() / 2) * scale),
+                                            round((y + game.get_height() / 2) * scale))
+    finally:
+        x11.close()
 
 
 class Overlay:
@@ -122,7 +152,7 @@ class Overlay:
                   "compare_clipboard_now", "get_hotkey", "set_hotkey", "change_hotkey", "close_overlay",
                   "drag_by", "drag_end")
 
-    def __init__(self, base_url: str, monitor: Any, preferences: dict[str, Any]) -> None:
+    def __init__(self, base_url: str, preferences: dict[str, Any], monitor: Any = None) -> None:
         self.base_url = base_url
         self.mode = "mini"
         self.hotkey_label = DEFAULT_KEY.upper()
@@ -130,14 +160,8 @@ class Overlay:
         self.click_through = False
         self.auto_hide = False
         self.clipboard = ClipboardWatcher(base_url, self)
-        self.front = FrontWatcher(self.update_visibility)
-
-        area = monitor.get_geometry()
-        self.screen = (0, 0, area.width, area.height)
-        name = re.sub(r"[^A-Za-z0-9]+", "-", f"{monitor.get_model() or 'screen'}-{area.width}x{area.height}")
-        self.position_file = POSITIONS_PATH.with_name(f"overlay_positions_{name}.json")
-        self.anchor = _load_anchor(self.position_file)
-        self.x = self.y = 0
+        self.front = FrontWatcher(self.on_front_window_changed)
+        self.follow_game = monitor is None
 
         self.window = Gtk.Window()
         self.window.set_app_paintable(True)
@@ -148,7 +172,6 @@ class Overlay:
         GtkLayerShell.init_for_window(self.window)
         GtkLayerShell.set_namespace(self.window, "path-of-assistant")
         GtkLayerShell.set_layer(self.window, GtkLayerShell.Layer.OVERLAY)
-        GtkLayerShell.set_monitor(self.window, monitor)
         GtkLayerShell.set_exclusive_zone(self.window, -1)  # measured from the screen's edge, not from a panel
         for edge in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.LEFT):
             GtkLayerShell.set_anchor(self.window, edge, True)
@@ -173,6 +196,7 @@ class Overlay:
         self.window.add(self.view)
         self.window.connect("destroy", Gtk.main_quit)
         self.window.connect("notify::is-active", lambda *_: self.update_visibility())
+        self._use_screen(monitor or game_screen() or Gdk.Display.get_default().get_monitor(0))
         self.set_mode("mini")
         self.view.show()
         self.window.show()
@@ -180,6 +204,7 @@ class Overlay:
         self.set_opacity(preferences.get("opacity", 0.94))
         self.set_auto_compare(preferences.get("auto_compare_clipboard", True))
         self.set_auto_hide(preferences.get("auto_hide_outside_poe2", False))
+        self.front.start()
         if preferences.get("click_through"):
             self._publish_unlocked()  # a new overlay always starts clickable
 
@@ -222,7 +247,6 @@ class Overlay:
 
     def set_auto_hide(self, enabled: bool) -> None:
         self.auto_hide = bool(enabled)
-        self.front.start() if enabled else self.front.stop()
         self.update_visibility()
 
     def compare_clipboard_now(self) -> dict[str, Any]:
@@ -271,12 +295,31 @@ class Overlay:
         self.hotkey_label = label
         self._run_js('window.dispatchEvent(new Event("pywebviewready"))')  # the page then asks for the key again
 
+    def on_front_window_changed(self) -> None:
+        if self.follow_game and game_is_in_front():
+            screen = game_screen()
+            if screen is not None and screen != self.monitor:
+                self._use_screen(screen)
+                self.set_mode(self.mode)
+        self.update_visibility()
+
     def update_visibility(self) -> None:
         # is_active: the drawer has the keyboard, so the game is not in front but the player is still here
         visible = not self.auto_hide or self.window.is_active() or game_is_in_front()
         if visible != self.window.get_visible():
             self.window.set_visible(visible)
             log("window", "shown" if visible else "hidden: another program is in front")
+
+    def _use_screen(self, monitor: Any) -> None:
+        area = monitor.get_geometry()
+        self.monitor, self.screen = monitor, (0, 0, area.width, area.height)
+        # The place tells two screens of the same kind apart
+        screen = f"{monitor.get_model() or 'screen'} {area.width}x{area.height} at {area.x},{area.y}"
+        name = re.sub(r"[^A-Za-z0-9]+", "-", screen)
+        self.position_file = POSITIONS_PATH.with_name(f"overlay_positions_{name}.json")
+        self.anchor = _load_anchor(self.position_file)
+        GtkLayerShell.set_monitor(self.window, monitor)
+        log("window", f"on screen {screen}")
 
     def _place(self, point: tuple[int, int] | None) -> None:
         size = MODE_GEOMETRY[self.mode]
@@ -428,7 +471,7 @@ class LineWatcher:
 
 
 class FrontWatcher(LineWatcher):
-    """Notices when another window comes to the front (needed for "hide outside the game")."""
+    """Notices when another window comes to the front."""
 
     COMMAND = ("xprop", "-root", "-spy", "_NET_ACTIVE_WINDOW")
 
@@ -488,24 +531,29 @@ class ClipboardWatcher(LineWatcher):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Trial of the in-game overlay on Linux (Wayland)")
+    parser = argparse.ArgumentParser(description="The in-game overlay on Linux (Wayland)")
     parser.add_argument("--port", type=int, default=8765, help="port of the running Path of Assistant server")
-    parser.add_argument("--monitor", type=int, default=0, help="screen number from the list printed at start")
+    parser.add_argument("--monitor", type=int, help="stay on this screen (number from the list printed at start); "
+                                                    "without it, the overlay goes to the game's screen")
     args = parser.parse_args()
 
+    missing = [f"{tool} ({package})" for tool, package in TOOLS.items() if not shutil.which(tool)]
+    if missing:
+        sys.exit(f"Not installed: {', '.join(missing)}. The names in brackets are the packages on Arch Linux.")
     base_url = f"http://127.0.0.1:{args.port}"
     state = _http_get_json(f"{base_url}/api/overlay/state", timeout=5)
     if not state:
         sys.exit(f"No Path of Assistant server on port {args.port}. Start the app first.")
     if not GtkLayerShell.is_supported():
-        sys.exit("This desktop has no layer-shell support (needs a Wayland session such as KDE Plasma).")
+        sys.exit("This desktop cannot show the overlay: it needs a Wayland session with layer-shell. "
+                 "KDE Plasma 6 is tested; GNOME does not have it.")
     display = Gdk.Display.get_default()
     for number in range(display.get_n_monitors()):
         area = display.get_monitor(number).get_geometry()
         log("window", f"screen {number}: {display.get_monitor(number).get_model()} {area.width}x{area.height}")
 
-    overlay = Overlay(base_url, display.get_monitor(args.monitor) or display.get_monitor(0),
-                      state.get("preferences") or {})
+    overlay = Overlay(base_url, state.get("preferences") or {},
+                      None if args.monitor is None else display.get_monitor(args.monitor))
     overlay.shortcut = PortalShortcut(overlay.on_hotkey, overlay.set_hotkey_label)
     for number in (signal.SIGINT, signal.SIGTERM):  # Ctrl+C in the terminal, or a normal kill
         signal.signal(number, lambda *_: Gtk.main_quit())

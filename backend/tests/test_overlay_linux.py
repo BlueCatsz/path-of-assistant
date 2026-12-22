@@ -113,8 +113,8 @@ def overlay(overlay_linux, monkeypatch, tmp_path):
     def make(**preferences):
         monitor = MagicMock()
         monitor.get_model.return_value = "DP-3"
-        monitor.get_geometry.return_value = SimpleNamespace(width=1920, height=1080)
-        window = overlay_linux.Overlay("http://app", monitor, preferences)
+        monitor.get_geometry.return_value = SimpleNamespace(x=0, y=0, width=1920, height=1080)
+        window = overlay_linux.Overlay("http://app", preferences, monitor)
         window.window.is_active.return_value = False
         window.front_window = front
         return window
@@ -177,7 +177,7 @@ def test_locking_goes_to_the_bar_first(overlay):
 def test_saved_settings_are_used_at_start_but_never_the_lock(overlay):
     window = overlay(opacity=0.5, auto_compare_clipboard=False, auto_hide_outside_poe2=True, click_through=True)
     assert window.view.set_opacity.call_args.args == (0.5,)
-    assert (window.clipboard.proc, window.front.proc) == (None, "running")
+    assert (window.clipboard.proc, window.auto_hide) == (None, True)
     assert window.click_through is False
 
 
@@ -199,7 +199,8 @@ def test_a_moved_overlay_stays_on_the_screen_and_is_remembered_per_screen(overla
     window.drag_by(5000, 100)
     window.drag_end()
     assert (window.x, window.y) == (1580, 108)
-    assert json.loads((tmp_path / "overlay_positions_DP-3-1920x1080.json").read_text()) == {"anchor": [1920, 108, "right"]}
+    saved = json.loads((tmp_path / "overlay_positions_DP-3-1920x1080-at-0-0.json").read_text())
+    assert saved == {"anchor": [1920, 108, "right"]}
     again = overlay()
     again.set_mode("drawer")
     assert (again.x, again.y) == (1470, 108)  # wider, so it grows to the left
