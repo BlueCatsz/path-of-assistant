@@ -681,6 +681,20 @@ async def price_check(
         return {"error": "busy", "message": "Another price check is running. Try again in a few seconds."}
 
 
+def _refusal_detail(resp: httpx.Response) -> str:
+    """The reason in the trade site's JSON error, as one short line of printable text ("" without one)."""
+    try:
+        body = resp.json()
+    except (ValueError, RecursionError):
+        return ""
+    reason = body.get("error") if isinstance(body, dict) else None
+    if isinstance(reason, dict):
+        reason = reason.get("message")
+    if not isinstance(reason, str):
+        return ""
+    return "".join(c for c in " ".join(reason[:1000].split()) if c.isprintable())[:200]
+
+
 async def _request(
     guard: RateGuard, policy: str, send: Callable[[], Awaitable[httpx.Response]], link: dict[str, Any]
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -712,17 +726,7 @@ async def _request(
             ),
         }
     elif status != 200:
-        detail = ""
-        try:
-            err_json = resp.json()
-            if isinstance(err_json, dict):
-                err_obj = err_json.get("error")
-                if isinstance(err_obj, dict) and err_obj.get("message"):
-                    detail = str(err_obj["message"]).strip()[:200]
-                elif isinstance(err_obj, str):
-                    detail = err_obj.strip()[:200]
-        except ValueError:
-            detail = ""
+        detail = _refusal_detail(resp)
         suffix = f" ({detail})" if detail else ""
         error = {
             "error": "trade_http_error",

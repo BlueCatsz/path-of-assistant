@@ -709,6 +709,19 @@ def test_an_http_error_says_why_the_trade_site_refused(body, detail):
     assert f"(HTTP 400) ({detail})" in out["message"]
 
 
+@pytest.mark.parametrize(
+    "body, detail",
+    [
+        (b'{"error": {"message": "Bad\\n\\n# query\\u001b[31m \\u202ehere\\ud800"}}', "Bad # query[31m here"),
+        (b'{"error": {"message": ["not", "text"]}}', None),
+        (b"[" * 200_000, None),
+    ],
+)
+def test_an_odd_refusal_body_stays_a_structured_error(body, detail):
+    out, _ = _run_with(lambda request, n: httpx.Response(400, content=body))
+    assert out["error"] == "trade_http_error" and out.get("detail") == detail
+
+
 def test_a_failed_second_fetch_gives_a_partial_result():
     def handler(request, n):
         if request.method == "POST":
