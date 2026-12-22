@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode } from "react";
-import { Loader2, Minus, Plus, TriangleAlert, X } from "lucide-react";
+import { GitBranch, Loader2, Minus, Plus, TriangleAlert, X } from "lucide-react";
 import { type PassivePlan, type PassivePlanNode, type RespecGoal, type RespecMode } from "@/lib/api";
 import { type TranslationKey, useI18n } from "@/lib/i18n";
 import { WEAPON_SET_COLORS } from "@/lib/passiveTreeLookup";
@@ -40,6 +40,38 @@ function useNumbers() {
 
 function tone(change: number): string {
   return change > 0 ? "text-emerald-300" : change < 0 ? "text-rose-300" : "text-[#9c8985]";
+}
+
+/** "DPS +4.20% · EHP 0.00%", as shown with a chat answer. */
+export function PassivePlanSummary({ plan, onShow }: { plan: PassivePlan; onShow: (plan: PassivePlan) => void }) {
+  const { t } = useI18n();
+  const { percent } = useNumbers();
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-[#3a1e20] bg-[#120a0c] px-3 py-2 text-xs text-[#dfd8cf]">
+      {plan.remove.length > 0 && (
+        <span className="text-rose-200">{t("respec.refund", { count: plan.remove.length })}</span>
+      )}
+      {plan.add.length > 0 && (
+        <span className="text-emerald-200">
+          {t("respec.legend_take")} ({plan.add.length})
+        </span>
+      )}
+      <span>
+        DPS <b className={tone(plan.dps_pct)}>{percent(plan.dps_pct)}</b>
+      </span>
+      <span>
+        EHP <b className={tone(plan.ehp_pct)}>{percent(plan.ehp_pct)}</b>
+      </span>
+      <button
+        type="button"
+        onClick={() => onShow(plan)}
+        className="ml-auto inline-flex items-center gap-1.5 rounded border border-[#b58a42]/80 bg-[#24170c] px-2.5 py-1 font-semibold text-[#f2d291] transition hover:border-[#ebd094] hover:text-[#fff0c9]"
+      >
+        <GitBranch className="h-3.5 w-3.5" />
+        {t("respec.show")}
+      </button>
+    </div>
+  );
 }
 
 function NodeList({ title, nodes, added }: { title: string; nodes: PassivePlanNode[]; added: boolean }) {

@@ -111,6 +111,9 @@ class SessionStore:
             # The thinking steps shown above an answer
             if "statuses_json" not in message_cols:
                 conn.execute("ALTER TABLE messages ADD COLUMN statuses_json TEXT NOT NULL DEFAULT '[]'")
+            # The passive respec shown with an answer
+            if "passive_plan_json" not in message_cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN passive_plan_json TEXT NOT NULL DEFAULT ''")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at)"
             )
@@ -335,7 +338,7 @@ class SessionStore:
     def get_messages(self, session_id: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, role, content, sources_json, comparisons_json, statuses_json, created_at FROM messages WHERE session_id = ? ORDER BY created_at ASC",
+                "SELECT id, role, content, sources_json, comparisons_json, statuses_json, passive_plan_json, created_at FROM messages WHERE session_id = ? ORDER BY created_at ASC",
                 (session_id,),
             ).fetchall()
         msgs = []
@@ -352,6 +355,10 @@ class SessionStore:
                 statuses = json.loads(r["statuses_json"])
             except Exception:
                 statuses = []
+            try:
+                passive_plan = json.loads(r["passive_plan_json"] or "null")
+            except Exception:
+                passive_plan = None
             msgs.append(
                 {
                     "id": r["id"],
@@ -359,6 +366,7 @@ class SessionStore:
                     "content": r["content"],
                     "sources": sources,
                     "comparisons": comparisons,
+                    "passive_plan": passive_plan,
                     "statuses": statuses,
                     "created_at": r["created_at"],
                 }
@@ -373,17 +381,19 @@ class SessionStore:
         sources: list[dict[str, str]] | None = None,
         comparisons: list[dict[str, Any]] | None = None,
         statuses: list[str] | None = None,
+        passive_plan: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         mid = str(uuid.uuid4())
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO messages (id, session_id, role, content, sources_json, comparisons_json, statuses_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO messages (id, session_id, role, content, sources_json, comparisons_json, statuses_json, passive_plan_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     mid, session_id, role, content,
                     json.dumps(sources or [], ensure_ascii=False),
                     json.dumps(comparisons or [], ensure_ascii=False),
                     json.dumps(statuses or [], ensure_ascii=False),
+                    json.dumps(passive_plan, ensure_ascii=False) if passive_plan else "",
                     now,
                 ),
             )

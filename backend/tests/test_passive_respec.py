@@ -456,6 +456,64 @@ def test_mcp_tool_calculates_an_imported_build(monkeypatch):
     assert seen == {"build": "x.xml", "goal": "dps", "points": 5, "mode": "respec", "weapon_set": None}
 
 
+# --- chat ---------------------------------------------------------------------------
+
+PLAN = {"ok": True, "remove": [{"id": "1", "name": "N1"}], "add": [], "summary": "refund 1"}
+
+
+def _chat_turn(monkeypatch, tmp_path, text, tool, build=True, leftover=None):
+    from app import agent
+    from app.config import Settings
+    from app.sessions import SessionStore
+
+    store = SessionStore(db_path=tmp_path / "sessions.db")
+    xml = {"pob_xml_path": str(tmp_path / "b.xml")} if build else {}
+    sid = store.create_session(loaded_build={"title": "B", "url": "pob2-local://x", "variants": [], **xml})["id"]
+    prompts = []
+
+    async def cli_turn(**kw):
+        prompts.append(kw["prompt"])
+        if tool:
+            respec.remember_for_chat(sid, tool)
+        yield {"type": "token", "text": "Answer."}
+        yield {"type": "_turn_result", "conversation_id": "c", "response": "Answer.", "streamed_any_delta": True}
+
+    async def run():
+        return [e async for e in agent.stream_poe2_chat(
+            history=[{"role": "user", "content": text}], session_id=sid, api_base_url="http://127.0.0.1:8793",
+            loaded_build={"title": "B", "url": "pob2-local://x", "items": [], **xml},
+        )]
+
+    monkeypatch.setattr(agent, "session_store", store)
+    monkeypatch.setattr(agent, "get_settings", lambda: Settings(_env_file=None, cli_provider="claude"))
+    monkeypatch.setattr(agent.shutil, "which", lambda b: f"/bin/{b}")
+    monkeypatch.setattr(agent, "_run_cli_turn", cli_turn)
+    if leftover:
+        respec.remember_for_chat(sid, leftover)
+    events = asyncio.run(run())
+    assert respec.take_chat_result(sid) is None
+    return sid, prompts[0], [e["plan"] for e in events if e["type"] == "passive_plan"], store.get_session(sid)["messages"][-1]
+
+
+@pytest.mark.parametrize("text", ["where do my next 5 points go?", "\u6b21\u306e\u30dd\u30a4\u30f3\u30c8\u306f\uff1f", "hello"])
+def test_chat_model_gets_the_tool_in_every_language_and_its_result_is_shown_and_saved(monkeypatch, tmp_path, text):
+    sid, prompt, plans, saved = _chat_turn(monkeypatch, tmp_path, text, PLAN)
+    assert f"passive-respec --session {sid} --api http://127.0.0.1:8793 --goal" in prompt
+    assert plans == [PLAN] and saved["passive_plan"] == PLAN and saved["content"] == "Answer."
+
+
+def test_chat_shows_no_result_of_another_answer_and_no_empty_one(monkeypatch, tmp_path):
+    *_, plans, saved = _chat_turn(monkeypatch, tmp_path, "hi", None, leftover=PLAN)
+    assert plans == [] and saved["passive_plan"] is None
+    *_, plans, saved = _chat_turn(monkeypatch, tmp_path, "hi", {**PLAN, "remove": []})
+    assert plans == [] and saved["passive_plan"] is None
+
+
+def test_chat_without_a_pob2_build_does_not_offer_the_tool(monkeypatch, tmp_path):
+    _, prompt, plans, _ = _chat_turn(monkeypatch, tmp_path, "where do my next 5 points go?", None, build=False)
+    assert "PASSIVE RESPEC TOOL" not in prompt and plans == []
+
+
 # --- the real PoB2 ----------------------------------------------------------------
 
 real_pob2 = pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")

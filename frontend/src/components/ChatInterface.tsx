@@ -44,6 +44,7 @@ import {
   OverlayComparisonResult,
   OverlayLocalChangeResponse,
   SourcesMode,
+  PassivePlan,
   StoredMessage,
   TreeLayoutData,
   askAboutComparison,
@@ -73,7 +74,7 @@ import SettingsModal from "./SettingsModal";
 import { SUPPORT_URL, checkForUpdates, registerAutoUpdateOnClose } from "@/lib/settings";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
-import PassiveRespecPanel, { PassivePlanDetails } from "./PassiveRespecPanel";
+import PassiveRespecPanel, { PassivePlanDetails, PassivePlanSummary } from "./PassiveRespecPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
 import SkillsGrid from "./SkillsGrid";
 import { resourceWarnings } from "@/lib/resourceWarnings";
@@ -96,6 +97,7 @@ interface UIMessage {
   statuses?: string[];
   sources?: SourceCitation[];
   comparisons?: ChatComparison[];
+  passivePlan?: PassivePlan | null;
   isStreaming?: boolean;
   error?: string;
 }
@@ -107,6 +109,7 @@ function toUIMessage(m: StoredMessage): UIMessage {
     content: m.content,
     sources: m.sources || [],
     comparisons: m.comparisons || [],
+    passivePlan: m.passive_plan,
     statuses: m.statuses || [],
   };
 }
@@ -1061,6 +1064,9 @@ export default function ChatInterface() {
               if (event.type === "comparisons") {
                 return { ...msg, comparisons: event.comparisons };
               }
+              if (event.type === "passive_plan") {
+                return { ...msg, passivePlan: event.plan };
+              }
               if (event.type === "citations") {
                 return { ...msg, sources: event.sources };
               }
@@ -1313,7 +1319,7 @@ export default function ChatInterface() {
   }, [activeSessionId, treeKey, activeVariantIdx, handleClearPassiveHighlight]);
 
   // Esc closes one thing at a time, what lies on top first: the picture, the pinned link, the respec result
-  const { plan: passivePlan, dismiss: dismissPassivePlan } = passiveRespec;
+  const { plan: passivePlan, dismiss: dismissPassivePlan, show: showPassivePlan } = passiveRespec;
   const planCanBeClosed = Boolean(passivePlan) && buildStageOpen && workspaceTab === "tree";
   useEffect(() => {
     if (lightboxImage || (!pinnedPassive && !planCanBeClosed)) return;
@@ -1325,6 +1331,16 @@ export default function ChatInterface() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [lightboxImage, pinnedPassive, planCanBeClosed, handleClearPassiveHighlight, dismissPassivePlan]);
+
+  const showPlanOnTree = useCallback(
+    (plan: PassivePlan) => {
+      handleClearPassiveHighlight();
+      showPassivePlan(plan);
+      setBuildStageOpen(true);
+      setWorkspaceTab("tree");
+    },
+    [handleClearPassiveHighlight, showPassivePlan]
+  );
 
   const loadedBuildId = /([0-9a-f]{40})\.xml$/.exec(loadedBuild?.pob_xml_path ?? "")?.[1];
   const planIsStale = Boolean(passivePlan?.build_id) && passivePlan?.build_id !== loadedBuildId;
@@ -2326,6 +2342,10 @@ export default function ChatInterface() {
                           <span>{t("chat.analyzing")}</span>
                         </div>
                       ) : null}
+
+                      {msg.passivePlan && (
+                        <PassivePlanSummary plan={msg.passivePlan} onShow={showPlanOnTree} />
+                      )}
 
                       {msg.error && (
                         <div className="mt-2.5 space-y-2 rounded-md border border-[#8f2929]/70 bg-[#220c0e] px-3.5 py-3 text-xs text-[#f3d4d4]">

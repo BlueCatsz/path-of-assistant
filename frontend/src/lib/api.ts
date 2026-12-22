@@ -91,6 +91,7 @@ export interface StoredMessage {
   content: string;
   sources: SourceCitation[];
   comparisons?: ChatComparison[];
+  passive_plan?: PassivePlan | null;
   statuses?: string[];
   created_at: number;
 }
@@ -277,6 +278,8 @@ export type StreamEvent =
   | { type: "token"; text: string }
   | { type: "citations"; sources: SourceCitation[] }
   | { type: "comparisons"; comparisons: ChatComparison[] }
+  /** The assistant used the respec helper for this answer */
+  | { type: "passive_plan"; plan: PassivePlan }
   | { type: "session_updated"; session: SessionSummary }
   /** The assistant equipped the compared item during this turn: the session build changed. */
   | {

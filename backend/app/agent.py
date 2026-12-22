@@ -32,6 +32,7 @@ from app.item_parser import (
     split_typed_text,
 )
 from app.item_translate import english_text_for_metrics, translate_item_offline
+from app.passive_respec import MAX_POINTS, take_chat_result
 from app.passive_tree import get_passive_tree
 from app.pob_parser import passives_in_use, weapon_set_node_ids
 from app.sessions import session_store
@@ -1159,6 +1160,8 @@ def _describe_agy_tool(tool_name: str, params: dict[str, Any]) -> str:
         cmd = str(params.get("CommandLine") or params.get("command") or "")
         if "equip-compared" in cmd:
             return "Equipping the compared item in the session build..."
+        if "passive-respec" in cmd:
+            return "Trying passives in Path of Building 2..."
         if "tree-path" in cmd:
             return "Calculating passive tree path & point cost..."
         if "tree-search" in cmd or "tree-nearby" in cmd:
@@ -3228,6 +3231,31 @@ def _equip_tool_wanted(session_id: str | None, latest_user_text: str) -> bool:
         return False
 
 
+def _format_respec_tool_block(session_id: str, api_base_url: str | None) -> str:
+    """Prompt block for the passive respec tool, given with every loaded PoB2 build. The model decides, in any language."""
+    command = f"{_python_for_shell()} scripts/poe2_tool.py passive-respec --session {session_id}"
+    if api_base_url:
+        command += f" --api {api_base_url}"
+    return (
+        "### PASSIVE RESPEC TOOL (measured by the user's Path of Building 2)\n"
+        "Use it when the user asks where their next passive points should go for damage or survival, which passives are "
+        "wasted or can be refunded, or how to respec. Not for questions about one named passive or a path to it, and "
+        "do not mention it otherwise. Run once per goal (it can take around 20 seconds):\n"
+        f"`{command} --goal <no_loss|dps|ehp> --mode <next|respec> --points <1-{MAX_POINTS}>`\n"
+        "- `next` spends N new points; `respec` refunds up to N passives and spends those points again. `no_loss`: "
+        "neither DPS nor EHP may fall. Take N from the user's message, else 5. Add `--weapon-set 1` (2, 3) only for "
+        "weapon set points.\n"
+        "- Report only passives and numbers from the result: `remove`, `add` (in that order), DPS and EHP before and "
+        "after, and what gets lower in `changes`. Say \"no DPS/EHP loss\", never that a passive is free or useless, and "
+        "that this is the best result found, not a guaranteed optimum. Pass on `no_effect` (PoB2 sees no change, often "
+        "because a condition is off in its Config) and `not_calculated`.\n"
+        "- The app shows the last result with your answer, with a button that opens it on the passive tree. Do not draw "
+        "the tree or list node ids.\n"
+        "- `ok: false`: relay `message` in the user's language and do not invent numbers.\n"
+        f"- {_NO_WORKING_NOTES}"
+    )
+
+
 def _format_equip_tool_block(session_id: str, api_base_url: str | None) -> str:
     """Prompt block for the one tool that changes the session build (see /api/overlay/equip-last-compared)."""
     command = f"{_python_for_shell()} scripts/poe2_tool.py equip-compared --session {session_id}"
@@ -3466,6 +3494,11 @@ async def _answer_chat_turn(
         precomputed_blocks.append(_format_equip_tool_block(session_id, api_base_url))
         build_marker_before = _session_build_marker(session_id)
 
+    respec_tool_offered = bool(active_session and session_id and (loaded_build or {}).get("pob_xml_path"))
+    if respec_tool_offered:
+        precomputed_blocks.append(_format_respec_tool_block(session_id, api_base_url))
+        take_chat_result(session_id)  # left over from an answer that was stopped
+
     upload_dir: Path | None = None
     saved_image_paths: list[str] = []
     if images:
@@ -3676,6 +3709,9 @@ async def _answer_chat_turn(
 
     sources = _dedupe_sources(sources)
     final_answer = "".join(collected_tokens).strip()
+    passive_plan = take_chat_result(session_id) if respec_tool_offered else None
+    if passive_plan and not (passive_plan["remove"] or passive_plan["add"]):
+        passive_plan = None
     if session_id and active_session and final_answer:
         session_store.append_message(
             session_id,
@@ -3684,7 +3720,10 @@ async def _answer_chat_turn(
             sources=sources,
             comparisons=_cards_to_store(comparison_cards),
             statuses=statuses,
+            passive_plan=passive_plan,
         )
+    if passive_plan:
+        yield {"type": "passive_plan", "plan": passive_plan}
 
     # The agent equipped the compared item during this turn: hand the updated build to the UI
     if equip_tool_offered and session_id and _session_build_marker(session_id) != build_marker_before:
