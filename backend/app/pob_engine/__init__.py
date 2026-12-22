@@ -44,6 +44,10 @@ GEMS_TIMEOUT_S = 60.0
 SKILLS_TIMEOUT_S = 30.0
 # One calculation per variant
 TRY_MODS_TIMEOUT_S = 60.0
+# One calculation per mod the slot can have. The worker gives up by itself after the budget, so a slow
+# PC costs this one answer and not the engine (a silent worker is killed and pauses the engine)
+TRADE_WEIGHTS_BUDGET_S = 25.0
+TRADE_WEIGHTS_TIMEOUT_S = 45.0
 # After PoB2 fails to start (e.g. a PoB2 update changed its internals) stop retrying for a while,
 # so every in-game Ctrl+C does not wait on a doomed boot.
 FAILURE_BACKOFF_S = 600.0
@@ -410,6 +414,24 @@ class PobEngine:
         if not isinstance(results, list) or len(results) != len(variants):
             return None
         return [r or None for r in results]
+
+    def trade_weights(
+        self, build_xml: str, slot: str, stat_weights: list[dict[str, Any]], max_level: int | None = None
+    ) -> dict[str, Any] | None:
+        """PoB2's own weighted trade query for ``slot`` (see headless.lua ``poa_trade_weights``).
+
+        ``{"query", "mods"}``, or ``{"unavailable": code}`` when PoB2 cannot weigh this slot; None when
+        the engine gave no answer.
+        """
+        if not build_xml or not slot or not self.available():
+            return None
+        params = {
+            "slot": slot, "stat_weights": stat_weights, "budget_ms": int(TRADE_WEIGHTS_BUDGET_S * 1000),
+            **({"max_level": max_level} if max_level else {}),
+        }
+        return self._run_item_op(
+            build_xml, {"op": "trade_weights", "params": params}, TRADE_WEIGHTS_TIMEOUT_S, "weigh mods for"
+        )
 
     def equip_item(self, build_xml: str, item_text: str, slot: str) -> dict[str, Any] | None:
         """Put ``item_text`` into ``slot`` (a PoB2 slot name such as "Ring 2") of ``build_xml``.

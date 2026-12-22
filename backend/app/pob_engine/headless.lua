@@ -611,3 +611,103 @@ function poa_skills()
 	wipeGlobalCache()
 	return json.encode({ ok = true, skills = skills })
 end
+
+-- ---------------------------------------------------------------------------
+-- BEGIN PoB2-weighted trade search (app/weighted_trade.py)
+-- PoB2's own TradeQueryGenerator (the desktop Trader's "Find best") without its window
+-- ---------------------------------------------------------------------------
+
+-- argText is JSON: { slot, stat_weights = { { stat, weightMult }, ... }, max_level, budget_ms };
+-- max_level (of the items) is the character's level when left out.
+-- Answers { ok, query, mods = { { id, text, weight, gain }, ... } } with the most helpful mod first, or
+-- { ok, unavailable = "<code>", detail } when PoB2 cannot weigh this slot. The loaded build is not
+-- changed and nothing is downloaded.
+function poa_trade_weights(argText)
+	local function unavailable(code, detail)
+		return json.encode({ ok = true, unavailable = code, detail = detail and tostring(detail):sub(1, 300) or nil })
+	end
+	local args = json.decode(argText)
+	local build = currentBuild()
+	if not build or not build.itemsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	if type(args) ~= "table" or type(args.stat_weights) ~= "table" then
+		return json.encode({ ok = false, error = "Bad trade search request." })
+	end
+	-- Without this file PoB2 downloads the trade stats and writes into the install: never let it get there
+	local queryMods = io.open("Data/QueryMods.lua", "r")
+	if not queryMods then return unavailable("missing_data") end
+	queryMods:close()
+
+	local slot = build.itemsTab.slots[args.slot or ""]
+	if not slot or slot.nodeId then return unavailable("unsupported_slot") end
+	-- PoB2 gives every mod on the weapon set it does not calculate with a value of zero
+	local weaponSet = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or build.itemsTab.activeItemSet.weaponSet
+	if slot.inactive or (slot.weaponSet and slot.weaponSet ~= weaponSet) then
+		return unavailable("inactive_weapon_set")
+	end
+	-- The equipped item tells which item class to search for (one- or two-handed, shield, quiver...)
+	local item = build.itemsTab.items[slot.selItemId]
+	if not item or not item.base then return unavailable("empty_slot") end
+
+	local main = mainObject.main
+	local openPopup, closePopup = rawget(main, "OpenPopup"), rawget(main, "ClosePopup")
+	local query, queryError, generator
+	local timedOut, unsupported = false, false
+	local ok, err = pcall(function()
+		-- The generator shows a progress window; an instance field hides the method until it is put back
+		main.OpenPopup = function() end
+		main.ClosePopup = function() end
+		generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = build.itemsTab, build = build })
+		generator.tradeTypeIndex = 2 -- "available", like the app's other trade links
+		generator.requesterCallback = function(_, q, e) query, queryError = q, e end
+		generator:StartQuery(slot, {
+			statWeights = args.stat_weights,
+			-- Runes can be added to any item, and corruption is a gamble: weigh what the item rolled
+			includeRunes = false,
+			includeCorrupted = false,
+			includeMirrored = false,
+			jewelType = "Any",
+			maxLevel = args.max_level or build.characterLevel,
+		})
+		local co = generator.calcContext.co
+		if not co then
+			unsupported = true
+			return
+		end
+		local deadline = GetTime() + (tonumber(args.budget_ms) or 20000)
+		while coroutine.status(co) ~= "dead" do
+			-- It hands control back every 50 ms
+			local stepOk, stepErr = coroutine.resume(co, generator)
+			if not stepOk then error(stepErr, 0) end
+			if coroutine.status(co) ~= "dead" and GetTime() > deadline then
+				timedOut = true
+				return
+			end
+		end
+		generator:FinishQuery()
+	end)
+	main.OpenPopup, main.ClosePopup = openPopup, closePopup
+
+	if not ok then return unavailable("engine_error", err) end
+	if timedOut then return unavailable("timeout") end
+	if unsupported then return unavailable("unsupported_slot") end
+	if queryError or type(query) ~= "table" then return unavailable("no_weights", queryError) end
+
+	local texts = { }
+	for _, source in ipairs({ "Implicit", "Explicit" }) do
+		for _, entry in pairs(generator.modData[source] or { }) do
+			texts[entry.tradeMod.id] = entry.tradeMod.text
+		end
+	end
+	local gains = { }
+	for _, entry in ipairs(generator.modWeights) do gains[entry.tradeModId] = entry.meanStatDiff end
+	local mods = { }
+	for i, filter in ipairs(query.stats[1].filters) do
+		mods[i] = { id = filter.id, text = texts[filter.id], weight = filter.value.weight, gain = gains[filter.id] }
+	end
+	return json.encode({ ok = true, query = query, mods = mods })
+end
+-- ---------------------------------------------------------------------------
+-- END PoB2-weighted trade search
+-- ---------------------------------------------------------------------------

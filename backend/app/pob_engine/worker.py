@@ -215,6 +215,8 @@ def main() -> int:
             elif op == "try_mods":
                 arg = json.dumps({"slot": str(req.get("slot") or ""), "variants": req.get("variants") or []})
                 _reply(json.loads(lua.call("poa_try_mods", arg)))
+            elif op == "trade_weights":
+                _reply(json.loads(lua.call("poa_trade_weights", json.dumps(req.get("params") or {}))))
             else:
                 _reply({"ok": False, "error": f"unknown op: {op}"})
         except Exception as exc:  # noqa: BLE001 - one bad request must not kill the worker
