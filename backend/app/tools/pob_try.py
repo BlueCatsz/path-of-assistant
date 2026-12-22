@@ -146,6 +146,14 @@ def _limits_broken(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     return out + attribute_breaks(before, after) + spirit_breaks(before, after)
 
 
+def _worn_items(items: list[str], slots: list[str]) -> list[dict[str, str]]:
+    """The items to put on together, each in its slot when one is named."""
+    texts = [_english_item(item) for item in items[:MAX_ITEMS]]
+    if None in texts:
+        raise ValueError(_NOT_ENGLISH)
+    return [{"item": text, **({"slot": slots[i]} if i < len(slots) else {})} for i, text in enumerate(texts)]
+
+
 def what_if(
     build: str,
     *,
@@ -175,14 +183,9 @@ def what_if(
             "main_skill": main_skill, "skill_part": skill_part, "skill_stages": skill_stages,
             "config": [_parse_config(text) for text in config or []],
         }
-        texts = [_english_item(item) for item in (items or [])[:MAX_ITEMS]]
-        if None in texts:
-            raise ValueError(_NOT_ENGLISH)
         changes: dict[str, Any] = {
             "gems": [parse_gem_change(text) for text in gems or []],
-            "items": [
-                {"item": text, **({"slot": slots[i]} if slots and i < len(slots) else {})} for i, text in enumerate(texts)
-            ],
+            "items": _worn_items(items or [], slots or []),
             "mods": [mod.strip() for mod in mods or [] if mod.strip()],
         }
         if minions:
@@ -224,6 +227,22 @@ def _is_noticeable(row: dict[str, Any]) -> bool:
     return not _SIDE_STAT_NOISE.search(row["label"]) and abs(after - before) * 100 >= _NOTICEABLE_PCT * max(before, after)
 
 
+def _unfair_comparison(result: dict[str, Any], rows: list[dict[str, Any]], *, full_dps: bool) -> list[str]:
+    """Why the two sides cannot simply be compared."""
+    before, after = result["before"], result["after"]
+    out = []
+    if before["main_skill"] != after["main_skill"] and not full_dps:
+        out.append(f"PoB2 measured {before['main_skill']} before and {after['main_skill']} after: not the same skill.")
+    for row in rows:
+        condition = _CONDITION_SOURCES.get(row["label"])
+        if condition and not row["after"] and any(used.startswith(condition + " ") for used in result["config"]):
+            out.append(
+                f"{row['label']} falls to 0, but the Config still counts {condition}. Unless another skill keeps it up, "
+                f"the real number is lower: run again with --config {condition}=false."
+            )
+    return out
+
+
 def _report(result: dict[str, Any], *, measures_one_skill: bool) -> dict[str, Any]:
     saved, before, after = result["saved"], result["before"], result["after"]
     full_dps = not measures_one_skill and before["dps_stat"] == "FullDPS"
@@ -235,21 +254,13 @@ def _report(result: dict[str, Any], *, measures_one_skill: bool) -> dict[str, An
     def ehp(side: dict[str, Any]) -> float:
         return float(side["stats"].get("TotalEHP") or 0)
 
-    tested, setup = result["changes"], result["setup"]
-    warnings = list(result["warnings"])
-    if before["main_skill"] != after["main_skill"] and not full_dps:
-        warnings.append(f"PoB2 measured {before['main_skill']} before and {after['main_skill']} after: not the same skill.")
     rows = _changes(before["rows"], after["rows"], {"FullDPS", "CombinedDPS", "TotalEHP"})
-    for row in rows:
-        condition = _CONDITION_SOURCES.get(row["label"])
-        if condition and not row["after"] and any(used.startswith(condition + " ") for used in result["config"]):
-            warnings.append(
-                f"{row['label']} falls to 0, but the Config still counts {condition}. Unless another skill keeps it up, "
-                f"the real number is lower: run again with --config {condition}=false."
-            )
+    warnings = [*result["warnings"], *_unfair_comparison(result, rows, full_dps=full_dps)]
+    if not rows and dps(before) == dps(after) and ehp(before) == ehp(after):
+        warnings.append("PoB2 shows no change at all: the condition may be off in its Config, or it does not affect this skill.")
     out: dict[str, Any] = {
         "ok": True,
-        "tested": tested,
+        "tested": result["changes"],
         "dps_of": "Full DPS" if full_dps else after["main_skill"],
         "dps_before": round(dps(before)), "dps_after": round(dps(after)), "dps_pct": round(pct(dps(before), dps(after)), 1),
         "ehp_before": round(ehp(before)), "ehp_after": round(ehp(after)), "ehp_pct": round(pct(ehp(before), ehp(after)), 1),
@@ -262,9 +273,7 @@ def _report(result: dict[str, Any], *, measures_one_skill: bool) -> dict[str, An
         out["skill_part"], out["skill_parts"] = after.get("part"), after["parts"]
     if after.get("minion"):
         out["minion"] = after["minion"]
-    if setup:
-        out["measured_with"] = setup
+    if result["setup"]:
+        out["measured_with"] = result["setup"]
         out["as_saved"] = {"dps_of": saved["main_skill"], "dps": round(dps(saved)), "ehp": round(ehp(saved))}
-    if not rows and dps(before) == dps(after) and ehp(before) == ehp(after):
-        warnings.append("PoB2 shows no change at all: the condition may be off in its Config, or it does not affect this skill.")
     return out

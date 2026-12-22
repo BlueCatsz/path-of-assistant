@@ -3808,27 +3808,30 @@ def _add_facts(turn: _ChatTurn, attached_elements: list[dict[str, Any]] | None, 
     plan_block = _passive_plan_block(turn.text, turn.memory, turn.loaded_build)
     if plan_block:
         turn.blocks.append(plan_block)
-        turn.sources.append(
-            {
-                "title": f"PoE 2 Passive Skill Tree (v{get_passive_tree().version})",
-                "url": "https://www.poe2wiki.net/wiki/Passive_skill",
-                "domain": "poe2wiki.net",
-            }
-        )
+        turn.sources.append(_tree_source())
     if overlay_compares:
         turn.blocks.append(_format_overlay_compare_block(overlay_compares))
     if dragged:
         turn.blocks.append(_format_dragged_elements_block(dragged))
-    build = turn.loaded_build or {}
-    if build.get("url"):
-        turn.sources.append(
-            {
-                "title": build.get("title") or "Loaded Build",
-                "url": build["url"],
-                "domain": (urlparse(build["url"]).hostname or "mobalytics.gg").replace("www.", ""),
-            }
-        )
+    if turn.loaded_build and turn.loaded_build.get("url"):
+        turn.sources.append(_build_source(turn.loaded_build))
     return len(items)
+
+
+def _tree_source() -> dict[str, str]:
+    return {
+        "title": f"PoE 2 Passive Skill Tree (v{get_passive_tree().version})",
+        "url": "https://www.poe2wiki.net/wiki/Passive_skill",
+        "domain": "poe2wiki.net",
+    }
+
+
+def _build_source(build: dict[str, Any]) -> dict[str, str]:
+    return {
+        "title": build.get("title") or "Loaded Build",
+        "url": build["url"],
+        "domain": (urlparse(build["url"]).hostname or "mobalytics.gg").replace("www.", ""),
+    }
 
 
 def _format_parsed_items_block(items: list[dict[str, Any]]) -> str:
@@ -4113,17 +4116,20 @@ def _finish_turn(turn: _ChatTurn) -> Iterator[dict[str, Any]]:
     if passive_plan:
         yield {"type": "passive_plan", "plan": passive_plan}
 
-    # The agent equipped the compared item during this turn: hand the updated build to the UI
     if turn.build_marker and _session_build_marker(session_id) != turn.build_marker:
-        updated = session_store.get_session(session_id, include_messages=False, include_build=True)
-        if updated and updated.get("loaded_build"):
-            yield {
-                "type": "build_updated",
-                "session_id": session_id,
-                "loaded_build": updated["loaded_build"],
-                "character_memory": updated["character_memory"],
-            }
-
+        yield from _changed_build(session_id)
     if sources:
         yield {"type": "citations", "sources": sources}
     yield {"type": "done", "usage": turn.usage}
+
+
+def _changed_build(session_id: str) -> Iterator[dict[str, Any]]:
+    """The agent equipped the compared item during this turn: hand the updated build to the UI."""
+    updated = session_store.get_session(session_id, include_messages=False, include_build=True)
+    if updated and updated.get("loaded_build"):
+        yield {
+            "type": "build_updated",
+            "session_id": session_id,
+            "loaded_build": updated["loaded_build"],
+            "character_memory": updated["character_memory"],
+        }
