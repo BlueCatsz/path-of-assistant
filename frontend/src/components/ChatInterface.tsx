@@ -1049,6 +1049,10 @@ export default function ChatInterface() {
             return;
           }
 
+          if (event.type === "passive_plan" && sid === activeSessionIdRef.current) {
+            markPlanOnTree(event.plan);
+          }
+
           if (event.type === "session_updated") {
             const s = event.session;
             setActiveTitle(s.title);
@@ -1363,17 +1367,31 @@ export default function ChatInterface() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [lightboxImage, pinnedPassive, planCanBeClosed, handleClearPassiveHighlight, dismissPassivePlan]);
 
-  const showPlanOnTree = useCallback(
+  // A hidden build panel stays hidden: the plan is on the tree when it is opened
+  const markPlanOnTree = useCallback(
     (plan: PassivePlan) => {
       handleClearPassiveHighlight();
       showPassivePlan(plan);
-      setBuildStageOpen(true);
       setWorkspaceTab("tree");
     },
     [handleClearPassiveHighlight, showPassivePlan]
   );
+  const showPlanOnTree = useCallback(
+    (plan: PassivePlan) => {
+      markPlanOnTree(plan);
+      setBuildStageOpen(true);
+    },
+    [markPlanOnTree]
+  );
 
   const loadedBuildId = /([0-9a-f]{40})\.xml$/.exec(loadedBuild?.pob_xml_path ?? "")?.[1];
+  // Opening a chat puts its latest plan back on the tree, as long as it is for the loaded build
+  useEffect(() => {
+    const last = messages.findLast((m) => m.passivePlan)?.passivePlan;
+    if (last?.build_id && last.build_id === loadedBuildId) showPassivePlan(last);
+    // Only when the chat changes: a plan the user closed stays closed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSessionId]);
   const planIsStale = Boolean(passivePlan?.build_id) && passivePlan?.build_id !== loadedBuildId;
 
   const activePassiveHighlight = hoveredPassive ?? pinnedPassive;

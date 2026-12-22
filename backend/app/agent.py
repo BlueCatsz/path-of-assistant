@@ -3298,7 +3298,7 @@ def _format_respec_tool_block(session_id: str, api_base_url: str | None) -> str:
         "after, and what gets lower in `changes`. Say \"no DPS/EHP loss\", never that a passive is free or useless, and "
         "that this is the best result found, not a guaranteed optimum. Pass on `no_effect` (PoB2 sees no change, often "
         "because a condition is off in its Config) and `not_calculated`.\n"
-        "- The app shows the last result with your answer, with a button that opens it on the passive tree. Do not draw "
+        "- The app marks the last result on its passive tree by itself and lists it there. Do not draw "
         "the tree or list node ids.\n"
         "- `ok: false`: relay `message` in the user's language and do not invent numbers.\n"
         f"- {_NO_WORKING_NOTES}"
