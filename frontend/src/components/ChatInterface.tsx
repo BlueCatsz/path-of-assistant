@@ -314,6 +314,7 @@ interface EnvGroup {
 // makes the whole app jank. Only render the most recent window, and grow
 // it as the user scrolls up toward older history.
 const MESSAGE_WINDOW_SIZE = 60;
+const NO_PASSIVES: string[] = [];
 const MAX_ATTACHED_IMAGES = 4;
 const MAX_IMAGE_DATA_URL_CHARS = 12_000_000;
 
@@ -359,7 +360,7 @@ export default function ChatInterface() {
   const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
-  const [treeLayout, setTreeLayout] = useState<TreeLayoutData | null>(null);
+  const [loadedLayout, setLoadedLayout] = useState<{ key: string; data: TreeLayoutData } | null>(null);
   const [hoveredPassive, setHoveredPassive] = useState<PassiveNodeHighlight | null>(null);
   const [pinnedPassive, setPinnedPassive] = useState<PassiveNodeHighlight | null>(null);
 
@@ -1244,16 +1245,17 @@ export default function ChatInterface() {
     loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0] || null;
   const isWideChat = chatWidth >= Math.min(540, computeMaxChatWidth(sidebarOpen) - 20);
 
+  const treeKey = `${treeClass}:${treeAscendancy}:${lang}`;
   useEffect(() => {
     const cached = getCachedPassiveTreeLayout(treeClass, treeAscendancy, lang);
     if (cached) {
-      setTreeLayout(cached);
+      setLoadedLayout({ key: treeKey, data: cached });
       return;
     }
     let cancelled = false;
     loadPassiveTreeLayout(treeClass, treeAscendancy, lang)
       .then((data) => {
-        if (!cancelled) setTreeLayout(data);
+        if (!cancelled) setLoadedLayout({ key: treeKey, data });
       })
       .catch(() => {
         // Non-fatal: PassiveTreeCanvas retries if the user opens the tree tab.
@@ -1261,16 +1263,18 @@ export default function ChatInterface() {
     return () => {
       cancelled = true;
     };
-  }, [treeClass, treeAscendancy, lang]);
+  }, [treeClass, treeAscendancy, lang, treeKey]);
+  // Never the tree of the class or language shown before
+  const treeLayout = loadedLayout?.key === treeKey ? loadedLayout.data : null;
 
   const passiveLookup = useMemo(
     () => (treeLayout ? buildPassiveNodeLookup(treeLayout) : null),
     [treeLayout]
   );
 
-  const selectedPassiveIds = activeVariant?.passives?.selected_ids;
+  const selectedPassiveIds = activeVariant?.passives?.selected_ids ?? NO_PASSIVES;
   const allocatedNodeIdSet = useMemo(
-    () => new Set(selectedPassiveIds || []),
+    () => new Set(selectedPassiveIds),
     [selectedPassiveIds]
   );
 
@@ -1299,6 +1303,11 @@ export default function ChatInterface() {
     setPinnedPassive(null);
     setHoveredPassive(null);
   }, []);
+
+  // A highlight belongs to the chat and the build it was made for
+  useEffect(() => {
+    handleClearPassiveHighlight();
+  }, [activeSessionId, treeKey, activeVariantIdx, handleClearPassiveHighlight]);
 
   useEffect(() => {
     if (!pinnedPassive) return;
@@ -1635,10 +1644,10 @@ export default function ChatInterface() {
             {workspaceTab === "tree" ? (
               <div className="space-y-3">
                 <PassiveTreeCanvas
-                  key={`${treeClass}:${treeAscendancy}`}
+                  key={treeKey}
                   characterClass={treeClass}
                   ascendancy={treeAscendancy}
-                  selectedIds={activeVariant?.passives?.selected_ids || []}
+                  selectedIds={selectedPassiveIds}
                   onSelectElement={attachElement}
                   layoutData={treeLayout}
                   highlightedNode={activePassiveHighlight}

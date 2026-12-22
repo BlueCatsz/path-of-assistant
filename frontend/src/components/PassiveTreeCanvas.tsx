@@ -122,6 +122,8 @@ export default function PassiveTreeCanvas({
         const data = await loadPassiveTreeLayout(characterClass, ascendancy, lang);
         if (cancelled) return;
         setLayout(data);
+      } catch {
+        // The tree stays empty; opening the tab again retries
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -356,7 +358,7 @@ export default function PassiveTreeCanvas({
   }, []);
 
   const animateCameraTo = useCallback(
-    (targetX: number, targetY: number, targetScale: number) => {
+    (targetX: number, targetY: number, targetScale: number, onDone?: () => void) => {
       stopCameraAnimation();
       const prefersReduced =
         typeof window !== "undefined" &&
@@ -364,6 +366,7 @@ export default function PassiveTreeCanvas({
       if (prefersReduced) {
         camRef.current = { x: targetX, y: targetY, scale: targetScale };
         draw();
+        onDone?.();
         return;
       }
 
@@ -384,6 +387,7 @@ export default function PassiveTreeCanvas({
           camAnimRef.current = requestAnimationFrame(step);
         } else {
           camAnimRef.current = null;
+          onDone?.();
         }
       };
 
@@ -454,9 +458,12 @@ export default function PassiveTreeCanvas({
       const targetScale = Math.max(camRef.current.scale, 0.05);
       animateCameraTo(cx, cy, targetScale);
     } else if (savedCamRef.current) {
-      const prev = savedCamRef.current;
-      savedCamRef.current = null;
-      animateCameraTo(prev.x, prev.y, prev.scale);
+      // Forgotten only on arrival: moving on to the next link on the way back must not
+      // make the half-way position the new home
+      const home = savedCamRef.current;
+      animateCameraTo(home.x, home.y, home.scale, () => {
+        savedCamRef.current = null;
+      });
     } else {
       draw();
     }
