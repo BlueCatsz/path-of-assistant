@@ -85,20 +85,20 @@ export default function ChatToolbar(props: ChatToolbarProps) {
               type="button"
               disabled={props.isStreaming}
               onClick={() => props.onSuggestUpgrades?.({ amount: budgetValid ? budgetAmount.trim() : "", currency: budgetCurrency })}
-              title="Run a token-efficient upgrade check (PoB2 gear upgrades + trade links, passive tree, skills, resistances)"
+              title={t("toolbar.suggest_upgrades_tip")}
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#b58a42] bg-[#24170c] px-2.5 py-1 text-[11px] font-semibold text-[#f2d291] transition hover:border-[#ebd094] disabled:opacity-40"
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
-              {budgetLabel ? `Suggest upgrades (${budgetLabel})` : "Suggest upgrades"}
+              {budgetLabel ? t("toolbar.suggest_upgrades_budget", { budget: budgetLabel }) : t("toolbar.suggest_upgrades")}
             </button>
             <button
               type="button"
               onClick={() => setBudgetOpen((v) => !v)}
-              title="Set available currency budget for trade links and upgrade advice"
+              title={t("toolbar.budget_tip")}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#3f2023] bg-[#140b0c] px-2 py-1 text-[11px] text-[#c7b5ae] transition hover:border-[#dfba78]"
             >
               <Coins className="h-3 w-3 shrink-0 text-[#dfba78]" />
-              {budgetLabel ? budgetLabel : "Budget"}
+              {budgetLabel ? budgetLabel : t("toolbar.budget")}
             </button>
           </>
         )}
@@ -122,8 +122,8 @@ export default function ChatToolbar(props: ChatToolbarProps) {
         )}
         {props.hasBuild && props.onRespec &&
           tool(
-            "Respec / Next pts",
-            "Run exact PoB2 passive respec analysis and show Red/Green diff on the Passive Tree",
+            t("toolbar.respec"),
+            t("toolbar.respec_tip"),
             <Waypoints className={icon} />,
             props.onRespec,
             props.isStreaming
@@ -145,14 +145,14 @@ export default function ChatToolbar(props: ChatToolbarProps) {
       </div>
       {budgetOpen && props.hasBuild && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#3a1e20] bg-[#12090b] px-2.5 py-1.5 text-[11px]">
-          <span className="text-[#a89690]">Currency budget:</span>
+          <span className="text-[#a89690]">{t("toolbar.budget_title")}</span>
           <input
             type="number"
             min="0"
             step="any"
             value={budgetAmount}
             onChange={(e) => saveBudget(e.target.value, budgetCurrency)}
-            placeholder="No cap"
+            placeholder={t("toolbar.budget_no_cap")}
             className="w-20 rounded border border-[#3a1e20] bg-[#0b0607] px-2 py-0.5 text-[#f3e9dc] placeholder-[#6f5d57]"
           />
           <select
@@ -170,7 +170,7 @@ export default function ChatToolbar(props: ChatToolbarProps) {
               onClick={() => saveBudget("", budgetCurrency)}
               className="text-[#9c8985] hover:text-[#dfba78]"
             >
-              Clear
+              {t("toolbar.budget_clear")}
             </button>
           )}
           <button
@@ -178,7 +178,7 @@ export default function ChatToolbar(props: ChatToolbarProps) {
             onClick={() => setBudgetOpen(false)}
             className="ml-auto text-[#dfba78] hover:underline"
           >
-            Done
+            {t("toolbar.budget_done")}
           </button>
         </div>
       )}

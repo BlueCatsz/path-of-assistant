@@ -1432,7 +1432,7 @@ OLLAMA_SYSTEM_PROMPT = """You are an expert Path of Exile 2 (PoE 2) build strate
 
 ## Your Deterministic PoE 2 Tools
 Use the provided native function tools directly (do NOT output shell commands or fake tool calls):
-- `poe2_tree_search`, `poe2_tree_path`, `poe2_tree_nearby`: 5,422-node PoE 2 passive tree search & exact BFS routes. Always pass the `Allocated node ids` from the build context when loaded.
+- `poe2_tree_search`, `poe2_tree_path`, `poe2_tree_nearby`: 5,422-node PoE 2 passive tree search & exact BFS routes. Always pass the `Allocated node ids`, plus `class_name` and `ascendancy`, from the build context when loaded (some passives differ by class).
 - `poe2_wiki_search`, `poe2_wiki_page`, `poe2_query_items`, `poe2_query_skills`: official `poe2wiki.net` MediaWiki & Cargo data.
 - `poe2_search_gems`: skill & support gems from the user's installed PoB2 (use `for_skill` to list only legal supports).
 - `poe2_pob_build_section`: raw section (`Items`, `Skills`, `Tree`, `Config`, `Build`, `Notes`) from the loaded build's `PoB2 build id`.

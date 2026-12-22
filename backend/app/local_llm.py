@@ -269,6 +269,7 @@ def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict
                         "query": {"type": "string"},
                         "node_type": {"type": "string", "enum": ["all", "keystone", "notable", "ascendancy"]},
                         "class_origin": {"type": "string"},
+                        "ascendancy": {"type": "string", "description": "The build's ascendancy"},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 20},
                     },
                 },
@@ -285,6 +286,8 @@ def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict
                         "targets": {"type": "array", "items": {"type": "string"}},
                         "allocated": {"type": "array", "items": {"type": "string"}},
                         "start": {"type": "string"},
+                        "class_name": {"type": "string", "description": "The build's class, for class-specific passives"},
+                        "ascendancy": {"type": "string", "description": "The build's ascendancy"},
                     },
                     "required": ["targets"],
                 },
@@ -302,6 +305,8 @@ def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict
                         "max_distance": {"type": "integer", "minimum": 1, "maximum": 20},
                         "stat_filter": {"type": "string"},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                        "class_name": {"type": "string", "description": "The build's class, for class-specific passives"},
+                        "ascendancy": {"type": "string", "description": "The build's ascendancy"},
                     },
                     "required": ["allocated"],
                 },
@@ -489,6 +494,7 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
                 query=args.get("query"),
                 node_type=args.get("node_type") or "all",
                 class_origin=args.get("class_origin"),
+                ascendancy=args.get("ascendancy") or None,
                 limit=max(1, min(int(args.get("limit") or 10), 20)),
             )
         if name == "poe2_tree_path":
@@ -496,7 +502,12 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
             targets = [str(t) for t in (args.get("targets") or []) if str(t).strip()]
             allocated = [str(a) for a in (args.get("allocated") or []) if str(a).strip()]
             if allocated:
-                return tree.plan_from_allocated(allocated, targets)
+                return tree.plan_from_allocated(
+                    allocated,
+                    targets,
+                    class_name=args.get("class_name") or None,
+                    ascendancy=args.get("ascendancy") or None,
+                )
             if args.get("start"):
                 return tree.plan_path(start=str(args["start"]), targets=targets)
             return {"error": "Provide allocated node IDs or start class."}
@@ -508,6 +519,8 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
                 max_distance=max(1, min(int(args.get("max_distance") or 8), 20)),
                 stat_filter=args.get("stat_filter"),
                 limit=max(1, min(int(args.get("limit") or 12), 20)),
+                class_name=args.get("class_name") or None,
+                ascendancy=args.get("ascendancy") or None,
             )
         if name == "poe2_wiki_search":
             return await search_poe2_wiki(
@@ -661,7 +674,9 @@ def _tool_call_index(tc: dict[str, Any], acc: dict[int, dict[str, Any]]) -> int:
     OpenAI streams fragments of each call under a stable integer ``index``. Some compatible servers
     send ``"index": null`` (which used to crash the turn) or omit it and send each call whole: a delta
     that carries a new ``id`` or a fresh function name then starts its own slot instead of being glued
-    onto the previous call (``poe2_tree_searchpoe2_wiki_search``).
+    onto the previous call (``poe2_tree_searchpoe2_wiki_search``). A delta that repeats the previous
+    call's name only starts a new slot once that call's arguments are complete JSON, because some
+    servers repeat the name on every fragment of one call.
     """
     raw = tc.get("index")
     if isinstance(raw, int) and not isinstance(raw, bool):
@@ -673,9 +688,25 @@ def _tool_call_index(tc: dict[str, Any], acc: dict[int, dict[str, Any]]) -> int:
     last = max(acc)
     prev = acc[last]
     fn = tc.get("function") or {}
-    new_id = tc.get("id") and prev.get("id") and tc.get("id") != prev.get("id")
-    new_name = bool(fn.get("name")) and bool(prev["function"].get("name"))
-    return last + 1 if (new_id or new_name) else last
+    tc_id, prev_id = tc.get("id"), prev.get("id")
+    if tc_id and prev_id:
+        return last + 1 if tc_id != prev_id else last
+    name, prev_name = fn.get("name"), prev["function"].get("name")
+    if not (name and prev_name):
+        return last
+    if name != prev_name:
+        return last + 1
+    return last + 1 if _is_complete_json(prev["function"].get("arguments") or "") else last
+
+
+def _is_complete_json(text: str) -> bool:
+    if not text.strip():
+        return False
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _is_tools_unsupported_error(status_code: int, body: str) -> bool:
@@ -936,7 +967,8 @@ async def run_ollama_turn(
                                 if tc.get("id"):
                                     acc["id"] = tc["id"]
                                 fn = tc.get("function") or {}
-                                if fn.get("name"):
+                                # Some servers repeat the full name on every fragment: don't double it.
+                                if fn.get("name") and acc["function"]["name"] != fn["name"]:
                                     acc["function"]["name"] += fn["name"]
                                 if fn.get("arguments"):
                                     acc["function"]["arguments"] += fn["arguments"]
