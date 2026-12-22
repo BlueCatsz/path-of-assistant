@@ -257,11 +257,14 @@ export interface HeadingSection {
   intent: SectionIntent;
 }
 
-/** Headings, and lines like "**Remove these:**" for the list that follows them. */
+/**
+ * What a heading, or a line like "**Remove these:**", says about the entries below it: list items,
+ * table rows and lines that start with a bold name. Other paragraphs only talk about passives.
+ */
 export function parseHeadingSections(markdown: string): HeadingSection[] {
   const sections: HeadingSection[] = [];
   let heading: SectionIntent = "neutral";
-  let inIntro = false;
+  let intro: SectionIntent | null = null;
   let inFence = false;
   let offset = 0;
   for (const line of markdown.split("\n")) {
@@ -270,21 +273,19 @@ export function parseHeadingSections(markdown: string): HeadingSection[] {
     if (/^\s*(?:```|~~~)/.test(line)) inFence = !inFence;
     if (inFence || !line.trim()) continue;
     const title = /^#{1,6}\s+(.+)$/.exec(line);
+    const isListEntry = /^(?:\s|[-*+]\s|\d+[.)]\s|\|)/.test(line);
+    let intent: SectionIntent;
     if (title) {
-      heading = classifyIntentText(title[1]);
-      inIntro = false;
-      sections.push({ offset: start, intent: heading });
-      continue;
+      intent = heading = classifyIntentText(title[1]);
+      intro = null;
+    } else if (isListEntry) {
+      intent = intro ?? heading;
+    } else {
+      const introIntent = /:[*_\s]*$/.test(line) ? classifyIntentText(line) : "neutral";
+      intro = introIntent === "neutral" ? null : introIntent;
+      intent = intro ?? (/^(?:\*\*|__)/.test(line) ? heading : "neutral");
     }
-    const isListItem = /^\s*(?:[-*+]|\d+[.)])\s/.test(line);
-    if (!isListItem && /:[*_\s]*$/.test(line)) {
-      const intent = classifyIntentText(line);
-      inIntro = intent !== "neutral";
-      sections.push({ offset: start, intent: inIntro ? intent : heading });
-    } else if (inIntro && !isListItem && !/^\s/.test(line)) {
-      inIntro = false;
-      sections.push({ offset: start, intent: heading });
-    }
+    sections.push({ offset: start, intent });
   }
   return sections;
 }
