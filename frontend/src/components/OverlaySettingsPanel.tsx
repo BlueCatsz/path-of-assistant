@@ -148,10 +148,7 @@ export default function OverlaySettingsPanel() {
             {t(clientLog?.found ? "overlay.connected" : "overlay.not_found")}
           </span>
         </div>
-        <p
-          className="mt-1 text-[#9c8985]"
-          title="PoE 2 only writes your level to Client.txt when you level up on this install. If you leveled up on another OS/PC, your PoB2 build level is used instead."
-        >
+        <p className="mt-1 text-[#9c8985]" title={t("overlay.level_tip")}>
           {zoneText}
         </p>
         <div className="mt-2 flex gap-1.5">
