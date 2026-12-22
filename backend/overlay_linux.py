@@ -216,7 +216,11 @@ class ClipboardWatcher:
             if not game_is_in_front():
                 log("clipboard", "a copy in another program: not read")
                 continue
-            paste = subprocess.run(["wl-paste", "--no-newline", "--type", "text"], capture_output=True, timeout=3)
+            try:
+                paste = subprocess.run(["wl-paste", "--no-newline", "--type", "text"], capture_output=True, timeout=3)
+            except subprocess.TimeoutExpired:
+                log("clipboard", "the clipboard did not answer; that copy is skipped")
+                continue
             text = paste.stdout.decode("utf-8", "replace").strip()
             now = time.monotonic()
             if not is_poe_item_text(text) or not _is_new_clip(text, now, self.last_text, self.last_at):
@@ -225,6 +229,8 @@ class ClipboardWatcher:
             log("clipboard", f"item copied in the game ({len(text)} characters)")
             reply = _http_post_json(f"{self.base_url}/api/overlay/compare-item",
                                     {"raw_text": text, "source": "clipboard"}, timeout=10)
+            # The game can report one copy twice; the second report waits here while a slow compare runs
+            self.last_at = time.monotonic()
             log("clipboard", "compared" if reply else "the server did not answer the compare request")
             if reply and self.overlay.mode == "mini":
                 GLib.idle_add(self.overlay.set_mode, "compare")
