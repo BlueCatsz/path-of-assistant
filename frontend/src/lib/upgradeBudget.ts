@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** What the player wants to spend on upgrades. One saved value for the chat toolbar and the item window. */
-export interface UpgradeBudget {
+interface UpgradeBudget {
   /** As typed: may be empty or not a number */
   amount: string;
   currency: string;

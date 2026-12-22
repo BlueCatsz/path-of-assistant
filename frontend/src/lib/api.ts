@@ -1300,7 +1300,7 @@ export function deleteBuildGuide(sessionId: string) {
   return guideRequest(`?session_id=${encodeURIComponent(sessionId)}`, { method: "DELETE" });
 }
 
-export interface SetupPoBBuildEntry {
+interface SetupPoBBuildEntry {
   name: string;
   path: string;
   modified_at: number;

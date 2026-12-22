@@ -13,7 +13,7 @@ export interface PriceCheckSetting {
   risk_note: string;
 }
 
-export interface LocalLlmLoadedModel {
+interface LocalLlmLoadedModel {
   name: string;
   size_bytes: number;
   size_vram_bytes: number;
