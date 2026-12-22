@@ -22,7 +22,6 @@ import {
   Swords,
   Undo2,
   Unlock,
-  X,
 } from "lucide-react";
 import {
   AttachedBuildElement,
@@ -78,6 +77,8 @@ interface PyWebViewBridge {
   pause_hotkey?: (paused: boolean) => Promise<unknown>;
   hide_overlay?: () => Promise<unknown>;
   close_overlay?: () => Promise<unknown>;
+  // Only where the desktop owns the key (Linux): opens its own shortcut window
+  change_hotkey?: () => Promise<unknown>;
 }
 
 interface HotkeyResult {
@@ -227,6 +228,11 @@ export default function OverlayHUD() {
   }, [isNative]);
 
   const startKeyCapture = useCallback(() => {
+    const desktopOwnsKey = getBridge()?.change_hotkey;
+    if (desktopOwnsKey) {
+      desktopOwnsKey().catch(() => {});
+      return;
+    }
     setIsCapturingKey(true);
     getBridge()?.pause_hotkey?.(true).catch(() => {});
   }, []);
@@ -983,16 +989,6 @@ export default function OverlayHUD() {
               >
                 <Unlock className="h-3 w-3" />
               </button>
-              {isNative && (
-                <button
-                  type="button"
-                  onClick={() => getBridge()?.close_overlay?.()}
-                  title={t("overlay.quit")}
-                  className="rounded p-0.5 text-[#998680] hover:text-rose-300"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
             </>
           )}
         </div>
@@ -1074,16 +1070,6 @@ export default function OverlayHUD() {
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
-            {isNative && (
-              <button
-                type="button"
-                onClick={() => getBridge()?.close_overlay?.()}
-                title={t("overlay.quit")}
-                className="rounded p-1 text-[#9a8680] hover:bg-rose-500/20 hover:text-rose-300"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
           </div>
         </div>
 
@@ -1136,16 +1122,6 @@ export default function OverlayHUD() {
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
-          {isNative && (
-            <button
-              type="button"
-              onClick={() => getBridge()?.close_overlay?.()}
-              title={t("overlay.quit")}
-              className="rounded p-1 text-[#9a8680] hover:bg-rose-500/20 hover:text-rose-300"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -1608,7 +1584,7 @@ export default function OverlayHUD() {
                   >
                     {isCapturingKey ? t("overlay.press_key") : drawerKey}
                   </button>
-                  {drawerKey !== '"' && !isCapturingKey && (
+                  {drawerKey !== '"' && !isCapturingKey && !getBridge()?.change_hotkey && (
                     <button
                       type="button"
                       onClick={resetDrawerKey}
@@ -1631,9 +1607,6 @@ export default function OverlayHUD() {
               </div>
               <div className="rounded border border-[#291719] bg-[#0b0607] px-2 py-1">
                 <strong className="text-[#dfba78]">Esc</strong> {t("overlay.mini_hud")}
-              </div>
-              <div className="rounded border border-[#291719] bg-[#0b0607] px-2 py-1">
-                <strong className="text-[#dfba78]">×</strong> {t("overlay.quit")}
               </div>
             </div>
 

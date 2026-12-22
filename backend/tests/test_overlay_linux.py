@@ -1,8 +1,9 @@
-"""Linux overlay: which clipboard reports lead to a compare. GTK is replaced by a stand-in, so this runs anywhere."""
+"""Linux overlay: its rules, without a window. GTK is replaced by a stand-in, so this runs anywhere."""
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +25,7 @@ def overlay_linux(monkeypatch):
     gi.repository = MagicMock()
     monkeypatch.setitem(sys.modules, "gi", gi)
     monkeypatch.setitem(sys.modules, "gi.repository", gi.repository)
+    monkeypatch.setitem(sys.modules, "cairo", MagicMock())
     monkeypatch.setenv("GDK_BACKEND", "")  # the script sets it on import; this restores it afterwards
     spec = importlib.util.spec_from_file_location("overlay_linux_under_test", SCRIPT)
     module = importlib.util.module_from_spec(spec)
@@ -48,7 +50,7 @@ def compared(overlay_linux, monkeypatch):
                 clipboard.text = text
                 yield "\n"
 
-        def read_clipboard(cmd, **_kwargs):
+        def run(cmd, **_kwargs):
             clipboard.reads += 1
             if clipboard.text is NO_ANSWER:
                 raise subprocess.TimeoutExpired(cmd, 3)
@@ -64,11 +66,12 @@ def compared(overlay_linux, monkeypatch):
         monkeypatch.setattr(overlay_linux, "game_is_in_front", lambda: in_game)
         monkeypatch.setattr(overlay_linux, "_http_post_json", post)
         monkeypatch.setattr(overlay_linux, "subprocess", SimpleNamespace(
-            run=read_clipboard, Popen=lambda *_args, **_kwargs: SimpleNamespace(stdout=lines()),
+            run=run, Popen=lambda *_args, **_kwargs: SimpleNamespace(stdout=lines()),
             PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
         monkeypatch.setattr(overlay_linux, "threading", MagicMock())  # no thread: the loop runs below
-        watcher = overlay_linux.ClipboardWatcher("http://app", SimpleNamespace(mode="compare", set_mode=None))
-        watcher._loop()
+        watcher = overlay_linux.ClipboardWatcher("http://app", SimpleNamespace(mode="compare"))
+        watcher.start()
+        watcher._loop(watcher.proc)
         play.reads = clipboard.reads
         return sent
 
@@ -94,3 +97,129 @@ def test_a_clipboard_that_does_not_answer_skips_one_copy_only(compared):
 def test_a_copy_in_another_program_is_never_read(compared):
     assert compared([(0, BOW)], in_game=False) == []
     assert compared.reads == 0
+
+
+@pytest.fixture
+def overlay(overlay_linux, monkeypatch, tmp_path):
+    """The overlay window on a 1920x1080 screen; its GTK parts are stand-ins that only record calls."""
+    front = SimpleNamespace(game=True)
+    monkeypatch.setattr(overlay_linux, "log", lambda *_args: None)
+    monkeypatch.setattr(overlay_linux, "game_is_in_front", lambda: front.game)
+    monkeypatch.setattr(overlay_linux, "POSITIONS_PATH", tmp_path / "overlay_positions.json")
+    monkeypatch.setattr(overlay_linux.LineWatcher, "start", lambda self: setattr(self, "proc", "running"))
+    monkeypatch.setattr(overlay_linux.LineWatcher, "stop", lambda self: setattr(self, "proc", None))
+    monkeypatch.setattr(overlay_linux, "threading", MagicMock())
+
+    def make(**preferences):
+        monitor = MagicMock()
+        monitor.get_model.return_value = "DP-3"
+        monitor.get_geometry.return_value = SimpleNamespace(width=1920, height=1080)
+        window = overlay_linux.Overlay("http://app", monitor, preferences)
+        window.window.is_active.return_value = False
+        window.front_window = front
+        return window
+
+    return make
+
+
+def told_the_page(overlay) -> str:
+    return " ".join(call.args[0] for call in overlay.view.evaluate_javascript.call_args_list)
+
+
+def test_the_hotkey_switches_between_bar_and_drawer_and_tells_the_page(overlay):
+    window = overlay()
+    window.on_hotkey()
+    assert window.mode == "drawer"
+    assert '"toggle_drawer", {"mode": "drawer"}' in told_the_page(window)
+    window.on_hotkey()
+    assert window.mode == "mini"
+
+
+def test_the_hotkey_does_nothing_while_another_program_is_in_front(overlay):
+    window = overlay()
+    window.front_window.game = False
+    window.on_hotkey()
+    assert window.mode == "mini"
+    window.window.is_active.return_value = True  # the drawer itself has the keyboard
+    window.on_hotkey()
+    assert window.mode == "drawer"
+
+
+def test_the_page_shows_the_newest_key_from_the_desktop(overlay, overlay_linux):
+    window = overlay()
+    shortcut = overlay_linux.PortalShortcut.__new__(overlay_linux.PortalShortcut)
+    shortcut.on_key = window.set_hotkey_label
+    shortcut._report_key([("toggle-overlay", {"trigger_description": "Ctrl+Alt+O, Ctrl+Alt+P"})])
+    assert window.get_hotkey()["hotkey"]["label"] == "Ctrl+Alt+P"
+    assert "pywebviewready" in told_the_page(window)
+    shortcut._report_key([])
+    assert window.get_hotkey()["hotkey"]["label"] == "—"
+
+
+def test_opening_the_drawer_unlocks_and_tells_the_app(overlay, overlay_linux):
+    window = overlay()
+    window.set_click_through(True)
+    assert window.window.input_shape_combine_region.call_args.args[0] is not None
+    overlay_linux.threading.Thread.reset_mock()
+    window.on_hotkey()
+    assert window.click_through is False
+    assert window.window.input_shape_combine_region.call_args.args == (None,)
+    assert overlay_linux.threading.Thread.call_args.kwargs["args"][1] == {"click_through": False}
+
+
+def test_locking_goes_to_the_bar_first(overlay):
+    window = overlay()
+    window.set_mode("drawer")
+    window.set_click_through(True)
+    assert (window.mode, window.click_through) == ("mini", True)
+
+
+def test_saved_settings_are_used_at_start_but_never_the_lock(overlay):
+    window = overlay(opacity=0.5, auto_compare_clipboard=False, auto_hide_outside_poe2=True, click_through=True)
+    assert window.view.set_opacity.call_args.args == (0.5,)
+    assert (window.clipboard.proc, window.front.proc) == (None, "running")
+    assert window.click_through is False
+
+
+def test_auto_hide_follows_the_game_and_keeps_the_drawer_open(overlay):
+    window = overlay(auto_hide_outside_poe2=True)
+    window.window.get_visible.return_value = True
+    window.front_window.game = False
+    window.update_visibility()
+    assert window.window.set_visible.call_args.args == (False,)
+    window.window.set_visible.reset_mock()
+    window.window.is_active.return_value = True
+    window.update_visibility()
+    window.window.set_visible.assert_not_called()
+
+
+def test_a_moved_overlay_stays_on_the_screen_and_is_remembered_per_screen(overlay, tmp_path):
+    window = overlay()
+    assert (window.x, window.y) == (790, 8)
+    window.drag_by(5000, 100)
+    window.drag_end()
+    assert (window.x, window.y) == (1580, 108)
+    assert json.loads((tmp_path / "overlay_positions_DP-3-1920x1080.json").read_text()) == {"anchor": [1920, 108, "right"]}
+    again = overlay()
+    again.set_mode("drawer")
+    assert (again.x, again.y) == (1470, 108)  # wider, so it grows to the left
+
+
+def test_the_page_can_only_call_what_is_meant_for_it(overlay):
+    window = overlay()
+    message, reply = MagicMock(), MagicMock()
+    message.to_string.return_value = json.dumps(["_run_js", "alert(1)"])
+    window._on_page_call(None, message, reply)
+    window.view.evaluate_javascript.assert_not_called()
+    message.to_string.return_value = json.dumps(["set_mode", "drawer"])
+    window._on_page_call(None, message, reply)
+    assert window.mode == "drawer"
+    reply.return_value.assert_called_once()
+
+
+@pytest.mark.parametrize("uri, opened", [("https://poe2wiki.net/x", True), ("file:///etc/passwd", False)])
+def test_only_web_links_open_in_the_browser(overlay_linux, monkeypatch, uri, opened):
+    seen = []
+    monkeypatch.setattr(overlay_linux.webbrowser, "open", seen.append)
+    overlay_linux.open_in_browser(uri)
+    assert bool(seen) is opened

@@ -22,7 +22,7 @@ backend/data/sessions.db
 backend/data/sessions.db-*
 backend/data/tmp_uploads/
 backend/data/*.log
-backend/data/overlay_positions.json
+backend/data/overlay_positions*.json
 backend/data/overlay_settings.json
 backend/data/overlay_prefs.json
 backend/data/pob_builds/
