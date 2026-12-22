@@ -897,6 +897,13 @@ export function getOverlayEventsUrl(): string {
   return `${API_BASE}/api/overlay/events`;
 }
 
+/** Versions, what was found and the last errors: the text for a bug report, with nothing personal in it. */
+export async function getSystemReport(): Promise<string> {
+  const res = await fetch(`${API_BASE}/api/system-report`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Failed to load the system report (${res.status})`);
+  return (await res.json()).text;
+}
+
 export async function launchInGameOverlay(): Promise<{
   launched: boolean;
   already_running: boolean;

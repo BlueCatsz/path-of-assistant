@@ -69,6 +69,7 @@ from app.pob_parser import (
     reuse_icons,
 )
 from app.sessions import session_store
+from app.system_report import build_report, watch_errors
 from app.tools.trade import build_trade_search_link
 from app.updater import (
     apply_update,
@@ -86,6 +87,7 @@ except ImportError:  # Windows has no fcntl
     overlay_linux_start = None  # type: ignore[assignment]
 
 logging.basicConfig(level=logging.INFO)
+watch_errors()
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
@@ -772,6 +774,12 @@ def _guide_session(session_id: str) -> dict[str, Any]:
     if not session:
         raise HTTPException(status_code=404, detail="That session does not exist.")
     return session
+
+
+@app.get("/api/system-report")
+async def system_report_endpoint(request: Request):
+    """The text a person can copy into a bug report. It holds nothing personal."""
+    return {"text": await asyncio.to_thread(build_report, app.version, _own_port(request))}
 
 
 @app.get("/api/setup/status")

@@ -21,6 +21,7 @@ import {
 import CliModelPicker from "./CliModelPicker";
 import CliUsagePanel from "./CliUsagePanel";
 import OverlaySettingsPanel from "./OverlaySettingsPanel";
+import SystemReport from "./SystemReport";
 import {
   AppSettings,
   GITHUB_REPO_URL,
@@ -556,6 +557,8 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
           )}
 
           <OverlaySettingsPanel />
+
+          <SystemReport />
 
           {error && (
             <div className="rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-2 text-xs text-[#f2a7a7]">

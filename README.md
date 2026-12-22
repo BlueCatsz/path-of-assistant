@@ -29,6 +29,8 @@
   <a href="mcp-setup.md">MCP Server</a>
   &nbsp;·&nbsp;
   <a href="LOCAL-AI-GUIDE.md">100% Local AI Guide</a>
+  &nbsp;·&nbsp;
+  <a href="KNOWN-PROBLEMS.md">Known Problems</a>
 </p>
 
 <br />
