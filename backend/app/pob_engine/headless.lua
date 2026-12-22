@@ -964,7 +964,8 @@ do
 		return json.encode({ ok = true, base = treeStats(base), results = results })
 	end
 
-	-- The stats of PoB2's own side bar, as rows { stat, label, value, better = "higher" | "lower" }
+	-- The stats of PoB2's own side bar, as rows { stat, label, value, better = "higher" | "lower" }. A stat PoB2 leaves
+	-- out of the side bar for its value (Effective Crit Chance at 100% hit chance) is a row with hidden = true
 	local function sideBarRows(build, output)
 		local env = build.calcsTab.mainEnv
 		local rows = { }
@@ -975,12 +976,12 @@ do
 				if finite(value) and data.label and not data.childStat and (not data.flag or flags[data.flag])
 					and (not data.notFlag or not flags[data.notFlag]) then
 					local ok, shown = pcall(function() return not data.condFunc or data.condFunc(value, from) end)
-					if ok and shown then
+					if ok then
 						local scale = (data.pc or data.mod) and 100 or 1
 						rows[#rows + 1] = {
 							stat = prefix .. data.stat, label = prefix .. data.label, value = value * scale - (data.mod and 100 or 0),
 							percent = (data.pc or data.mod or (data.fmt or ""):find("%%%%")) and true or nil,
-							better = data.lowerIsBetter and "lower" or "higher",
+							better = data.lowerIsBetter and "lower" or "higher", hidden = not shown and true or nil,
 						}
 					end
 				end
