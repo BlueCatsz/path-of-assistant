@@ -355,7 +355,10 @@ def guide_view(guide: dict[str, Any], build: dict[str, Any] | None, variant: int
     """The chosen stage of a guide, each wanted stat checked against the equipped item."""
     build = build or {}
     variants = build.get("variants") or []
-    equipped = variants[variant] if 0 <= variant < len(variants) else (variants[0] if variants else {})
+    if any(build.get(key) for key in ("items", "swap_items", "skills")):
+        equipped = build  # the web app's chat sends the open variant on its own, not under "variants"
+    else:
+        equipped = variants[variant] if 0 <= variant < len(variants) else (variants[0] if variants else {})
     items = {i.get("slot"): i for i in [*(equipped.get("items") or []), *(equipped.get("swap_items") or [])]}
     stage = guide["stages"][min(guide.get("stage") or 0, len(guide["stages"]) - 1)]
     slots = {}

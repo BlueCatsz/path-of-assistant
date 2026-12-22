@@ -169,11 +169,14 @@ class LuaTableParser:
 
 _STRAY_NEWLINE_RE = re.compile(r"^n(?=[A-Z])")
 _NEGATIVE_INCREASE_RE = re.compile(r"^-(\d+(?:\.\d+)?%) increased\b")
+_GEM_QUALITY_TEXT_RE = re.compile(r"(Spirit Reservation Efficiency)$")
 
 
 def _clean_stat(line: str) -> str:
-    """Undo two slips of PoB2's exporter: a blank line left as a leading "n", and "-20% increased"."""
-    return _NEGATIVE_INCREASE_RE.sub(r"\1 reduced", _STRAY_NEWLINE_RE.sub("", line))
+    """Undo three slips of PoB2's exporter: a blank line left as a leading "n", "-20% increased", and
+    the gem quality wording of spirit reservation (on the tree the game writes "... of Skills")."""
+    line = _NEGATIVE_INCREASE_RE.sub(r"\1 reduced", _STRAY_NEWLINE_RE.sub("", line))
+    return _GEM_QUALITY_TEXT_RE.sub(r"\1 of Skills", line)
 
 
 def _regroup(new: list[str], old: list[str]) -> list[str]:

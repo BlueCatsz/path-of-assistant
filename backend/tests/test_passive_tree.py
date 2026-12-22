@@ -277,12 +277,12 @@ def test_update_script_keeps_what_pob2_leaves_out():
 
     raw = {"nodes": {
         "1": {"skill": 1, "name": "Totems", "stats": ["Totems can be Overgrown", "nThey have:", "Strikes deal 5% more"]},
-        "2": {"skill": 2, "name": "Focus", "stats": ["-20% increased Efficiency"], "isSwitchable": True,
+        "2": {"skill": 2, "name": "Focus", "stats": ["-20% increased Spirit Reservation Efficiency"], "isSwitchable": True,
               "options": {"Duelist": {"id": 20, "name": "Guard", "stats": ["10% increased Armour"]}}},
     }}
     previous = {"nodes": {
         "1": {"stats": ["Totems can be Overgrown\n\nThey have:\nStrikes deal 4% more"]},
-        "2": {"stats": ["20% reduced Efficiency"], "options": {
+        "2": {"stats": ["20% reduced Spirit Reservation Efficiency of Skills"], "options": {
             "Duelist": {"id": 20, "name": "Guard", "stats": ["10% increased Armour"]},
             "Mercenary": {"id": 21, "name": "Old", "stats": ["old text"]},
         }},
@@ -291,7 +291,31 @@ def test_update_script_keeps_what_pob2_leaves_out():
 
     # One stat stays one text, with the new number
     assert nodes["1"]["stats"] == ["Totems can be Overgrown\nThey have:\nStrikes deal 5% more"]
-    assert nodes["2"]["stats"] == ["20% reduced Efficiency"]
+    assert nodes["2"]["stats"] == ["20% reduced Spirit Reservation Efficiency of Skills"]
     # The default class keeps its effect id, with the current text
-    assert nodes["2"]["options"]["Mercenary"] == {"id": 21, "name": "Focus", "stats": ["20% reduced Efficiency"]}
+    assert nodes["2"]["options"]["Mercenary"] == {"id": 21, "name": "Focus", "stats": nodes["2"]["stats"]}
     assert set(nodes["2"]["options"]) == {"Duelist", "Mercenary"}
+
+
+def test_stats_of_several_lines_use_the_games_translation():
+    from app.item_text_table import load_passive_table
+
+    line = "All Damage is taken from Mana before Life\n50% less Mana Recovery Rate"
+    assert any(line in n["stats"] for n in get_passive_tree().nodes.values())
+    assert load_passive_table("tr").localize_stat(line) == (
+        "Tüm hasar candan önce manadan alınır\n%50 daha az mana geri kazanım oranı"
+    )
+    for code in ("de", "fr", "es", "pt", "ru", "ja", "zh-TW", "ko"):
+        assert load_passive_table(code).localize_stat(line) != line, code
+
+
+def test_stat_parser_leaves_several_lines_out_unless_asked():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    from update_item_translations import parse_stat_descriptions
+
+    text = 'description\n\t1 some_stat\n\t1\n\t\t# "One\\nTwo"\n\tlang "Turkish"\n\t1\n\t\t# "Bir\\nİki"\n'
+    assert parse_stat_descriptions(text, "Turkish")[0] == []
+    assert parse_stat_descriptions(text, "Turkish", multiline=True)[0] == [["Bir\nİki", "One\nTwo"]]

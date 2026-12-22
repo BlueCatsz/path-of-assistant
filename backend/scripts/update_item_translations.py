@@ -139,9 +139,14 @@ def clean_game_text(text: str) -> str:
     return text.replace("\\n", "\n").strip()
 
 
-def parse_stat_descriptions(text: str, language: str) -> tuple[list[list[str]], list[str]]:
+def parse_stat_descriptions(
+    text: str, language: str, multiline: bool = False
+) -> tuple[list[list[str]], list[str]]:
     """Pairs of [<language> template, English template] for every description variant, plus the
-    English templates of stats the game has no <language> text for (the client shows them in English)."""
+    English templates of stats the game has no <language> text for (the client shows them in English).
+
+    Texts of several lines are left out unless ``multiline``: a copied item is read line by line,
+    but the passive tree keeps such a stat as one text."""
     lines = text.replace("\r\n", "\n").split("\n")
     pairs: list[list[str]] = []
     english_only: list[str] = []
@@ -175,7 +180,7 @@ def parse_stat_descriptions(text: str, language: str) -> tuple[list[list[str]], 
         english, local = blocks.get("English"), blocks.get(language)
         if english and local and len(english) == len(local):
             for en, loc in zip(english, local):
-                if en and loc and en != loc and "\n" not in en and "\n" not in loc:
+                if en and loc and en != loc and (multiline or "\n" not in en + loc):
                     pairs.append([loc, en])
         elif english and not local:
             english_only.extend(en for en in english if en and "\n" not in en)

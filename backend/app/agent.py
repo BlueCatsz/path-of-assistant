@@ -1128,7 +1128,6 @@ def _format_compact_build(
     """
     if not loaded_build:
         return ""
-    raw_build = loaded_build
     loaded_build = _fill_from_snapshot(_flatten_loaded_build(loaded_build))
 
     head: list[str] = ["## LOADED BUILD CONTEXT"]
@@ -1163,12 +1162,7 @@ def _format_compact_build(
     )
     from app.build_guardrails import evaluate_build_guardrails, format_guardrails_for_prompt
 
-    guardrails_block = format_guardrails_for_prompt(
-        evaluate_build_guardrails(
-            loaded_build if build_guide is None else {**raw_build, "pob_stats": loaded_build.get("pob_stats") or raw_build.get("pob_stats")},
-            build_guide,
-        )
-    )
+    guardrails_block = format_guardrails_for_prompt(evaluate_build_guardrails(loaded_build, build_guide))
     if guardrails_block:
         protected = [*protected, "\n" + guardrails_block]
     guide_notes = str(loaded_build.get("guide_notes") or "").strip()

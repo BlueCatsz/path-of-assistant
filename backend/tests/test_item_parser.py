@@ -457,3 +457,29 @@ def test_block_chance_is_read_with_the_games_own_label():
         "Block chance: 26%\nArmour: 20\n--------\nItem Level: 5"
     )
     assert "26" in str(item["defences"]["block_chance"])
+
+
+@pytest.mark.parametrize(
+    ("mod", "expected"),
+    [
+        ("+17% to Cold and Chaos Resistances", {"cold": 17, "chaos": 17}),
+        ("+17(13-17)% to Lightning and Chaos Resistances (desecrated)", {"lightning": 17, "chaos": 17}),
+        ("+12% to Fire and Lightning Resistances", {"fire": 12, "lightning": 12}),
+        ("Soğuk ve Kaos Dirençlerine %+15", {"cold": 15, "chaos": 15}),
+        ("+30% to Cold Resistance", {"cold": 30}),
+        ("+2% to Maximum Fire Resistance", {}),
+        ("Damage Penetrates 10% Cold Resistance", {}),
+        ("Minions have +20% to all Elemental Resistances", {}),
+        ("Minyonlar Ateş Direncine %+20 kazanır", {}),
+        ("Allies in your Presence have +15% to all Elemental Resistances", {}),
+        ("Companions have +15% to all Elemental Resistances", {}),
+        ("Totems gain +15% to all Elemental Resistances", {}),
+        ("You and Allies in your Presence have +13% to Chaos Resistance", {"chaos": 13}),
+    ],
+)
+def test_resistance_mods_count_for_the_character_they_help(mod, expected):
+    ring = parse_poe2_items(
+        f"Item Class: Rings\nRarity: Rare\nCorpse Turn\nTopaz Ring\n--------\nItem Level: 80\n--------\n{mod}\n"
+    )[0]
+    found = {k: v for k, v in (ring.get("resistances") or {}).items() if k != "total_elemental_res"}
+    assert found == expected
