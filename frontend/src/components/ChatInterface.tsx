@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
 import {
   BookOpen,
   BookmarkCheck,
@@ -426,6 +434,8 @@ export default function ChatInterface() {
   const turnIdRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const followChatRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pendingScrollRestoreRef = useRef<{
     scrollHeight: number;
@@ -499,19 +509,16 @@ export default function ChatInterface() {
     })();
   }, []);
 
+  // Follow new messages until the user scrolls up. Measuring the distance here would be too late:
+  // one long message or a comparison card already moves the bottom far away
   useEffect(() => {
-    const container = messagesContainerRef.current;
-    if (!container) return;
-    const distanceFromBottom =
-      container.scrollHeight - container.scrollTop - container.clientHeight;
-    if (distanceFromBottom < 120) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
+    if (followChatRef.current) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   // A chat opens at its latest message
   useLayoutEffect(() => {
     const container = messagesContainerRef.current;
+    followChatRef.current = true;
     if (container) container.scrollTop = container.scrollHeight;
   }, [activeSessionId]);
 
@@ -520,9 +527,19 @@ export default function ChatInterface() {
     [messages, visibleCount]
   );
 
+  // Before the scroll event: the next piece of a streaming answer must not pull the user back down
+  const handleMessagesWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
+    if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) followChatRef.current = false;
+  };
+
   const handleMessagesScroll = () => {
     const container = messagesContainerRef.current;
     if (!container) return;
+    const { scrollTop, scrollHeight, clientHeight } = container;
+    const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+    if (scrollTop < lastScrollTopRef.current && distanceFromBottom > 4) followChatRef.current = false;
+    else if (distanceFromBottom < 120) followChatRef.current = true;
+    lastScrollTopRef.current = scrollTop;
     if (container.scrollTop < 80 && visibleCount < messages.length) {
       pendingScrollRestoreRef.current = {
         scrollHeight: container.scrollHeight,
@@ -1027,6 +1044,7 @@ export default function ChatInterface() {
     };
 
     const nextHistory = [...messages, userMsg];
+    followChatRef.current = true; // show the answer even when the chat was scrolled up
     setMessages([...nextHistory, assistantPlaceholder]);
     if (!onlyElement) {
       setInput("");
@@ -1158,8 +1176,6 @@ export default function ChatInterface() {
   const handleAskAboutItem = (comparison: OverlayComparisonResult) => {
     const { prompt, element } = askAboutComparison(comparison);
     sendMessage(prompt, element);
-    // Show the answer even when the chat was scrolled up
-    window.setTimeout(() => bottomRef.current?.scrollIntoView(), 50);
   };
 
   // Put the start of a question before whatever is already typed
@@ -2332,6 +2348,7 @@ export default function ChatInterface() {
         <div
           ref={messagesContainerRef}
           onScroll={handleMessagesScroll}
+          onWheel={handleMessagesWheel}
           className="flex-1 overflow-y-auto px-4 py-4"
         >
           <div className={`${buildStageOpen ? "" : "mx-auto max-w-3xl"} space-y-5`}>

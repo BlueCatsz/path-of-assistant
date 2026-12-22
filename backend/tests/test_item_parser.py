@@ -475,6 +475,16 @@ def test_block_chance_is_read_with_the_games_own_label():
         ("Companions have +15% to all Elemental Resistances", {}),
         ("Totems gain +15% to all Elemental Resistances", {}),
         ("You and Allies in your Presence have +13% to Chaos Resistance", {"chaos": 13}),
+        ("-10% to Fire Resistance", {"fire": -10}),
+        ("-15(-20--10)% to Cold Resistance (desecrated)", {"cold": -15}),
+        ("-10% to Cold and Chaos Resistances", {"cold": -10, "chaos": -10}),
+        ("-20% to all Elemental Resistances", {"fire": -20, "cold": -20, "lightning": -20}),
+        ("Ateş Direncine %-10", {"fire": -10}),
+        ("Tüm Elemental Dirençlere %-20", {"fire": -20, "cold": -20, "lightning": -20}),
+        ("+30% to Fire Resistance\n-10% to Fire Resistance", {"fire": 20}),
+        ("-15% to all maximum Elemental Resistances", {}),
+        ("Enemies Frozen by you have -8% to Cold Resistance", {}),
+        ("Nearby Enemies have -8% to Cold Resistance", {}),
     ],
 )
 def test_resistance_mods_count_for_the_character_they_help(mod, expected):
