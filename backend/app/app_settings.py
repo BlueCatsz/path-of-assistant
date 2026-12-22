@@ -101,9 +101,7 @@ def _cli_installed(provider: str) -> bool:
     settings = get_settings()
     if shutil.which(settings.cli_bin_for(provider)):
         return True
-    if provider == "ollama":
-        return is_local_llm_reachable(settings.ollama_base_url)
-    return False
+    return provider == "ollama" and is_local_llm_reachable(settings.ollama_base_url)
 
 
 def _cli_changes(patch: SettingsPatch) -> dict[str, Any]:
@@ -219,6 +217,13 @@ async def get_settings_endpoint() -> dict[str, Any]:
     return await asyncio.to_thread(current_settings)
 
 
+async def _free_local_model(previous_provider: str) -> None:
+    """Give the GPU its memory back at once when switching away from a local model."""
+    settings = get_settings()
+    if previous_provider == "ollama" and settings.cli_provider != "ollama":
+        await asyncio.to_thread(unload_local_llm_models, settings.ollama_base_url, api_key=settings.ollama_api_key)
+
+
 @router.put("/api/settings")
 async def update_settings_endpoint(patch: SettingsPatch) -> dict[str, Any]:
     previous_provider = get_settings().cli_provider
@@ -254,8 +259,5 @@ async def update_settings_endpoint(patch: SettingsPatch) -> dict[str, Any]:
             raise HTTPException(status_code=500, detail=f"Could not save the setting: {exc}")
         finally:
             apply_saved_cli_choices()
-        # Free GPU VRAM immediately when switching away from a local Ollama model.
-        settings = get_settings()
-        if previous_provider == "ollama" and settings.cli_provider != "ollama":
-            await asyncio.to_thread(unload_local_llm_models, settings.ollama_base_url, api_key=settings.ollama_api_key)
+        await _free_local_model(previous_provider)
     return await asyncio.to_thread(current_settings)

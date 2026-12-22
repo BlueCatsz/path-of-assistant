@@ -1082,6 +1082,12 @@ def _overlay_build_from_session(build: dict, stored: dict) -> dict:
     return {**stored, "variants": [stored["variants"][0]]}
 
 
+def _with_stored_character(build: dict, stored: dict) -> dict:
+    """Who the character is comes from the session when the client left it out."""
+    missing = [key for key in ("level", "class_name", "ascendancy", "local_file") if not build.get(key) and stored.get(key)]
+    return {**build, **{key: stored[key] for key in missing}}
+
+
 def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -> dict | None:
     """The build the client sent for a chat turn, plus where the session keeps its PoB2 XML snapshot.
 
@@ -1094,11 +1100,7 @@ def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -
     stored = (session or {}).get("loaded_build") or {}
     build = {k: v for k, v in loaded_build.items() if k not in ("pob_xml_path", "pob_skill_details")}
     if stored and stored.get("url") == loaded_build.get("url"):
-        build = _overlay_build_from_session(build, stored)
-        # Preserve authoritative character metadata even when a client payload omits it
-        for meta_key in ("level", "class_name", "ascendancy", "local_file"):
-            if not build.get(meta_key) and stored.get(meta_key):
-                build[meta_key] = stored[meta_key]
+        build = _with_stored_character(_overlay_build_from_session(build, stored), stored)
     if stored.get("pob_xml_path") and stored.get("url") == loaded_build.get("url"):
         build["pob_xml_path"] = stored["pob_xml_path"]
         # Which skill the DPS is for comes with the snapshot, not from what the tab had open

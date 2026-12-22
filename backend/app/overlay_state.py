@@ -145,10 +145,7 @@ class OverlayHub:
         self.latest_comparison = comparison
         self.latest_comparison_at = time.time()
         if comparison.get("matched_slot"):  # not a gem or currency
-            known = self.recent_items.pop(raw_text, None)
-            self.recent_items[raw_text] = (meta or {}).get("pob_text") or known
-            while len(self.recent_items) > MAX_RECENT_ITEMS:
-                self.recent_items.pop(next(iter(self.recent_items)))
+            self._remember_item(raw_text, (meta or {}).get("pob_text"))
         if update:
             self.latest_comparison_meta = {**self.latest_comparison_meta, **(meta or {})}
         else:
@@ -162,6 +159,12 @@ class OverlayHub:
                 "update": update,
             },
         )
+
+    def _remember_item(self, raw_text: str, pob_text: str | None) -> None:
+        known = self.recent_items.pop(raw_text, None)
+        self.recent_items[raw_text] = pob_text or known
+        while len(self.recent_items) > MAX_RECENT_ITEMS:
+            self.recent_items.pop(next(iter(self.recent_items)))
 
     def clear_comparison(self) -> dict[str, Any]:
         self.latest_comparison_raw = ""

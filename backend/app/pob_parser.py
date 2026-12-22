@@ -332,6 +332,12 @@ def _to_number(raw: str | None) -> int | float | None:
         return None
 
 
+def _minion_dps(build_el: ET.Element) -> int | float | None:
+    """A minion skill's damage is stored apart, in <MinionStat>: the player's own DPS is 0 then."""
+    stats = {(ms.attrib.get("stat") or "").strip(): _to_number(ms.attrib.get("value")) for ms in build_el.findall("MinionStat")}
+    return next((dps for k in ("CombinedDPS", "TotalDPS") if (dps := stats.get(k)) and dps > 0), None)
+
+
 def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
     """Extract PoB2's datamined/calculated <PlayerStat> values directly from <Build>."""
     if build_el is None:
@@ -365,13 +371,7 @@ def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
         (k for k in ("FullDPS", "CombinedDPS", "TotalDPS", "AverageDamage") if raw_stats.get(k, 0) > 0),
         "",
     )
-    # A minion skill's damage is stored apart, in <MinionStat>: the player's own DPS is 0 then
-    minion_stats: dict[str, int | float] = {}
-    for ms in build_el.findall("MinionStat"):
-        num = _to_number(ms.attrib.get("value"))
-        if num is not None:
-            minion_stats[(ms.attrib.get("stat") or "").strip()] = num
-    minion_dps = next((minion_stats[k] for k in ("CombinedDPS", "TotalDPS") if minion_stats.get(k, 0) > 0), None)
+    minion_dps = _minion_dps(build_el)
     if minion_dps is not None and not dps_source:
         dps, dps_source = minion_dps, "MinionDPS"
 
@@ -636,7 +636,6 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     # 3. Parse Passive Tree Selected Nodes & Resolve Against Local tree.json
     selected_ids: list[str] = []
     weapon_set_nodes: dict[str, list[str]] = {}
-    shared_ids: list[str] = []
     attribute_overrides: dict[str, list[str]] = {}
     jewels: list[dict[str, Any]] = []
     tree = get_passive_tree()
@@ -677,8 +676,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     tree = tree.for_character(class_name, ascendancy)
     selected_ids = [tree.canonical_id(nid) for nid in selected_ids]
     weapon_set_nodes = {key: [tree.canonical_id(nid) for nid in ids] for key, ids in weapon_set_nodes.items()}
-    ws_all = {nid for ids in weapon_set_nodes.values() for nid in ids}
-    shared_ids = [nid for nid in selected_ids if nid not in ws_all]
+    shared_ids = [nid for nid in selected_ids if not any(nid in ids for ids in weapon_set_nodes.values())]
     keystones: list[dict[str, Any]] = []
     notables: list[dict[str, Any]] = []
     for nid in selected_ids:

@@ -1551,18 +1551,17 @@ def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
         mobalytics_hint=mobalytics_hint,
         **_CLI_TOOL_NAMES.get(provider, _GENERIC_TOOL_NAMES),
     ).strip()
-    if compact:
-        from app.tools import trade_price
+    return _shorten_trade_price(prompt) if compact else prompt
 
-        if not trade_price.price_check_enabled():
-            prompt = re.sub(
-                r"^   - `trade-price <same filters as trade-link>`.*$",
-                _COMPACT_TRADE_PRICE_DISABLED_LINE,
-                prompt,
-                count=1,
-                flags=re.MULTILINE,
-            )
-    return prompt
+
+def _shorten_trade_price(prompt: str) -> str:
+    """Without its long description of the live price check, when that is switched off."""
+    from app.tools import trade_price
+
+    if trade_price.price_check_enabled():
+        return prompt
+    line = r"^   - `trade-price <same filters as trade-link>`.*$"
+    return re.sub(line, _COMPACT_TRADE_PRICE_DISABLED_LINE, prompt, count=1, flags=re.MULTILINE)
 
 
 def _build_ollama_messages(
@@ -3098,7 +3097,7 @@ async def _stream_cli_attempt(
             full_resp_text = ev.get("response") or ""
             state["response"] = full_resp_text
             state["usage"] = ev.get("usage") or {}
-            state["tool_calls"] = ev.get("tool_calls") or []
+            state["tool_calls"] = ev.get("tool_calls")
             _note_answered_request(provider, model)
             if not ev.get("streamed_any_delta") and full_resp_text:
                 collected_tokens.append(full_resp_text)
@@ -3106,8 +3105,31 @@ async def _stream_cli_attempt(
         elif etype == "_turn_error":
             state["error"] = ev.get("message") or "Assistant CLI error."
             state["streamed"] = bool(state.get("streamed") or ev.get("streamed_any_delta"))
-            state["tool_calls"] = ev.get("tool_calls") or []
+            state["tool_calls"] = ev.get("tool_calls")
             return
+
+
+def _run_local_turn(
+    base_url: str,
+    *,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None,  # it has none: every turn sends the whole chat
+    messages: list[dict[str, Any]] | None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    settings = get_settings()
+    return run_ollama_turn(
+        base_url,
+        model=model,
+        prompt=prompt,
+        messages=messages,
+        api_key=settings.ollama_api_key,
+        timeout_seconds=timeout_seconds,
+        use_tools=(messages is not None),
+        num_ctx=settings.ollama_num_ctx,
+        use_native_ollama=is_ollama_url(base_url),
+    )
 
 
 async def _run_cli_turn(
@@ -3120,22 +3142,6 @@ async def _run_cli_turn(
     image_paths: list[str] | None = None,
     messages: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    if provider == "ollama":
-        settings = get_settings()
-        async for ev in run_ollama_turn(
-            bin_path,
-            model=model,
-            prompt=prompt,
-            messages=messages,
-            api_key=settings.ollama_api_key,
-            timeout_seconds=timeout_seconds,
-            use_tools=(messages is not None),
-            num_ctx=settings.ollama_num_ctx,
-            use_native_ollama=is_ollama_url(bin_path),
-        ):
-            yield ev
-        return
-
     kwargs: dict[str, Any] = {
         "model": model,
         "prompt": prompt,
@@ -3160,6 +3166,9 @@ async def _run_cli_turn(
         runner = _run_amp_turn
     elif provider == "goose":
         runner = _run_goose_turn
+    elif provider == "ollama":
+        runner = _run_local_turn
+        kwargs["messages"] = messages
     else:
         runner = _run_agy_turn
 
