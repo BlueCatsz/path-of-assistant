@@ -6,8 +6,10 @@ checking is off.
 
 Instead of splurging a player's entire currency budget on one item, computes a smart
 per-slot cap (default 40% of ``total_budget``, tunable via ``max_per_item``), enforces
-deterministic Spirit/Resistance constraints from ``pob_engine.audit_items``, generates
-PoB2's exact ``TradeQueryGenerator`` weighted query, fetches up to 2 pages (20 listings),
+deterministic Spirit/Resistance constraints from ``pob_engine.audit_items``, and generates
+PoB2's exact ``TradeQueryGenerator`` weighted query. The trade site refuses every weighted-sum
+search without a login, so the player gets that query as a link and the live lookup turns it into
+"at least N of the mods PoB2 values most" searches. It fetches up to 20 listings,
 scores every real listing with ``pob_engine.compare_item``, rejects Spirit/Res/Attribute
 breaks, and returns the #1 winning item with its exact price, PoB2 delta, gain-per-currency,
 and compact 1-item ``H4sI...`` buy link matching desktop PoB2 Trader.
@@ -27,7 +29,7 @@ from urllib.parse import quote
 import httpx
 
 from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
-from app.item_upgrades import RESIST_CAP, find_upgrades, score
+from app.item_upgrades import RESIST_CAP, find_upgrades, res_ignored, score, trade_spec, wearable_mods
 from app.pob_engine import pob_engine
 from app.tools import trade_price
 from app.tools.trade import (
@@ -35,6 +37,7 @@ from app.tools.trade import (
     TRADE_SEARCH_URL,
     build_trade_query,
     encode_pob_trade_url,
+    item_class,
     load_trade_data,
     resolve_stat,
 )
@@ -101,6 +104,19 @@ _STAT_WEIGHT_ALIASES = {
 
 _NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 _STAT_PREFIX_RE = re.compile(r"^(pseudo|explicit|implicit|fractured|crafted|enchant|rune|augment|desecrated|sanctum|skill):(.+)$", re.I)
+
+_SKILL_LEVEL_RE = re.compile(r"^\+(\d+) to Level of all .*Skills$", re.I)
+# The trade site marks up game terms: "[Resistances|Fire Resistance]", "[Armour]"
+_MARKUP_RE = re.compile(r"\[(?:[^\[\]|]*\|)?([^\[\]|]*)\]")
+
+# Stat filters in one live search. Measured without a login on 2026-12-22: 10 are accepted, 15 are
+# "too complex", and a weighted-sum group is refused even with a single filter.
+LIVE_MAX_FILTERS = 9
+_LIVE_MIN_FILTERS = 3
+# The rate guard's share is 2 searches per 10 seconds, so one lookup must get by with that
+_LIVE_SEARCHES = 2
+# Mods worth less than this share of the best one only dilute the search
+_LIVE_MIN_SHARE = 0.05
 
 DEFAULT_PER_SLOT_SHARE = 0.40
 DEFAULT_MAX_CANDIDATES = 20
@@ -191,7 +207,25 @@ def compute_slot_constraints(audit: dict[str, Any] | None, pob_slot: str) -> lis
             }
         )
 
+    # "+N to Level of all ... Skills" carries most of a skill build's damage: an item without it, or
+    # with fewer levels, can still reach the weighted sum on paper through many small mods
+    dps_stat = str(audit.get("dps_stat") or "CombinedDPS")
+    if float(without.get(dps_stat) or 0) < float(base.get(dps_stat) or 0):
+        for line in entry.get("skill_levels") or []:
+            levels = _SKILL_LEVEL_RE.match(str(line).strip())
+            if levels:
+                constraints.append(
+                    {
+                        "text": str(line).strip(),
+                        "stat_type": None,
+                        "min": int(levels.group(1)),
+                        "reason": f"Keep {str(line).strip()}",
+                    }
+                )
+
     for key, label in (("FireResist", "Fire"), ("ColdResist", "Cold"), ("LightningResist", "Lightning")):
+        if res_ignored(without, key):
+            continue
         base_res = float(base.get(key) or 0)
         without_res = float(without.get(key) or 0)
         if base_res >= RESIST_CAP and without_res < RESIST_CAP:
@@ -357,8 +391,8 @@ async def generate_pob_trade_link(
         for key in ("mirrored", "corrupted"):
             if isinstance(mf.get(key), bool):
                 mf[key] = {"option": "true" if mf[key] else "false"}
-    # Keep total stat filters safely under GGG trade2's unauthenticated "Query is too complex" limit
-    # (drops empty groups & lowest-weight tail; never drops Spirit/Res constraints).
+    # Keep the link short (drops empty groups & lowest-weight tail; never drops Spirit/Res constraints).
+    # The trade site only runs a weighted sum for a logged-in player, however few filters it has.
     query_table = _trim_query_complexity(query_table, max_total_filters=16)
     base_min_weight = tq.get("min_weight")
     relax = max(0.75, min(1.0, float(weight_relax_factor or 1.0)))
@@ -393,11 +427,20 @@ async def generate_pob_trade_link(
     }
 
 
+def _plain_text(value: Any) -> str:
+    """Trade-site text without its markup: ``+30% to [Resistances|Fire Resistance]`` -> ``+30% to Fire Resistance``."""
+    return _MARKUP_RE.sub(r"\1", str(value or "")).strip()
+
+
+def _mod_text(mod: Any) -> str:
+    """The line(s) of one listing mod: ``{"description": ...}`` today, a bare string in older responses."""
+    return _plain_text(mod.get("description") if isinstance(mod, dict) else mod)
+
+
 def listing_to_item_text(entry: dict[str, Any]) -> str:
     """Convert one trade2 ``/fetch`` result entry into canonical PoE 2 clipboard item text."""
     item = entry.get("item") if isinstance(entry.get("item"), dict) else {}
-    frame = item.get("frameType", 2)
-    rarity = _RARITY_LABELS.get(frame, "RARE")
+    rarity = str(item.get("rarity") or "").upper() or _RARITY_LABELS.get(item.get("frameType", 2), "RARE")
     name = str(item.get("name") or "").strip()
     base_type = str(item.get("baseType") or item.get("typeLine") or "").strip()
 
@@ -412,12 +455,12 @@ def listing_to_item_text(entry: dict[str, Any]) -> str:
     for prop in props:
         if not isinstance(prop, dict):
             continue
-        pname = str(prop.get("name") or "").strip()
+        pname = _plain_text(prop.get("name"))
         vals = prop.get("values") if isinstance(prop.get("values"), list) else []
         if not pname:
             continue
         if vals and isinstance(vals[0], list) and vals[0]:
-            rendered = ", ".join(str(v[0]) for v in vals if isinstance(v, list) and v)
+            rendered = ", ".join(_plain_text(v[0]) for v in vals if isinstance(v, list) and v)
             prop_lines.append(f"{pname}: {rendered}")
         else:
             prop_lines.append(pname)
@@ -434,8 +477,7 @@ def listing_to_item_text(entry: dict[str, Any]) -> str:
         if isinstance(mods, list) and mods:
             lines.append("--------")
             for mod in mods:
-                text = str(mod).strip()
-                if text:
+                for text in _mod_text(mod).splitlines():
                     suffix = " (implicit)" if mod_key == "implicitMods" else " (rune)" if mod_key == "runeMods" else ""
                     lines.append(f"{text}{suffix}")
 
@@ -477,18 +519,21 @@ def _extract_listing_mods(entry: dict[str, Any], limit: int = 8) -> list[str]:
         vals = item.get(mod_key)
         if isinstance(vals, list):
             for m in vals:
-                text = str(m).strip()
+                text = _mod_text(m)
                 if text:
                     mods.append(text)
     return mods[:limit]
 
 
-_SORT_HINT = "On the trade page, click 'Sum' at the bottom to sort by highest Weighted Sum."
+_SORT_HINT = (
+    "Log in on the trade site first: it refuses Weighted Sum searches without a login. "
+    "On the trade page, click 'Sum' at the bottom to sort by highest Weighted Sum."
+)
 _PASTE_TIP = "PoE's Copy Item text doesn't include price — add the price (e.g. '4 div') next to each pasted item so I can compare value per divine."
 
 
 def _trim_query_complexity(query_table: dict[str, Any], *, max_total_filters: int = 16) -> dict[str, Any]:
-    """Keep a PoB2 weighted query under GGG trade2's 'Query is too complex' limit.
+    """Shorten a PoB2 weighted query for the player's own browser.
 
     Drops empty and/not groups and trims only the lowest-weight tail from stats[0],
     while preserving 100% of required Spirit/Res constraint groups intact.
@@ -523,38 +568,114 @@ def _trim_query_complexity(query_table: dict[str, Any], *, max_total_filters: in
     return trimmed
 
 
+async def _typical_rolls(audit: dict[str, Any], pob_slot: str, category: str | None) -> dict[str, float]:
+    """Trade stat id -> lowest roll of a good, findable tier of that mod on the item in ``pob_slot``."""
+    entry = next((s for s in audit.get("slots") or [] if s.get("slot") == pob_slot), None)
+    if not entry or not entry.get("mods"):
+        return {}
+    data = await load_trade_data()
+    level = int(audit.get("level") or 1)
+    searched_class = item_class(category, None, data.get("items") or [])
+    rolls: dict[str, float] = {}
+    # Pure mods first: a hybrid holds a smaller roll of the same stat
+    for mod in sorted(wearable_mods(list(entry.get("mods") or []), level, 2), key=lambda m: len(m["lines"])):
+        for stat in trade_spec(str(entry.get("type") or ""), [mod], level)["stats"]:
+            hit = resolve_stat(stat["text"], data.get("stats") or [], item_class=searched_class)
+            number = _NUMBER_RE.search(stat["text"])
+            if "error" in hit or not number:
+                continue
+            roll = float(stat.get("min") or number.group(0))
+            for sid in hit.get("ids") or [hit["id"]]:
+                rolls.setdefault(sid, roll)
+    return rolls
+
+
+def _live_mod_filters(
+    query_table: dict[str, Any], rolls: dict[str, float], *, relax: float = 1.0
+) -> list[dict[str, Any]]:
+    """The mods a live search asks for: those of the weighted query that add most at a typical roll.
+
+    Without any known roll (an empty slot) it asks for the mods with the biggest weights at any roll.
+    """
+    groups = [g for g in query_table.get("stats") or [] if isinstance(g, dict)]
+    required = {f.get("id") for g in groups if g.get("type") != "weight" for f in g.get("filters") or []}
+    room = max(_LIVE_MIN_FILTERS, LIVE_MAX_FILTERS - len(required))
+    worth: list[tuple[float, float, str]] = []
+    for group in groups:
+        for f in (group.get("filters") or []) if group.get("type") == "weight" else []:
+            weight = float((f.get("value") or {}).get("weight") or 0)
+            if weight > 0 and f.get("id") not in required:
+                worth.append((weight * rolls.get(f["id"], 0.0), weight, f["id"]))
+    known = sorted((w for w in worth if w[0] > 0), key=lambda w: -w[0])
+    if not known:
+        return [{"id": sid} for _, _, sid in sorted(worth, key=lambda w: -w[1])[:room]]
+    return [
+        {"id": sid, "value": {"min": math.floor(rolls[sid] * relax * 100) / 100}}
+        for value, _, sid in known[:room]
+        if value >= known[0][0] * _LIVE_MIN_SHARE
+    ]
+
+
+def _live_search_body(
+    query_table: dict[str, Any], mods: list[dict[str, Any]], need: int, order: str = "asc"
+) -> dict[str, Any]:
+    """The weighted query as a search the site runs without a login: at least ``need`` of ``mods``, by price."""
+    query = copy.deepcopy(query_table)
+    stats = [g for g in query.get("stats") or [] if g.get("type") != "weight" and g.get("filters")]
+    if mods and need > 0:
+        stats.insert(0, {"type": "count", "value": {"min": need}, "filters": copy.deepcopy(mods)})
+    query["stats"] = stats
+    return {"query": query, "sort": {"price": order}}
+
+
+def _live_searches(mod_count: int) -> list[tuple[int, str]]:
+    """(How many of the mods to ask for, price order) of each search, strictest first.
+
+    The first search leaves one mod open: listings with every wanted mod are rare, and a search
+    spent on finding none is half of what a lookup may send.
+    """
+    first = max(1, min(mod_count, 4) - 1) if mod_count else 0
+    return [(need, "asc") for need in range(first, max(0, first - _LIVE_SEARCHES), -1)] or [(0, "asc")]
+
+
+def _exact_mod_filters(item: dict[str, Any], limit: int = 3) -> list[dict[str, Any]]:
+    """Stat filters that only this item's rolls match, from the stat ids the listing carries."""
+    values: dict[str, list[float]] = {}
+    for mod in item.get("explicitMods") or []:
+        stat_id = str(mod.get("hash") or "") if isinstance(mod, dict) else ""
+        if stat_id.startswith("stat.explicit."):
+            text = _mod_text(mod)
+            numbers = [float(n) for n in _NUMBER_RE.findall(text)]
+            # "Adds 3 to 7" is searched by its average and "reduced" by a negative value: leave those out
+            usable = len(numbers) == 1 and not re.search(r"\b(reduced|less)\b", text)
+            values.setdefault(stat_id.removeprefix("stat."), []).extend(numbers if usable else [0.0, 0.0])
+    # A stat the item has twice is searched by its total, which the text does not show
+    exact = [(sid, nums[0]) for sid, nums in values.items() if len(nums) == 1]
+    return [{"id": sid, "value": {"min": n, "max": n}} for sid, n in exact[:limit]]
+
+
 def _direct_item_url(
     league: str,
     entry: dict[str, Any],
     category: str | None,
     query_table: dict[str, Any] | None = None,
 ) -> str:
-    """Build a compact 1-item trade2 URL matching PoB2 desktop Trader (``TradeQuery.lua``).
+    """Build a compact 1-item trade2 URL: exact seller, exact price, base type and a few exact rolls.
 
-    Pins exact seller ``account``, exact ``price``, and (when the query uses weighted sum and
-    the listing includes ``weight``) pins ``stats[0].value`` to ``[floor(w)-1, round(w)+1]``.
+    The rolls tell it apart from the seller's other items at that price. Without a weighted sum the
+    search also opens for a player who is not logged in on the trade site.
     """
     item = entry.get("item") if isinstance(entry.get("item"), dict) else {}
     listing = entry.get("listing") if isinstance(entry.get("listing"), dict) else {}
     account = str((listing.get("account") or {}).get("name") or "").strip()
     amount, currency = _extract_price(entry)
-    listing_weight = listing.get("weight")
 
     if isinstance(query_table, dict):
         exact_query = copy.deepcopy(query_table)
-        stats = exact_query.get("stats")
-        if (
-            isinstance(stats, list)
-            and stats
-            and isinstance(stats[0], dict)
-            and stats[0].get("type") == "weight"
-            and isinstance(listing_weight, (int, float))
-            and not isinstance(listing_weight, bool)
-        ):
-            stats[0]["value"] = {
-                "min": math.floor(float(listing_weight)) - 1,
-                "max": round(float(listing_weight)) + 1,
-            }
+        rolls = _exact_mod_filters(item)
+        exact_query["stats"] = [{"type": "and", "filters": rolls}] if rolls else []
+        if item.get("baseType"):
+            exact_query["type"] = str(item["baseType"])
         filters = exact_query.setdefault("filters", {})
         trade_filters = filters.setdefault("trade_filters", {}).setdefault("filters", {})
         if account:
@@ -590,7 +711,7 @@ def _extract_res_cap_breaks(before: dict[str, Any], after: dict[str, Any]) -> li
     for key, label in (("FireResist", "Fire"), ("ColdResist", "Cold"), ("LightningResist", "Lightning")):
         b_val = round(float(before.get(key) or 0))
         a_val = round(float(after.get(key) or 0))
-        if a_val < RESIST_CAP and a_val < b_val:
+        if a_val < RESIST_CAP and a_val < b_val and not res_ignored(after, key):
             breaks.append(f"{label} Res drops below cap: {b_val}% -> {a_val}%")
     return breaks
 
@@ -667,6 +788,11 @@ async def find_best_live_upgrades(
     base = audit.get("base") or {}
     dps_stat = str(audit.get("dps_stat") or "CombinedDPS")
 
+    if not weights:
+        # Search for what the listings are ranked by (see ``score``): damage and effective HP alike.
+        # Without damage in PoB2 a DPS weight would only add noise.
+        weights = "TotalDPS:1.0,TotalEHP:1.0" if float(base.get(dps_stat) or 0) else "TotalEHP:1.0"
+
     target: dict[str, Any] | None = None
     found = await asyncio.to_thread(find_upgrades, audit, functools.partial(pob_engine.try_mods, build_xml), None)
     if slot:
@@ -733,16 +859,29 @@ async def find_best_live_upgrades(
             }
 
     query_table = (link.get("query") or {}).get("query") if isinstance(link.get("query"), dict) else None
+    category_opt = (
+        (query_table or {})
+        .get("filters", {})
+        .get("type_filters", {})
+        .get("filters", {})
+        .get("category", {})
+        .get("option")
+    )
+    rolls = await _typical_rolls(audit, target["pob_slot"], category_opt)
+    live_mods = _live_mod_filters(
+        query_table or {}, rolls, relax=max(0.75, min(1.0, float(weight_relax_factor or 1.0)))
+    )
+    searches = _live_searches(len(live_mods))
     guard = trade_price.GUARD
     listings: list[dict[str, Any]] = []
-    sorted_trade_url: str | None = None
+    live_search_url: str | None = None
     partial = False
     try:
         async with trade_price._lock, trade_price._process_lock(guard):
             guard.load()
             try:
                 fetches_needed = math.ceil(cand_limit / trade_price.FETCH_BATCH)
-                wait = max(guard.wait_needed("search", 1), guard.wait_needed("fetch", fetches_needed))
+                wait = max(guard.wait_needed("search", _LIVE_SEARCHES), guard.wait_needed("fetch", fetches_needed))
                 if wait > 0:
                     return {
                         "error": "rate_limited",
@@ -754,21 +893,61 @@ async def find_best_live_upgrades(
                 async with httpx.AsyncClient(headers=HEADERS, timeout=trade_price.REQUEST_TIMEOUT_SECONDS) as client:
                     guard.record_check()
                     s_url = trade_price.SEARCH_URL.format(league=quote(link["league"]))
-                    srch, err = await trade_price._request(
-                        guard, "search", lambda: client.post(s_url, json=link["query"]), link
-                    )
-                    if err:
-                        return {
-                            **err,
-                            "weighted_trade_url": link.get("url"),
-                            "sort_hint": _SORT_HINT,
-                            "paste_tip": _PASTE_TIP,
-                            "applied_constraints": applied_constraints,
-                        }
-                    query_id = quote(str(srch.get("id", "")))
-                    if query_id:
-                        sorted_trade_url = f"https://www.pathofexile.com/trade2/search/poe2/{quote(link['league'])}/{query_id}"
-                    ids = [i for i in (srch.get("result") or []) if isinstance(i, str)][:cand_limit]
+                    # Listing id -> the search it came from (a fetch must name its search)
+                    ids: dict[str, str] = {}
+                    while searches and len(ids) < cand_limit:
+                        wait = guard.wait_needed("search", 1) if live_search_url else 0
+                        if wait > 0 and not ids:
+                            # Cut short is not the same as "nothing matched"
+                            return {
+                                "error": "rate_limited",
+                                "retry_after_seconds": math.ceil(wait),
+                                "weighted_trade_url": link.get("url"),
+                                "applied_constraints": applied_constraints,
+                                "message": (
+                                    "No listing had enough of the wanted mods, and the rate limit guard paused the "
+                                    f"wider search; try again in {trade_price.format_wait(wait)}."
+                                ),
+                            }
+                        if wait > 0:
+                            partial = True
+                            break
+                        need, order = searches[0]
+                        body = _live_search_body(query_table or {}, live_mods, need, order)
+                        srch, err = await trade_price._request(
+                            guard, "search", lambda body=body: client.post(s_url, json=body), link
+                        )
+                        if err:
+                            if (
+                                "too complex" in str(err.get("detail") or "").lower()
+                                and len(live_mods) > _LIVE_MIN_FILTERS
+                                and guard.wait_needed("search", 1) <= 0
+                            ):
+                                # The site lowered its limit: ask for fewer mods
+                                live_mods = live_mods[:-_LIVE_MIN_FILTERS]
+                                searches = _live_searches(len(live_mods))
+                                continue
+                            if ids:
+                                partial = True
+                                break
+                            return {
+                                **err,
+                                "weighted_trade_url": link.get("url"),
+                                "sort_hint": _SORT_HINT,
+                                "paste_tip": _PASTE_TIP,
+                                "applied_constraints": applied_constraints,
+                            }
+                        searches = searches[1:]
+                        query_id = quote(str(srch.get("id", "")))
+                        new = [i for i in (srch.get("result") or []) if isinstance(i, str) and i not in ids]
+                        if query_id and (new or not live_search_url):
+                            live_search_url = f"https://www.pathofexile.com/trade2/search/poe2/{quote(link['league'])}/{query_id}"
+                        room = cand_limit - len(ids)
+                        if order == "asc" and not ids and len(new) > room > 1:
+                            # More matches than PoB2 will check: half bargains, half the dearest in budget
+                            room -= room // 2
+                            searches.insert(0, (need, "desc"))
+                        ids.update({i: query_id for i in new[:room]})
                     if not ids:
                         retry_options: list[dict[str, Any]] = []
                         if instant_buyout_only:
@@ -813,12 +992,16 @@ async def find_best_live_upgrades(
                             ),
                             "disclosure": trade_price.DISCLOSURE,
                         }
-                    query_id = query_id or quote(str(srch.get("id", "")))
-                    for start in range(0, len(ids), trade_price.FETCH_BATCH):
-                        if start > 0 and guard.wait_needed("fetch", 1) > 0:
+                    batches = [
+                        (qid, chunk[start : start + trade_price.FETCH_BATCH])
+                        for qid in dict.fromkeys(ids.values())
+                        for chunk in [[i for i, q in ids.items() if q == qid]]
+                        for start in range(0, len(chunk), trade_price.FETCH_BATCH)
+                    ]
+                    for number, (query_id, batch_ids) in enumerate(batches):
+                        if number > 0 and guard.wait_needed("fetch", 1) > 0:
                             partial = True
                             break
-                        batch_ids = ids[start : start + trade_price.FETCH_BATCH]
                         f_url = trade_price.FETCH_URL.format(ids=",".join(batch_ids), query_id=query_id)
                         got, err = await trade_price._request(guard, "fetch", lambda url=f_url: client.get(url), link)
                         if err:
@@ -838,29 +1021,19 @@ async def find_best_live_upgrades(
             "message": "Another trade lookup is currently running. Try again in a few seconds.",
         }
 
-    category_opt = (
-        (query_table or {})
-        .get("filters", {})
-        .get("type_filters", {})
-        .get("filters", {})
-        .get("category", {})
-        .get("option")
-    )
     evaluated: list[dict[str, Any]] = []
     for entry in listings:
         item_text = listing_to_item_text(entry)
         cmp = await asyncio.to_thread(pob_engine.compare_item, build_xml, item_text)
         if not cmp:
             continue
-        slots_out = cmp.get("slots") or []
-        matching = next(
-            (s for s in slots_out if s.get("slot") == target["pob_slot"]),
-            slots_out[0] if slots_out else None,
+        # Only the slot being upgraded: a ring's numbers in the other ring slot answer another question
+        after_stats = next(
+            (sl.get("stats") for sl in cmp.get("slots") or [] if sl.get("slot") == target["pob_slot"]), None
         )
-        if not matching or not isinstance(matching.get("after"), dict):
+        if not isinstance(after_stats, dict):
             continue
-        before_stats = matching.get("before") or base
-        after_stats = matching["after"]
+        before_stats = cmp.get("base") or base
         gain = score(before_stats, after_stats, dps_stat)
         price_amt, price_cur = _extract_price(entry)
         # Sellers price in whatever they like (exalted / chaos / divine). Normalize to the budget
@@ -1002,11 +1175,12 @@ async def find_best_live_upgrades(
             ),
         },
         "weighted_trade_url": link.get("url"),
-        "sorted_trade_url": sorted_trade_url,
-        "sort_hint": None if sorted_trade_url else _SORT_HINT,
+        "live_search_url": live_search_url,
+        "sort_hint": _SORT_HINT,
         "paste_tip": _PASTE_TIP,
         "guide_slot": guide_slot,
         "evaluated_count": len(evaluated),
+        "dps_stat": dps_stat,
         "winner": winner,
         "runner_ups": strict_upgrades[1:4],
         "message": empty_message,

@@ -130,14 +130,24 @@ def test_resolve_required_stats_groups_twin_ids_as_count_not_and():
     assert applied == ["Keep current Spirit (+45)", "Keep Lightning Res capped"]
 
 
-def test_direct_item_url_matches_pob_trader_pinning():
+def test_direct_item_url_pins_the_one_listing_without_a_weighted_sum():
     base_query = {
         "status": {"option": "securable"},
         "stats": [{"type": "weight", "value": {"min": 28.4}, "filters": [{"id": "explicit.stat_1", "value": {"weight": 2.0}}]}],
         "filters": {"type_filters": {"filters": {"category": {"option": "accessory.amulet"}}}},
     }
     entry = {
-        "item": {"name": "Sol Torc", "typeLine": "Gold Amulet"},
+        "item": {
+            "name": "Sol Torc", "typeLine": "Gold Amulet", "baseType": "Gold Amulet",
+            "explicitMods": [
+                {"description": "Adds 3 to 7 [Fire] Damage to Attacks", "hash": "stat.explicit.stat_adds"},
+                {"description": "+31% to [Resistances|Cold Resistance]", "hash": "stat.explicit.stat_cold"},
+                {"description": "+93 to maximum Life", "hash": "stat.explicit.stat_life"},
+                {"description": "+20 to maximum Life", "hash": "stat.explicit.stat_life"},
+                {"description": "10% reduced Attribute Requirements", "hash": "stat.explicit.stat_req"},
+                "+5 to Strength",
+            ],
+        },
         "listing": {
             "account": {"name": "TestSeller"},
             "price": {"amount": 7, "currency": "divine"},
@@ -147,7 +157,10 @@ def test_direct_item_url_matches_pob_trader_pinning():
     url = live_upgrades._direct_item_url("Conquerors of Wraeclast", entry, "accessory.amulet", query_table=base_query)
     assert "/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sI" in url
     decoded = _decode_pob_url(url)
-    assert decoded["stats"][0]["value"] == {"min": 171, "max": 173}
+    # Only mods whose searched value is plainly the number shown
+    exact = {"id": "explicit.stat_cold", "value": {"min": 31.0, "max": 31.0}}
+    assert decoded["stats"] == [{"type": "and", "filters": [exact]}]
+    assert decoded["type"] == "Gold Amulet"
     assert decoded["filters"]["trade_filters"]["filters"]["account"] == {"input": "TestSeller"}
     assert decoded["filters"]["trade_filters"]["filters"]["price"] == {"min": 7.0, "max": 7.0, "option": "divine"}
     # Original query must not be mutated
@@ -269,15 +282,17 @@ def test_find_best_live_upgrades_uses_shared_lock_fetches_20_and_ranks_safely(mo
 
     monkeypatch.setattr(trade_price, "_request", fake_request)
 
-    def fake_compare(_xml, text: str):
+    def fake_compare(xml, text: str):
+        return {"base": fake_audit["base"], **fake_slots(xml, text)}
+
+    def fake_slots(_xml, text: str):
         # Item 0 has highest raw DPS but breaks Spirit; Item 1 is safe and cheap (best gain/div).
         if "Item 0" in text:
             return {
                 "slots": [
                     {
                         "slot": "Amulet",
-                        "before": fake_audit["base"],
-                        "after": {**fake_audit["base"], "CombinedDPS": 16000, "SpiritUnreserved": -40},
+                        "stats": {**fake_audit["base"], "CombinedDPS": 16000, "SpiritUnreserved": -40},
                     }
                 ]
             }
@@ -286,8 +301,7 @@ def test_find_best_live_upgrades_uses_shared_lock_fetches_20_and_ranks_safely(mo
                 "slots": [
                     {
                         "slot": "Amulet",
-                        "before": fake_audit["base"],
-                        "after": {**fake_audit["base"], "CombinedDPS": 14000, "SpiritUnreserved": -10},
+                        "stats": {**fake_audit["base"], "CombinedDPS": 14000, "SpiritUnreserved": -10},
                     }
                 ]
             }
@@ -295,8 +309,7 @@ def test_find_best_live_upgrades_uses_shared_lock_fetches_20_and_ranks_safely(mo
             "slots": [
                 {
                     "slot": "Amulet",
-                    "before": fake_audit["base"],
-                    "after": {**fake_audit["base"], "CombinedDPS": 12500, "SpiritUnreserved": -20},
+                    "stats": {**fake_audit["base"], "CombinedDPS": 12500, "SpiritUnreserved": -20},
                 }
             ]
         }
@@ -319,11 +332,13 @@ def test_find_best_live_upgrades_uses_shared_lock_fetches_20_and_ranks_safely(mo
     assert res["winner"]["name"] == "Item 1 Gold Amulet"
     assert res["winner"]["has_break"] is False
     assert res["winner"]["helps_spirit_deficit"] is True
-    assert res["sorted_trade_url"] == "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/qid"
+    assert "log in" in res["sort_hint"].lower()
+    assert res["live_search_url"] == "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/qid"
     assert "/H4sI" in res["winner"]["direct_trade_url"]
     decoded = _decode_pob_url(res["winner"]["direct_trade_url"])
     assert decoded["filters"]["trade_filters"]["filters"]["account"] == {"input": "seller_1"}
-    assert decoded["stats"][0]["value"] == {"min": 100, "max": 102}
+    # A weighted sum would need a trade-site login; these fake listings carry no stat ids
+    assert decoded["stats"] == []
 
 
 def test_find_best_empty_returns_strict_option_c_retry_options(monkeypatch):
@@ -404,10 +419,13 @@ def test_find_best_filters_downgrades_and_flags_marginal_overpriced(monkeypatch)
             ]
         }, None
 
-    def fake_compare(_xml, text: str):
+    def fake_compare(xml, text: str):
+        return {"base": base_stats, **fake_slots(xml, text)}
+
+    def fake_slots(_xml, text: str):
         if "Downgrade" in text:
-            return {"slots": [{"slot": "Amulet", "before": base_stats, "after": {**base_stats, "CombinedDPS": 9500}}]}
-        return {"slots": [{"slot": "Amulet", "before": base_stats, "after": {**base_stats, "CombinedDPS": 10150, "TotalEHP": 20200}}]}
+            return {"slots": [{"slot": "Amulet", "stats": {**base_stats, "CombinedDPS": 9500}}]}
+        return {"slots": [{"slot": "Amulet", "stats": {**base_stats, "CombinedDPS": 10150, "TotalEHP": 20200}}]}
 
     monkeypatch.setattr(live_upgrades, "generate_pob_trade_link", fake_generate)
     monkeypatch.setattr(trade_price, "_request", fake_request)
@@ -459,3 +477,232 @@ def test_trim_query_complexity_preserves_constraints_and_top_weights():
     assert weight_filters[-1]["value"]["weight"] == 20.0
     assert len(qt["stats"][0]["filters"]) == 32  # original untouched
 
+
+# --- live search: what the trade site really accepts and sends (checked 2026-12-22) ---
+
+WEIGHTED = {
+    "status": {"option": "securable"},
+    "stats": [
+        {
+            "type": "weight",
+            "value": {"min": 60},
+            "filters": [
+                {"id": "explicit.minion_level", "value": {"weight": 100}},
+                {"id": "explicit.lightning", "value": {"weight": 2}},
+                {"id": "explicit.tiny", "value": {"weight": 0.01}},
+                {"id": "explicit.spirit", "value": {"weight": 5}},
+                {"id": "enchant.unknown_roll", "value": {"weight": 50}},
+            ],
+        },
+        {"type": "not", "filters": []},
+        {"type": "and", "filters": [{"id": "explicit.spirit", "value": {"min": 40}}]},
+    ],
+    "filters": {"type_filters": {"filters": {"category": {"option": "accessory.belt"}}}},
+}
+ROLLS = {"explicit.minion_level": 1.0, "explicit.lightning": 31.0, "explicit.tiny": 10.0, "explicit.spirit": 30.0}
+
+
+def test_live_search_never_sends_a_weighted_sum():
+    mods = live_upgrades._live_mod_filters(WEIGHTED, ROLLS)
+    # Best first; no mod that barely helps, is required already or has no known roll
+    assert mods == [
+        {"id": "explicit.minion_level", "value": {"min": 1.0}},
+        {"id": "explicit.lightning", "value": {"min": 31.0}},
+    ]
+    body = live_upgrades._live_search_body(WEIGHTED, mods, 2)
+    assert body["sort"] == {"price": "asc"}
+    assert [g["type"] for g in body["query"]["stats"]] == ["count", "and"]
+    assert body["query"]["stats"][0]["value"] == {"min": 2}
+    assert WEIGHTED["stats"][0]["type"] == "weight"  # the player's own link keeps the weighted sum
+
+
+def test_live_search_relaxes_the_rolls_and_stays_small():
+    relaxed = live_upgrades._live_mod_filters(WEIGHTED, ROLLS, relax=0.9)
+    assert relaxed[1]["value"] == {"min": 27.9}
+    many = {"stats": [{"type": "weight", "filters": [{"id": f"s{i}", "value": {"weight": 10}} for i in range(30)]}]}
+    assert len(live_upgrades._live_mod_filters(many, {f"s{i}": 5.0 for i in range(30)})) == live_upgrades.LIVE_MAX_FILTERS
+    # An empty slot has no tiers to read rolls from: the biggest weights at any roll
+    assert live_upgrades._live_mod_filters(WEIGHTED, {})[0] == {"id": "explicit.minion_level"}
+    assert live_upgrades._live_searches(9) == [(3, "asc"), (2, "asc")]
+    assert live_upgrades._live_searches(3) == [(2, "asc"), (1, "asc")]
+    assert live_upgrades._live_searches(1) == [(1, "asc")]
+    assert live_upgrades._live_searches(0) == [(0, "asc")]
+
+
+def test_listing_mods_sent_as_objects_become_plain_item_text():
+    entry = {
+        "item": {
+            "rarity": "Rare",
+            "name": "Horror Twine",
+            "typeLine": "Rawhide Belt",
+            "baseType": "Rawhide Belt",
+            "ilvl": 79,
+            "properties": [{"name": "[Quality]", "values": [["+20%", 1]]}],
+            "implicitMods": [{"description": "Has 2 [Charm] Slots", "domain": "implicit"}],
+            "explicitMods": [
+                {"description": "+30% to [Resistances|Fire Resistance]", "domain": "explicit"},
+                "+93 to maximum Life",
+            ],
+        }
+    }
+    text = live_upgrades.listing_to_item_text(entry)
+    assert text.splitlines()[:3] == ["Rarity: RARE", "Horror Twine", "Rawhide Belt"]
+    assert "Quality: +20%" in text
+    assert "Has 2 Charm Slots (implicit)" in text
+    assert "+30% to Fire Resistance" in text
+    assert "+93 to maximum Life" in text
+    assert "[" not in text and "{" not in text
+    assert live_upgrades._extract_listing_mods(entry) == [
+        "Has 2 Charm Slots", "+30% to Fire Resistance", "+93 to maximum Life",
+    ]
+
+
+def _live_lookup(monkeypatch, request, *, wait=lambda policy: 0.0):
+    class FakeGuard:
+        state_path = None
+        def load(self): pass
+        def save(self): return True
+        def wait_needed(self, policy, _c=1): return wait(policy)
+        def record_check(self): pass
+
+    base = {"MinionCombinedDPS": 1000, "TotalEHP": 20000}
+    monkeypatch.setattr(trade_price, "GUARD", FakeGuard())
+    monkeypatch.setattr(trade_price, "price_check_enabled", lambda: True)
+    audit = {"dps_stat": "MinionCombinedDPS", "level": 80, "base": base, "slots": []}
+    monkeypatch.setattr(live_upgrades.pob_engine, "audit_items", lambda _x: audit)
+    monkeypatch.setattr(live_upgrades, "find_upgrades", lambda *_a, **_k: [])
+
+    async def fake_rolls(*_a, **_k):
+        return {f"s{i}": 5.0 for i in range(9)}
+
+    async def fake_generate(*_a, **kwargs):
+        assert kwargs["weights"] == "TotalDPS:1.0,TotalEHP:1.0"  # what ``score`` ranks by
+        query = {"status": {"option": "securable"}, "stats": [
+            {"type": "weight", "filters": [{"id": f"s{i}", "value": {"weight": 10}} for i in range(9)]}
+        ]}
+        return {"ok": True, "league": "L", "url": "https://weighted", "query": {"query": query}}
+
+    monkeypatch.setattr(live_upgrades, "_typical_rolls", fake_rolls)
+    monkeypatch.setattr(live_upgrades, "generate_pob_trade_link", fake_generate)
+    monkeypatch.setattr(trade_price, "_request", request)
+    monkeypatch.setattr(live_upgrades.pob_engine, "compare_item", lambda _x, _t: {
+        "base": base, "slots": [
+            {"slot": "Ring 1", "stats": {**base, "MinionCombinedDPS": 9000}},
+            {"slot": "Ring 2", "stats": {**base, "MinionCombinedDPS": 1100}},
+        ],
+    })
+    return asyncio.run(live_upgrades.find_best_live_upgrades("<PathOfBuilding2/>", total_budget=20, slot="Ring 2"))
+
+
+def test_live_lookup_mixes_cheap_and_dear_listings_and_reads_only_its_own_slot(monkeypatch):
+    sent, fetched = [], []
+
+    async def request(_guard, policy, send, _link):
+        if policy == "search":
+            body = send.__defaults__[0]
+            sent.append((body["query"]["stats"][0]["value"]["min"], body["sort"]["price"]))
+            ids = [f"{body['sort']['price']}{i}" for i in range(100)]
+            return {"id": f"q{len(sent)}", "result": ids}, None
+        fetched.append(send.__defaults__[0].split("/fetch/", 1)[1])
+        ids = fetched[-1].split("?", 1)[0].split(",")
+        return {"result": [
+            {"item": {"baseType": "Gold Ring", "typeLine": "Gold Ring"},
+             "listing": {"price": {"amount": 1, "currency": "divine"}}} for _ in ids
+        ]}, None
+
+    res = _live_lookup(monkeypatch, request)
+    assert sent == [(3, "asc"), (3, "desc")]
+    assert [f.split("?", 1)[0].split(",")[0] for f in fetched] == ["asc0", "desc0"]
+    assert ["q1" in fetched[0], "q2" in fetched[1]] == [True, True]  # a listing is read through its own search
+    assert res["evaluated_count"] == 20
+    assert res["dps_stat"] == "MinionCombinedDPS"
+    assert res["winner"]["dps_pct"] == 10.0  # Ring 2, not the +800% of the other ring slot
+
+
+def test_live_lookup_asks_for_less_when_the_site_says_too_complex(monkeypatch):
+    sizes = []
+
+    async def request(_guard, policy, send, _link):
+        if policy != "search":
+            return {"result": []}, None
+        sizes.append(len(send.__defaults__[0]["query"]["stats"][0]["filters"]))
+        if sizes[-1] > 6:
+            return None, {"error": "trade_http_error", "status": 400, "detail": "Query is too complex.", "message": "no"}
+        return {"id": "q", "result": []}, None
+
+    res = _live_lookup(monkeypatch, request)
+    assert sizes == [9, 6, 6]
+    assert "error" not in res
+
+    async def always_refused(_guard, _policy, _send, _link):
+        sizes.append(0)
+        return None, {"error": "trade_http_error", "status": 400, "detail": "Query is too complex.", "message": "no"}
+
+    sizes.clear()
+    res = _live_lookup(monkeypatch, always_refused)
+    assert res["error"] == "trade_http_error" and res["weighted_trade_url"] == "https://weighted"
+    assert len(sizes) == 3  # 9, 6 and 3 mods, then it gives up
+
+
+def test_slot_floors_keep_skill_levels_and_skip_ignored_resistance():
+    audit = {
+        "dps_stat": "MinionCombinedDPS",
+        "base": {"MinionCombinedDPS": 100, "LightningResist": 75, "IgnoredResists": []},
+        "slots": [
+            # The item shows +4 with its catalyst; the floor is the roll a listing can have
+            {"slot": "Amulet", "explicits": ["+4 to Level of all Minion Skills", "+40 to maximum Life"],
+             "skill_levels": ["+3 to Level of all Minion Skills"],
+             "without": {"MinionCombinedDPS": 60, "LightningResist": 40, "IgnoredResists": ["LightningResist"]}},
+            {"slot": "Gloves", "skill_levels": ["+2 to Level of all Melee Skills"],
+             "without": {"MinionCombinedDPS": 100, "LightningResist": 75}},
+        ],
+    }
+    assert [(c["text"], c["min"]) for c in live_upgrades.compute_slot_constraints(audit, "Amulet")] == [
+        ("+3 to Level of all Minion Skills", 3)
+    ]
+    # Levels that do nothing for this build are not worth protecting
+    assert live_upgrades.compute_slot_constraints(audit, "Gloves") == []
+
+
+def test_typical_rolls_come_from_tiers_the_character_can_wear(monkeypatch):
+    async def fake_data():
+        return {"items": [], "stats": [{"id": "explicit", "label": "Explicit", "entries": [
+            {"id": "explicit.life", "text": "# to maximum Life", "type": "explicit"},
+        ]}]}
+
+    monkeypatch.setattr(live_upgrades, "load_trade_data", fake_data)
+
+    def life(level, low, high):
+        return {"id": f"Life{level}", "type": "Prefix", "affix": "", "level": level, "group": "Life",
+                "lines": [f"+({low}-{high}) to maximum Life"]}
+
+    tiers = [life(1, 10, 19), life(20, 30, 39), life(40, 50, 59), life(60, 70, 79), life(90, 100, 120)]
+    audit = {"level": 65, "slots": [{"slot": "Belt", "type": "Belt", "mods": tiers}]}
+    # Two tiers under the best one a level 65 character can wear, at its lowest roll
+    assert asyncio.run(live_upgrades._typical_rolls(audit, "Belt", None)) == {"explicit.life": 30.0}
+    assert asyncio.run(live_upgrades._typical_rolls(audit, "Ring 1", None)) == {}
+
+
+def test_live_lookup_widens_the_search_and_never_calls_a_paused_one_empty(monkeypatch):
+    sent = []
+
+    async def request(_guard, policy, send, _link):
+        if policy != "search":
+            return {"result": []}, None
+        sent.append(send.__defaults__[0]["query"]["stats"][0]["value"]["min"])
+        return {"id": f"q{len(sent)}", "result": []}, None
+
+    res = _live_lookup(monkeypatch, request)
+    assert sent == [3, 2]
+    assert res["empty_reason"] == "no_instant_buyout_matches"
+
+    # The guard closes after the first search: the wider one was never sent
+    sent.clear()
+    res = _live_lookup(monkeypatch, request, wait=lambda policy: 7.0 if sent and policy == "search" else 0.0)
+    assert sent == [3]
+    assert res["error"] == "rate_limited" and res["retry_after_seconds"] == 7
+    assert "empty_reason" not in res
+
+
+def test_one_lookup_fits_in_the_rate_guards_share():
+    assert trade_price.budget(5) >= live_upgrades._LIVE_SEARCHES

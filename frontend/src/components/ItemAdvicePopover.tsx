@@ -597,7 +597,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-medium text-[#f2d291] underline"
             >
-              Open weighted search
+              Open weighted search (needs trade site login)
               <ExternalLink className="h-3 w-3" />
             </a>
           )}
@@ -661,7 +661,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-[11px] text-[#dfba78] hover:underline"
             >
-              Open full weighted PoB2 search
+              Open full weighted PoB2 search (needs trade site login)
               <ExternalLink className="h-3 w-3" />
             </a>
           )}
