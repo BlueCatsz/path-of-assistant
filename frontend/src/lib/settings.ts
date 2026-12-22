@@ -1,6 +1,8 @@
 // Choices saved by the backend (backend/data/app_settings.json), so they survive restarts and
 // are seen by the CLI tool and the MCP server too.
 
+import { translate } from "./translate";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "";
 
 export interface PriceCheckSetting {
@@ -62,7 +64,7 @@ async function readError(res: Response, fallback: string): Promise<string> {
 
 export async function getAppSettings(): Promise<AppSettings> {
   const res = await fetch(`${API_BASE}/api/settings`);
-  if (!res.ok) throw new Error(await readError(res, "Could not load settings."));
+  if (!res.ok) throw new Error(await readError(res, translate("err.load_settings")));
   return res.json();
 }
 
@@ -160,13 +162,13 @@ export async function checkForUpdates(force = false): Promise<UpdateStatus> {
 
 export async function runAppUpdate(): Promise<UpdateResult> {
   const res = await fetch(`${API_BASE}/api/update`, { method: "POST" });
-  if (!res.ok) throw new Error(await readError(res, "Update failed."));
+  if (!res.ok) throw new Error(await readError(res, translate("err.update")));
   return res.json();
 }
 
 export async function restartApp(): Promise<{ restarting: boolean; target_version: string | null }> {
   const res = await fetch(`${API_BASE}/api/update/restart`, { method: "POST" });
-  if (!res.ok) throw new Error(await readError(res, "Could not restart Path of Assistant."));
+  if (!res.ok) throw new Error(await readError(res, translate("err.restart")));
   return res.json();
 }
 
@@ -289,7 +291,7 @@ async function saveSettings(patch: Record<string, unknown>): Promise<AppSettings
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) throw new Error(await readError(res, "Could not save the setting."));
+  if (!res.ok) throw new Error(await readError(res, translate("err.save")));
   return res.json();
 }
 

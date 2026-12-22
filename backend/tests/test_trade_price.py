@@ -429,14 +429,14 @@ def test_price_check_refuses_when_a_filter_could_not_be_matched():
     async def run():
         async with _client(calls) as client:
             return await price_check(
-                {"category": "ring", "stats": ["+60 zu maximalem Leben"]},
+                {"category": "ring", "stats": ["+60 do maksymalnego życia"]},
                 client=client, guard=RateGuard(), data=DATA,
             )
 
     out = asyncio.run(run())
     assert calls == []  # nothing was sent, so no rate-limit budget is spent on a wrong search
     assert out["error"] == "unresolved_filters"
-    assert out["unresolved"] == ["stat: +60 zu maximalem Leben"]
+    assert out["unresolved"] == ["stat: +60 do maksymalnego życia"]
     assert "English" in out["message"] and out["url"]
 
 

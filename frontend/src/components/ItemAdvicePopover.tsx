@@ -16,7 +16,8 @@ import {
   openTradeLink,
 } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
+import { type MessageKey, errorText } from "@/lib/translate";
 import { CARD_MARGIN, CARD_WIDTH, cardLeft, ratingColors } from "./ItemHoverCard";
 
 const BUDGET_STORAGE_KEY = "poa_upgrade_budget";
@@ -27,36 +28,28 @@ const WEIGHT_PRESETS = [
   { id: "TotalEHP:1.0,TotalDPS:0.3", label: "Pure EHP" },
 ];
 
-const SLOT_NOUNS: Record<string, string> = {
-  mainHand: "weapon",
-  offHand: "off-hand item",
-  mainHandSwap: "weapon",
-  offHandSwap: "off-hand item",
-  mainHandSet3: "weapon",
-  offHandSet3: "off-hand item",
-  helmet: "helmet",
-  body: "body armour",
-  gloves: "gloves",
-  boots: "boots",
-  amulet: "amulet",
-  belt: "belt",
-  leftRing: "ring",
-  rightRing: "ring",
-  extraRing: "ring",
-};
+/** Slots PoB2 can calculate an upgrade for (not flasks and charms) */
+const CALCULATED_SLOTS = new Set([
+  "mainHand",
+  "offHand",
+  "mainHandSwap",
+  "offHandSwap",
+  "mainHandSet3",
+  "offHandSet3",
+  "helmet",
+  "body",
+  "gloves",
+  "boots",
+  "amulet",
+  "belt",
+  "leftRing",
+  "rightRing",
+  "extraRing",
+]);
 
-const HELD_ITEMS =
-  /\b(crossbow|bow|quiver|quarterstaff|staff|wand|sceptre|mace|maul|hammer|spear|flail|shield|buckler|focus|talisman)\b/i;
-
-function nounFor(slot: string, item?: MobalyticsItem): string {
-  const held = /^(main|off)Hand/.test(slot) ? item?.base_type?.match(HELD_ITEMS)?.[1] : undefined;
-  return held?.toLowerCase() ?? SLOT_NOUNS[slot] ?? "item";
-}
-
-function withArticle(noun: string): string {
-  if (noun === "gloves" || noun === "boots" || noun === "body armour") return noun;
-  return `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`;
-}
+/** Translates mod lines that the server joined with " / ". */
+const joinedLines = (locStat: (line: string) => string) => (text: string) =>
+  text.split(" / ").map(locStat).join(" / ");
 
 function readSavedBudget(): { amount: string; currency: string } {
   try {
@@ -136,16 +129,24 @@ function RatingBreakdownCard({ rating }: { rating: ItemRating }) {
   );
 }
 
-function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) {
-  const { t } = useI18n();
+function ReplaceCard({ upgrade }: { upgrade: ItemUpgrade }) {
+  const { lang, t, ts } = useI18n();
+  // The advice can name a mod of a higher tier, which is not among the mods above
+  const adviceLines: string[] = [];
+  ts(upgrade.advice.text, (text) => {
+    adviceLines.push(...text.split(" / "));
+    return text;
+  });
+  const { locStat } = useLocalizedGameTexts([], [...upgrade.mods.flatMap((mod) => mod.lines), ...adviceLines]);
+  const adviceText = ts(upgrade.advice.text, joinedLines(locStat));
   const linkKind = t(upgrade.trade_link_type === "pob2_weighted" ? "trade.pob2_weighted" : "trade.by_mods");
   return (
-    <Card title="Replace it with" tone="border-[#3f6b47]">
-      <div className="mb-0.5 text-xs text-[#a5928c]">
-        {withArticle(noun).replace(/^./, (c) => c.toUpperCase())} with these mods
+    <Card title={t("advice.replace")} tone="border-[#3f6b47]">
+      <div className="mb-0.5 text-[#a5928c]">
+        {t("advice.with_mods")}
       </div>
       {upgrade.mods.map((mod) => (
-        <div key={mod.lines.join()} className="text-xs">{mod.lines.join(" / ")}</div>
+        <div key={mod.lines.join()}>{mod.lines.map(locStat).join(" / ")}</div>
       ))}
       {upgrade.res_warnings && upgrade.res_warnings.length > 0 && (
         <div className="mt-2 space-y-0.5 rounded border border-amber-700/50 bg-amber-950/30 px-2 py-1 text-[11px] text-amber-200">
@@ -162,12 +163,12 @@ function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) 
           const percent = / res$| %$/.test(row.label) ? "%" : "";
           return (
           <div key={row.label} className="flex justify-between gap-3">
-            <span>{row.label.replace(/ %$/, "").replace(/ res$/, " resistance")}</span>
+            <span>{ts(row.label.replace(/ %$/, ""))}</span>
             <span className="tabular-nums">
-              {row.now.toLocaleString("en-US")}
+              {row.now.toLocaleString(lang)}
               {percent} →{" "}
               <span className={`font-semibold ${row.target > row.now ? "text-[#86d996]" : "text-[#ef8f72]"}`}>
-                {row.target.toLocaleString("en-US")}
+                {row.target.toLocaleString(lang)}
                 {percent}
               </span>
             </span>
@@ -185,19 +186,19 @@ function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) 
             title={linkKind}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#6b5230] px-3 py-1.5 font-medium text-[#ecc987] transition hover:border-[#dfba78]"
           >
-            Find {noun === "gloves" || noun === "boots" || noun === "body armour" ? "better" : "a better"} {noun}
-            <ExternalLink className="h-3 w-3" />
+            {t("advice.find")}
+            <ExternalLink className="h-3.5 w-3.5" />
           </a>
         )}
         <span
           className={upgrade.advice.action === "wait" ? "text-[#f0a35c]" : "text-[#a5928c]"}
-          title={upgrade.advice.text}
+          title={adviceText}
         >
-          {upgrade.advice.action === "wait" ? `Better to wait for level ${upgrade.advice.level}` : "Worth buying now"}
+          {upgrade.advice.action === "wait" ? t("advice.wait", { n: upgrade.advice.level ?? "" }) : t("advice.buy")}
         </span>
       </div>
       {upgrade.trade_url && <div className="mt-1.5 text-xs text-[#a5928c]">{linkKind}</div>}
-      {upgrade.advice.action === "wait" && <div className="mt-1.5 text-xs text-[#a5928c]">{upgrade.advice.text}</div>}
+      {upgrade.advice.action === "wait" && <div className="mt-1.5 text-xs text-[#a5928c]">{adviceText}</div>}
     </Card>
   );
 }
@@ -308,32 +309,37 @@ function LiveItemRow({ item, primary = false }: { item: FindBestLiveItem; primar
   );
 }
 
-export const HAVE = {
-  yes: { icon: <Check className="h-3.5 w-3.5 shrink-0 text-[#86d996]" />, label: "You have it" },
-  partly: { icon: <Minus className="h-3.5 w-3.5 shrink-0 text-[#f0a35c]" />, label: "You have some of it" },
-  no: { icon: <X className="h-3.5 w-3.5 shrink-0 text-[#ef8f72]" />, label: "You do not have it" },
-  unknown: { icon: <span className="block h-1 w-1 rounded-full bg-[#a5928c]" />, label: "Not checked" },
+export const HAVE: Record<"yes" | "partly" | "no" | "unknown", { icon: ReactNode; label: MessageKey }> = {
+  yes: { icon: <Check className="h-3.5 w-3.5 shrink-0 text-[#86d996]" />, label: "have.yes" },
+  partly: { icon: <Minus className="h-3.5 w-3.5 shrink-0 text-[#f0a35c]" />, label: "have.partly" },
+  no: { icon: <X className="h-3.5 w-3.5 shrink-0 text-[#ef8f72]" />, label: "have.no" },
+  unknown: { icon: <span className="block h-1 w-1 rounded-full bg-[#a5928c]" />, label: "have.unknown" },
 };
 
 function GuideCard({ guide, title }: { guide: GuideSlot; title: string }) {
+  const { t, ts } = useI18n();
+  const { locName, locStat } = useLocalizedGameTexts(
+    [guide.unique, guide.base].filter((name): name is string => Boolean(name)),
+    guide.wants.map((want) => want.text)
+  );
   return (
     <Card title={title}>
-      {guide.from_level !== null && <div className="mb-1 text-[#f0a35c]">From level {guide.from_level}</div>}
+      {guide.from_level !== null && <div className="mb-1 text-[#f0a35c]">{t("advice.from_level", { n: guide.from_level })}</div>}
       {guide.unique && (
         <div className="font-medium text-[#f29f4b]">
-          {guide.unique}
-          {guide.wearing_unique && <span className="font-normal text-[#86d996]"> (equipped)</span>}
+          {locName(guide.unique)}
+          {guide.wearing_unique && <span className="font-normal text-[#86d996]"> ({ts("Equipped")})</span>}
         </div>
       )}
-      {guide.base && <div className="font-medium">{guide.base}</div>}
+      {guide.base && <div className="font-medium">{locName(guide.base)}</div>}
       {guide.wants.length > 0 && (
         <ul className="mt-1 space-y-0.5">
           {guide.wants.map((want, i) => (
-            <li key={i} className="flex items-start gap-2" title={HAVE[want.have].label}>
-              <span className="flex h-[21px] w-3.5 shrink-0 items-center justify-center" aria-label={HAVE[want.have].label}>
+            <li key={i} className="flex items-start gap-2" title={t(HAVE[want.have].label)}>
+              <span className="flex h-[21px] w-3.5 shrink-0 items-center justify-center" aria-label={t(HAVE[want.have].label)}>
                 {HAVE[want.have].icon}
               </span>
-              {want.text}
+              {locStat(want.text)}
             </li>
           ))}
         </ul>
@@ -366,6 +372,8 @@ interface ItemAdvicePopoverProps {
 /** Opens beside a clicked item. Advice is only looked up, and shown, when the player asks for it. */
 export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
   const { item, rating, box, board, sessionId, guide, swapGuide, inactiveSet, onClose } = props;
+  const { t, ts } = useI18n();
+  const { locName } = useLocalizedGameTexts([item.name], []);
   const ref = useRef<HTMLDivElement | null>(null);
   const [top, setTop] = useState(box.top);
   const [asked, setAsked] = useState(false);
@@ -389,7 +397,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
     }
   }, []);
 
-  const calculated = item.slot in SLOT_NOUNS;
+  const calculated = CALCULATED_SLOTS.has(item.slot);
 
   useLayoutEffect(() => {
     const fit = () => {
@@ -426,7 +434,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
     try {
       setUpgrade(await findItemUpgrade(sessionId, item.slot));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not look for a better item.");
+      setError(errorText("err.advice", err));
     }
   };
 
@@ -489,7 +497,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
     <div
       ref={ref}
       role="dialog"
-      aria-label={`Advice for ${item.name}`}
+      aria-label={t("advice.label", { name: locName(item.name) })}
       className="fixed z-[60] space-y-2.5 overflow-y-auto rounded-lg border border-[#3a2a1a] bg-[#0a0708] p-3.5 text-[13px] leading-[1.55] text-[#ddd2c6] shadow-[0_18px_48px_rgba(0,0,0,0.82)]"
       style={{
         left: cardLeft(box, board),
@@ -501,10 +509,10 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className={`font-semibold ${item.is_unique ? "text-[#f29f4b]" : "text-[#f2de9b]"}`}>{item.name}</div>
-          <div className="text-xs text-[#a5928c]">{item.slot_label}</div>
+          <div className={`font-semibold ${item.is_unique ? "text-[#f29f4b]" : "text-[#f2de9b]"}`}>{locName(item.name)}</div>
+          <div className="text-xs text-[#a5928c]">{ts(item.slot_label)}</div>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close" className="rounded p-0.5 text-[#a5928c] hover:text-white">
+        <button type="button" onClick={onClose} aria-label={t("settings.close")} className="rounded p-0.5 text-[#a5928c] hover:text-white">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -682,7 +690,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
             onClick={() => void suggest()}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#6b5230] bg-[#18110a] px-2.5 py-1 text-xs font-medium text-[#ecc987] transition hover:border-[#dfba78]"
           >
-            <Sparkles className="h-3.5 w-3.5" /> Suggest mods
+            <Sparkles className="h-3.5 w-3.5" /> {t("advice.suggest")}
           </button>
         )}
         <button
@@ -690,7 +698,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
           onClick={props.onAsk}
           className="inline-flex items-center gap-1.5 rounded-md border border-[#3a2224] px-2.5 py-1 text-xs text-[#c9bcb0] transition hover:border-[#6b5230]"
         >
-          <MessageSquare className="h-3.5 w-3.5" /> Add to chat
+          <MessageSquare className="h-3.5 w-3.5" /> {t("advice.add_chat")}
         </button>
       </div>
 
@@ -699,23 +707,22 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
           {error ? (
             <p className="text-[#f0a35c]">{error}</p>
           ) : !calculated ? (
-            <p className="text-[#a5928c]">PoB2 cannot tell how much a flask or charm helps, so there is no suggestion for it.</p>
+            <p className="text-[#a5928c]">{t("advice.flask")}</p>
           ) : inactiveSet ? (
             <p className="text-[#a5928c]">
-              PoB2 only calculates the weapon set your main skill uses. Pick a main skill of this set in PoB2, save,
-              and press Refresh PoB2 to get a suggestion.
+              {t("advice.inactive_set", { sync: t("nav.sync_pob") })}
             </p>
           ) : upgrade === undefined ? (
             <p className="flex items-center gap-2 text-[#a5928c]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Trying mods in PoB2
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("advice.trying")}
             </p>
           ) : upgrade ? (
-            <ReplaceCard upgrade={upgrade} noun={nounFor(item.slot, item)} />
+            <ReplaceCard upgrade={upgrade} />
           ) : (
-            <p className="text-[#a5928c]">No clearly better item you could wear right now.</p>
+            <p className="text-[#a5928c]">{t("advice.none")}</p>
           )}
-          {guide && <GuideCard guide={guide} title="Your guide wants" />}
-          {swapGuide && <GuideCard guide={swapGuide} title="Your guide wants in weapon set 2" />}
+          {guide && <GuideCard guide={guide} title={t("advice.guide")} />}
+          {swapGuide && <GuideCard guide={swapGuide} title={t("advice.guide_set2")} />}
         </>
       )}
     </div>

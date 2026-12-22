@@ -21,15 +21,21 @@ def respec_for_session(session_id: str, options: dict[str, Any], api_base: str |
     return post_to_app("/api/passive-respec", body, api_base, "Nothing was calculated")
 
 
-def respec_for_build(build: str, options: dict[str, Any]) -> dict[str, Any]:
-    """``build`` is the ``pob_xml_path`` of an imported build or just its 40-character file name."""
+def stored_build_xml(build: str) -> tuple[str, dict[str, Any] | None]:
+    """(XML, None) of an imported build, or ("", refusal). ``build``: its ``pob_xml_path`` or 40-character file name."""
     build_id = PurePosixPath(build.strip().replace("\\", "/")).stem.lower()
     if not BUILD_ID_RE.match(build_id):
-        return {"ok": False, "error": "unknown_build", "message": "That is not the id of a stored PoB2 build."}
+        return "", {"ok": False, "error": "unknown_build", "message": "That is not the id of a stored PoB2 build."}
     try:
-        xml_text = (pob_parser.BUILD_XML_CACHE_DIR / f"{build_id}.xml").read_text(encoding="utf-8", errors="replace")
+        return (pob_parser.BUILD_XML_CACHE_DIR / f"{build_id}.xml").read_text(encoding="utf-8", errors="replace"), None
     except OSError:
-        return {"ok": False, "error": "unknown_build", "message": "That PoB2 build is not stored here. Import it first."}
+        return "", {"ok": False, "error": "unknown_build", "message": "That PoB2 build is not stored here. Import it first."}
+
+
+def respec_for_build(build: str, options: dict[str, Any]) -> dict[str, Any]:
+    xml_text, error = stored_build_xml(build)
+    if error:
+        return error
     try:
         return passive_respec(xml_text, pob_engine, **options)
     finally:

@@ -42,6 +42,7 @@ import {
 } from "@/lib/settings";
 import { UI_LANGUAGES, useI18n } from "@/lib/i18n";
 import { copyText } from "@/lib/clipboard";
+import { errorText } from "@/lib/translate";
 
 const IDLE_UPDATE: UpdateStatus = {
   state: "idle",
@@ -67,7 +68,7 @@ const GAMING_LOCAL_MODELS = [
 ];
 
 export default function SettingsModal({ isOpen, initialSection, returnLabel, onClose, showUsage = false }: SettingsModalProps) {
-  const { lang, setLang, t } = useI18n();
+  const { lang, setLang, t, ts } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +89,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
         if (!cancelled) setSettings(s);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load settings.");
+        if (!cancelled) setError(errorText("err.load_settings", err));
       });
     setUpdateStatus((prev) => ({ ...prev, state: "checking", message: null }));
     checkForUpdates().then((status) => {
@@ -132,7 +133,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
       can_restart: true,
       warnings: [],
       release_url: updateStatus.release_url,
-      message: "Restarting Path of Assistant… This window will reload automatically.",
+      message: t("settings.restart_reload"),
     });
     try {
       const { target_version } = await restartApp();
@@ -141,7 +142,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
         window.location.reload();
         return;
       }
-      throw new Error("Restart timed out. Close this window and open Path of Assistant again.");
+      throw new Error(t("settings.restart_timeout"));
     } catch (err) {
       setRestarting(false);
       setUpdateResult({
@@ -153,7 +154,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
         can_restart: updateStatus.can_restart,
         warnings: [],
         release_url: updateStatus.release_url,
-        message: err instanceof Error ? err.message : "Could not restart Path of Assistant.",
+        message: errorText("err.restart", err),
       });
     }
   };
@@ -184,7 +185,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
         restart_required: false,
         warnings: [],
         release_url: updateStatus.release_url,
-        message: err instanceof Error ? err.message : "Update failed.",
+        message: errorText("err.update", err),
       });
     } finally {
       setUpdating(false);
@@ -198,7 +199,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
     try {
       setSettings(await change());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the setting.");
+      setError(errorText("err.save", err));
     } finally {
       setSaving(false);
     }
@@ -219,7 +220,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
       await setLang(next);
       setSettings((prev) => (prev ? { ...prev, ui_language: next } : prev));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the setting.");
+      setError(errorText("err.save", err));
     } finally {
       setSaving(false);
     }
@@ -346,8 +347,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
               </div>
               {(cli.provider === "claude" || cli.fallback === "claude") && (
                 <p className="text-[11px] leading-relaxed text-[#e9cf94]">
-                  Anthropic&apos;s consumer terms do not allow Pro/Max subscriptions to be used
-                  through third-party apps. Use Claude Code with API auth, or at your own risk.
+                  {t("settings.claude_terms")}
                 </p>
               )}
             </div>
@@ -506,13 +506,13 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#dfba78]" />
                 <div>
                   <span className="font-semibold">{t("settings.risk")} </span>
-                  {price.risk_note}
+                  {ts(price.risk_note)}
                 </div>
               </div>
 
               <p className="mt-2.5 text-[11px] text-[#8a7672]">
                 {price.locked
-                  ? "Fixed by the TRADE_PRICE_CHECK_ENABLED environment variable this app was started with. Remove it to use this switch."
+                  ? t("settings.price_locked")
                   : price.enabled
                   ? t("settings.currently_on")
                   : t("settings.currently_off")}
@@ -589,17 +589,18 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 rounded border border-[#7a5a1e]/70 bg-[#1c1508] px-1.5 py-0.5 text-[11px] font-medium text-[#e9cf94] transition hover:border-[#dfba78]"
                 >
-                  v{updateStatus.latest} available
+                  {t("settings.available", { version: updateStatus.latest })}
                   <ExternalLink className="h-2.5 w-2.5" />
                 </a>
               )}
               {updateStatus.state === "restart_pending" && (
                 <span className="text-[#e9cf94]">
-                  {updateStatus.latest ? `v${updateStatus.latest} installed, ` : ""}restart to finish
+                  {updateStatus.latest ? `v${updateStatus.latest} · ` : ""}
+                  {t("settings.restart_to_finish")}
                 </span>
               )}
               {updateStatus.state === "error" && updateStatus.message && (
-                <span className="text-[#8a7672]">{updateStatus.message}</span>
+                <span className="text-[#8a7672]">{ts(updateStatus.message)}</span>
               )}
             </div>
 
@@ -654,7 +655,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                 className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#b58a42]/80 bg-gradient-to-b from-[#24170c] to-[#150d07] px-3 py-1 text-xs font-semibold text-[#f2d291] transition hover:border-[#ebd094] hover:text-[#fff0c9]"
               >
                 <Heart className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
-                Support
+                {t("common.support")}
               </a>
               <a
                 href={GITHUB_REPO_URL}
@@ -677,10 +678,10 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                   : "border-[#8f2929]/60 bg-[#240d0f] text-[#f2a7a7]"
               }`}
             >
-              <div>{updateResult.message}</div>
+              <div>{ts(updateResult.message)}</div>
               {updateResult.warnings.map((w) => (
                 <div key={w} className="mt-1 text-[#e9cf94]">
-                  {w}
+                  {ts(w)}
                 </div>
               ))}
               {(updateResult.status === "failed" || updateResult.warnings.length > 0) && (
@@ -690,7 +691,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                   rel="noopener noreferrer"
                   className="mt-1 inline-flex items-center gap-1 font-medium text-[#dfba78] underline underline-offset-2 hover:text-[#f3dca4]"
                 >
-                  Open release page
+                  {t("settings.release_page")}
                   <ExternalLink className="h-2.5 w-2.5" />
                 </a>
               )}

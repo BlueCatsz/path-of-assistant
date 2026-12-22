@@ -230,7 +230,7 @@ def _idle_skill_levels(build_xml: str, audit: dict[str, Any] | None, pob_slot: s
 def compute_slot_constraints(
     audit: dict[str, Any] | None, pob_slot: str, *, idle_levels: set[str] | None = None
 ) -> list[dict[str, Any]]:
-    """Deterministically derive Spirit, skill level & elemental resistance floors when replacing ``pob_slot``.
+    """Deterministically derive Spirit, skill level, elemental resistance & attribute floors when replacing ``pob_slot``.
 
     ``idle_levels``: skill level lines that do nothing for this build (see ``_idle_skill_levels``).
     """
@@ -296,6 +296,20 @@ def compute_slot_constraints(
                         "reason": f"Keep {label} Res capped (drops to {round(without_res)}% without slot)",
                     }
                 )
+
+    # Without it the few listings that get checked are mostly items the character could not wear
+    for key, label in (("Str", "Strength"), ("Dex", "Dexterity"), ("Int", "Intelligence")):
+        required = float(without.get(f"Req{key}") or 0)
+        need = int(math.ceil(required - float(without.get(key) or 0)))
+        if need > 0 and float(base.get(key) or 0) >= float(base.get(f"Req{key}") or 0):
+            constraints.append(
+                {
+                    "text": f"+{need} total to {label}",
+                    "stat_type": "pseudo",
+                    "min": need,
+                    "reason": f"Keep {label} for your gear and gems (+{need} of {round(required)} required)",
+                }
+            )
     return constraints
 
 

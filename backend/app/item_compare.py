@@ -530,6 +530,10 @@ def _paperdoll_slot_in_use(pob_slot: Any) -> str | None:
     return _POB_TO_PAPERDOLL.get(re.sub(r"^(Weapon \d)(?: Swap| Set 3)$", r"\1", str(pob_slot)))
 
 
+# The attribute lines under "Requirements:" of a copied item, which PoB2 reports as unread mods
+_REQUIREMENT_LINE_RE = re.compile(r"^(?:Str|Dex|Int|Level): \d+\b")
+
+
 def character_impact_from_pob(
     pob_calc: dict[str, Any] | None, matched_slot: str | None
 ) -> dict[str, Any] | None:
@@ -569,7 +573,7 @@ def character_impact_from_pob(
         "dps_after": round(dps_after, 1) if dps_after is not None else None,
         "dps_pct": None,
         # Mod lines PoB2 could not read: they are left out of the numbers above
-        "unsupported": [str(x) for x in (pob_calc.get("unsupported") or []) if x],
+        "unsupported": [str(x) for x in (pob_calc.get("unsupported") or []) if x and not _REQUIREMENT_LINE_RE.match(str(x))],
     }
     if dps_before and dps_after is not None and dps_before > 0:
         impact["dps_pct"] = round((dps_after - dps_before) / dps_before * 100.0, 1)

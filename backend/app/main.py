@@ -5,6 +5,7 @@ import base64
 import ctypes
 import hashlib
 import functools
+import itertools
 import json
 import logging
 import re
@@ -61,6 +62,7 @@ from app.pob_parser import (
     find_local_pob2_builds,
     import_local_pob2_xml,
     import_pob2_build,
+    main_skill_of,
     passives_in_use,
     read_build_xml,
     rebuild_build_from_xml,
@@ -113,7 +115,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="PoE 2 Live Build & Wiki Assistant API",
-    version="1.9.0",
+    version="1.9.1",
     lifespan=lifespan,
 )
 
@@ -375,22 +377,40 @@ class LocalizeGameTextRequest(BaseModel):
 
 @app.post("/api/i18n/localize")
 async def localize_game_text_endpoint(req: LocalizeGameTextRequest):
-    """Translate English PoE 2 item/skill names and stat lines using the game's own translation tables."""
-    from app.item_text_table import load_reverse_table
+    """Translate English PoE 2 names (items, skills, classes, passives) and stat lines with the game's own text."""
+    from app.item_text_table import (
+        load_gem_table,
+        load_passive_table,
+        load_reverse_table,
+        localize_class_name,
+        localize_item_name,
+    )
 
     rev = load_reverse_table(req.lang)
-    if not rev:
+    passives = load_passive_table(req.lang)
+    gems = load_gem_table(req.lang)
+    if not rev or not passives:
         return {"names": {}, "stats": {}}
 
     names_out: dict[str, str] = {}
     for name in dict.fromkeys(req.names[:400]):
-        localized = rev.localize_name(name)
+        # Exact official tables first so uniques, bases, gems and passives are never split as rare names.
+        localized = (
+            localize_class_name(req.lang, name)
+            or rev.localize_exact_name(name)
+            or (gems.localize_exact_name(name) if gems else None)
+            or passives.localize_name(name)
+            or localize_item_name(req.lang, name)
+            or rev.localize_name(name)
+        )
         if localized and localized != name:
             names_out[name] = localized
 
     stats_out: dict[str, str] = {}
     for stat in dict.fromkeys(req.stats[:600]):
         localized = rev.localize_stat(stat)
+        if not localized or localized == stat:
+            localized = passives.localize_stat(stat)
         if localized and localized != stat:
             stats_out[stat] = localized
 
@@ -980,7 +1000,14 @@ def _synced_title(title: str, old_env_title: str, env_title: str) -> str:
 @app.post("/api/pob/sync-local")
 async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
     try:
-        build = await import_local_pob2_xml(file_path=req.file_path)
+        open_session = (
+            session_store.get_session(req.session_id, include_messages=False, include_build=True)
+            if req.session_id
+            else None
+        )
+        build = await import_local_pob2_xml(
+            file_path=req.file_path, prefer_skill=main_skill_of((open_session or {}).get("loaded_build"))
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
@@ -1184,6 +1211,11 @@ def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -
                 build[meta_key] = stored[meta_key]
     if stored.get("pob_xml_path") and stored.get("url") == loaded_build.get("url"):
         build["pob_xml_path"] = stored["pob_xml_path"]
+        # Which skill the DPS is for comes with the snapshot, not from what the tab had open
+        for key in ("main_skill", "auto_main_skill"):
+            build.pop(key, None)
+            if stored.get(key):
+                build[key] = stored[key]
         if stored.get("local_item_names"):
             build.setdefault("local_item_names", stored["local_item_names"])
     # A tab opened before minion damage was read still sends 0 DPS
@@ -1569,8 +1601,11 @@ async def _translate_for_chat(item_text: str) -> dict[str, Any] | None:
         return None
 
 
-# PoB2 runs once per pasted item, so a chat message with many of them does not hold up the answer
-MAX_CHAT_COMPARISONS = 4
+# Every pasted item goes through PoB2 (about 10 ms each). The cap only stops a pasted stash tab;
+# the prompt names the items beyond it as not calculated.
+MAX_CHAT_COMPARISONS = 20
+# An item the game text table cannot translate costs an AI CLI run
+MAX_CHAT_TRANSLATIONS = 4
 
 
 async def _compare_items_for_chat(session_id: str, item_texts: list[str]) -> list[dict]:
@@ -1581,8 +1616,8 @@ async def _compare_items_for_chat(session_id: str, item_texts: list[str]) -> lis
     """
     cards = []
     texts = item_texts[:MAX_CHAT_COMPARISONS]
-    translations = await asyncio.gather(*(_translate_for_chat(text) for text in texts))
-    for text, translated in zip(texts, translations):
+    translations = await asyncio.gather(*(_translate_for_chat(text) for text in texts[:MAX_CHAT_TRANSLATIONS]))
+    for text, translated in itertools.zip_longest(texts, translations):
         try:
             first = await _compare_item(
                 OverlayCompareRequest(raw_text=text, session_id=session_id),

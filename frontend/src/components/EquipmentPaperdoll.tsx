@@ -2,7 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, GripVertical, Loader2, Shield, Sparkles, X } from "lucide-react";
-import { useLocalizedGameTexts } from "@/lib/i18n";
+import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
+import { errorText } from "@/lib/translate";
 import {
   AttachedBuildElement,
   BuildGuide,
@@ -88,6 +89,7 @@ function SlotBox({
 }: SlotBoxProps) {
   const ratings = useContext(RatingsContext);
   const locName = useContext(LocNameContext);
+  const { ts } = useI18n();
   const rating = item ? ratings[item.slot]?.rating : null;
   const selected = useContext(SelectedContext) === item?.slot;
   const socketInfo = item ? splitMods(item) : null;
@@ -116,7 +118,7 @@ function SlotBox({
           className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-px text-[8px] font-bold uppercase tracking-wide"
           style={ratingColors(rating)}
         >
-          {rating}
+          {ts(rating)}
         </span>
       )}
       {item ? (
@@ -128,7 +130,8 @@ function SlotBox({
                 return (
                   <RuneSocketPip
                     key={idx}
-                    rune={filled ? socketInfo.runes[idx] : undefined}
+                    rune={filled ? locName(socketInfo.runes[idx] ?? "") : undefined}
+                    accentOf={filled ? socketInfo.runes[idx] : undefined}
                     filled={filled}
                     size="sm"
                   />
@@ -140,7 +143,7 @@ function SlotBox({
           {item.icon_url ? (
             <img
               src={item.icon_url}
-              alt={item.name}
+              alt={locName(item.name)}
               className={`object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)] ${imgClass}`}
               loading="lazy"
             />
@@ -172,6 +175,7 @@ export default function EquipmentPaperdoll({
   variantIdx,
   onSelectElement,
 }: EquipmentPaperdollProps) {
+  const { t, ts } = useI18n();
   const [hovered, setHoveredItem] = useState<MobalyticsItem | null>(null);
   const [hoveredBox, setHoveredBox] = useState<DOMRect | null>(null);
   const [ratings, setRatings] = useState(NO_RATINGS);
@@ -210,7 +214,7 @@ export default function EquipmentPaperdoll({
       const changed = await change(sessionId);
       setGuide(changed && variantIdx > 0 ? await getBuildGuide(sessionId, variantIdx) : changed);
     } catch (err) {
-      setRatingError(err instanceof Error ? err.message : "Could not read the guide.");
+      setRatingError(errorText("err.guide", err));
     } finally {
       setGuideBusy(false);
     }
@@ -239,7 +243,7 @@ export default function EquipmentPaperdoll({
       if (request === requestRef.current) setRatings(Object.fromEntries(rated.map((r) => [r.slot, r])));
     } catch (err) {
       if (request === requestRef.current) {
-        setRatingError(err instanceof Error ? err.message : "Could not rate the items.");
+        setRatingError(errorText("err.rate", err));
       }
     } finally {
       if (request === requestRef.current) setRating(false);
@@ -260,7 +264,7 @@ export default function EquipmentPaperdoll({
   const advisedSet = advised ? weaponSetOf(advised.item.slot) : undefined;
 
   const allItemNames = useMemo(
-    () => [...items, ...(swapItems ?? [])].map((it) => it.name).filter(Boolean),
+    () => [...items, ...(swapItems ?? [])].flatMap((it) => [it.name, ...splitMods(it).runes]).filter(Boolean),
     [items, swapItems]
   );
   const { locName } = useLocalizedGameTexts(allItemNames, []);
@@ -271,19 +275,16 @@ export default function EquipmentPaperdoll({
     <LocNameContext.Provider value={locName}>
     <div className="flex flex-col items-center py-1.5 [overflow-anchor:none]">
       <div className="mb-2 flex flex-wrap items-center justify-center gap-2 text-[11px] text-[#9c8985]">
-        <span>
-          <span className="text-[#dfba78]">Click</span> an item for an upgrade suggestion, or{" "}
-          <span className="text-[#dfba78]">drag</span> it to the chat.
-        </span>
+        <span>{t("equip.hint")}</span>
         <button
           type="button"
           onClick={() => void rateItems()}
           disabled={rating || !sessionId}
           className="inline-flex items-center gap-1 rounded border border-[#5c4527] bg-[#18110a] px-2 py-0.5 text-[11px] font-medium text-[#dfba78] transition hover:border-[#dfba78] disabled:opacity-50"
-          title="Rate every equipped item with your installed Path of Building 2"
+          title={t("equip.rate_tip")}
         >
           {rating ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-          Rate my items
+          {t("equip.rate")}
         </button>
         <input
           ref={fileRef}
@@ -307,7 +308,7 @@ export default function EquipmentPaperdoll({
                   const stage = Number(e.target.value);
                   void changeGuide((sid) => setBuildGuideStage(sid, stage));
                 }}
-                aria-label="Guide stage"
+                aria-label={t("equip.guide_stage")}
                 title={guide.stages[guide.stage] ?? guide.name}
                 className="max-w-[180px] bg-[#0b080c] text-[#d9cdbf] focus:outline-none"
               >
@@ -326,8 +327,8 @@ export default function EquipmentPaperdoll({
               type="button"
               disabled={guideBusy}
               onClick={() => void changeGuide(deleteBuildGuide)}
-              aria-label="Remove guide"
-              title="Remove guide"
+              aria-label={t("equip.remove_guide")}
+              title={t("equip.remove_guide")}
               className="hover:text-[#f3e9dc]"
             >
               <X className="h-3.5 w-3.5" />
@@ -339,10 +340,10 @@ export default function EquipmentPaperdoll({
             onClick={() => fileRef.current?.click()}
             disabled={guideBusy || !sessionId}
             className="inline-flex items-center gap-1 rounded border border-[#5c4527] bg-[#18110a] px-2 py-0.5 text-[11px] font-medium text-[#dfba78] transition hover:border-[#dfba78] disabled:opacity-50"
-            title="A guide's .build file, or the .zip Mobalytics exports. Suggestions then also show what the guide wants."
+            title={t("equip.add_guide_tip")}
           >
             {guideBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <BookOpen className="h-3 w-3" />}
-            Add guide
+            {t("equip.add_guide")}
           </button>
         )}
       </div>
@@ -356,8 +357,8 @@ export default function EquipmentPaperdoll({
       <div className="w-full overflow-x-auto pb-0.5">
         <div ref={boardRef} className="relative mx-auto w-fit rounded-xl border border-[#2c1517] bg-[#0b080c]/90 px-4 py-3 shadow-[0_16px_50px_rgba(0,0,0,0.75)]">
         {filledSets.some(({ set }) => set > 1) && (
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] text-[#9c8985]" role="group" aria-label="Weapon set">
-            <span className="mr-0.5">Weapon set</span>
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] text-[#9c8985]" role="group" aria-label={t("equip.weapon_set")}>
+            <span className="mr-0.5">{t("equip.weapon_set")}</span>
             {WEAPON_SETS.filter((s) => s.set < 3 || filledSets.includes(s)).map(({ set, label }) => (
               <button
                 key={set}
@@ -367,7 +368,7 @@ export default function EquipmentPaperdoll({
                   setPickedSet(set);
                   setAdvised(null);
                 }}
-                title={`Show weapon set ${set}${set === activeWeaponSet ? " (PoB2 calculates with this set)" : ""}`}
+                title={`${t("equip.show_set", { n: set })}${set === activeWeaponSet ? ` (${t("equip.active_set")})` : ""}`}
                 className={`min-w-7 rounded border px-2 py-0.5 font-semibold transition ${
                   set === shownSet.set
                     ? "border-[#dfba78] bg-[#1e130b] text-[#f3dca4]"
@@ -384,7 +385,7 @@ export default function EquipmentPaperdoll({
           {/* Main Hand (col 1, rows 1-2) */}
           <SlotBox
             item={bySlot[`mainHand${shownSet.suffix}`]}
-            label="Main Hand"
+            label={ts("Main Hand")}
             className="col-start-1 row-start-1 row-span-2"
             onSelect={setAdvised}
             onHover={setHovered}
@@ -393,7 +394,7 @@ export default function EquipmentPaperdoll({
           {/* Helmet (col 3, row 1) */}
           <SlotBox
             item={bySlot.helmet}
-            label="Helmet"
+            label={ts("Helmet")}
             className="col-start-3 row-start-1"
             onSelect={setAdvised}
             onHover={setHovered}
@@ -402,7 +403,7 @@ export default function EquipmentPaperdoll({
           {/* Off Hand (col 5, rows 1-2) */}
           <SlotBox
             item={bySlot[`offHand${shownSet.suffix}`]}
-            label="Off Hand"
+            label={ts("Off Hand")}
             className="col-start-5 row-start-1 row-span-2"
             onSelect={setAdvised}
             onHover={setHovered}
@@ -411,7 +412,7 @@ export default function EquipmentPaperdoll({
           {/* Left Ring (col 2, row 2) */}
           <SlotBox
             item={bySlot.leftRing}
-            label="Ring"
+            label={ts("Ring")}
             className="col-start-2 row-start-2"
             onSelect={setAdvised}
             onHover={setHovered}
@@ -420,7 +421,7 @@ export default function EquipmentPaperdoll({
           {/* Body Armour (col 3, rows 2-3) */}
           <SlotBox
             item={bySlot.body}
-            label="Body Armour"
+            label={ts("Body Armour")}
             className="col-start-3 row-start-2 row-span-2"
             onSelect={setAdvised}
             onHover={setHovered}
@@ -430,7 +431,7 @@ export default function EquipmentPaperdoll({
           <div className="col-start-4 row-start-1 flex items-end">
             <SlotBox
               item={bySlot.amulet}
-              label="Amulet"
+              label={ts("Amulet")}
               className="h-[50px] w-full"
               onSelect={setAdvised}
               onHover={setHovered}
@@ -440,7 +441,7 @@ export default function EquipmentPaperdoll({
           {/* Right Ring (col 4, row 2) */}
           <SlotBox
             item={bySlot.rightRing}
-            label="Ring"
+            label={ts("Ring")}
             className="col-start-4 row-start-2"
             onSelect={setAdvised}
             onHover={setHovered}
@@ -450,7 +451,7 @@ export default function EquipmentPaperdoll({
           <div className="col-start-1 col-span-2 row-start-3 flex justify-end">
             <SlotBox
               item={bySlot.gloves}
-              label="Gloves"
+              label={ts("Gloves")}
               className="h-full w-[104px]"
               onSelect={setAdvised}
               onHover={setHovered}
@@ -461,7 +462,7 @@ export default function EquipmentPaperdoll({
           <div className="col-start-4 col-span-2 row-start-3 flex justify-start">
             <SlotBox
               item={bySlot.boots}
-              label="Boots"
+              label={ts("Boots")}
               className="h-full w-[104px]"
               onSelect={setAdvised}
               onHover={setHovered}
@@ -471,7 +472,7 @@ export default function EquipmentPaperdoll({
           {/* Belt (col 3, row 4) */}
           <SlotBox
             item={bySlot.belt}
-            label="Belt"
+            label={ts("Belt")}
             className="col-start-3 row-start-4"
             onSelect={setAdvised}
             onHover={setHovered}
@@ -482,35 +483,35 @@ export default function EquipmentPaperdoll({
         <div className="mt-2.5 flex items-end justify-center gap-2 border-t border-[#241316] pt-2.5">
           <SlotBox
             item={bySlot.flask1}
-            label="Flask 1"
+            label={ts("Flask 1")}
             className="h-[72px] w-[48px]"
             onSelect={setAdvised}
             onHover={setHovered}
           />
           <SlotBox
             item={bySlot.charm1}
-            label="Charm 1"
+            label={ts("Charm 1")}
             className="h-[46px] w-[48px]"
             onSelect={setAdvised}
             onHover={setHovered}
           />
           <SlotBox
             item={bySlot.charm2}
-            label="Charm 2"
+            label={ts("Charm 2")}
             className="h-[46px] w-[48px]"
             onSelect={setAdvised}
             onHover={setHovered}
           />
           <SlotBox
             item={bySlot.charm3}
-            label="Charm 3"
+            label={ts("Charm 3")}
             className="h-[46px] w-[48px]"
             onSelect={setAdvised}
             onHover={setHovered}
           />
           <SlotBox
             item={bySlot.flask2}
-            label="Flask 2"
+            label={ts("Flask 2")}
             className="h-[72px] w-[48px]"
             onSelect={setAdvised}
             onHover={setHovered}

@@ -324,7 +324,7 @@ class PobEngine:
         worker is retried once and then pauses the engine.
         """
         key = hashlib.sha1(build_xml.encode("utf-8")).hexdigest()
-        changes_build = payload.get("op") == "equip"
+        changes_build = payload.get("op") in ("equip", "damage_skill")
         changes_and_restores = payload.get("op") == "tree_apply"
         with self._lock:
             for attempt in range(2):
@@ -345,10 +345,12 @@ class PobEngine:
                     if changes_and_restores and result.get("restored"):
                         self._loaded_key = key
                     if result.get("ok"):
-                        if changes_build:
+                        if changes_build and result.get("changed") is False:
+                            self._loaded_key = key
+                        elif changes_build:
                             new_xml = result.get("xml")
                             if not isinstance(new_xml, str) or not new_xml:
-                                self._fail("item", "PoB2 returned no build after equipping the item")
+                                self._fail("item", "PoB2 returned no build after changing it")
                                 return None
                             # The worker re-loaded the build from this exact XML before answering
                             self._loaded_key = hashlib.sha1(new_xml.encode("utf-8")).hexdigest()
@@ -526,6 +528,18 @@ class PobEngine:
         return self._run_item_op(
             build_xml, {"op": "equip", "item": pob_safe_item_text(item_text), "slot": slot}, EQUIP_TIMEOUT_S, "equip"
         )
+
+    def pick_damage_skill(self, build_xml: str, prefer: str = "") -> dict[str, Any] | None:
+        """Select a skill that deals damage when ``build_xml``'s main skill deals none.
+
+        That is ``prefer`` (the skill used before) when it deals damage, else the one with the most DPS.
+
+        ``{"changed": False}`` when the main skill deals damage or no skill does, else also ``xml`` (the build
+        with the new selection), ``skill``, ``selected`` (the skill chosen in PoB2) and ``dps``. None on failure.
+        """
+        if not build_xml or not self.available():
+            return None
+        return self._run_item_op(build_xml, {"op": "damage_skill", "prefer": prefer}, SKILLS_TIMEOUT_S, "choose a damage skill for")
 
     def shutdown(self) -> None:
         with self._lock:

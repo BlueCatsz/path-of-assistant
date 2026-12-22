@@ -163,6 +163,34 @@ def _numbers(stats: dict) -> dict:
 
 
 @pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")
+def test_real_pob2_install_reports_resistances_the_build_ignores():
+    """Doryani's Prototype makes lightning resistance irrelevant, but only while it is worn."""
+    prototype = (
+        "Rarity: UNIQUE\nDoryani's Prototype\nScale Mail\n--------\n"
+        "Lightning Resistance does not affect Lightning damage taken"
+    )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding2>'
+        '<Build level="70" className="Warrior" ascendClassName="None" targetVersion="0_1" mainSocketGroup="1"/>'
+        "<Items/><Skills/><Tree/><Config/></PathOfBuilding2>"
+    )
+    engine = PobEngine()
+    try:
+        worn = engine.equip_item(xml, prototype, "Body Armour")
+        assert worn is not None, engine.last_error
+        assert engine.audit_items(worn["xml"])["base"]["IgnoredResists"] == ["LightningResist"]
+        # The rare that would replace it does not have the effect
+        assert engine.try_mods(worn["xml"], "Body Armour", [["+50 to maximum Life"]])[0]["IgnoredResists"] == []
+
+        immune = engine.equip_item(xml, "Rarity: RARE\nDusk Coil\nIron Ring\n--------\nChaos Inoculation", "Ring 1")
+        assert immune is not None, engine.last_error
+        audit = engine.audit_items(immune["xml"])
+        assert audit["base"]["IgnoredResists"] == ["ChaosResist"]
+    finally:
+        engine.shutdown()
+
+
+@pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")
 def test_real_pob2_install_equips_an_item_into_the_build():
     """equip_item returns a build XML that re-loads with the item in that slot, and the stats
     PoB2 calculates afterwards are the ones compare_item predicted for the same item and slot."""
@@ -547,7 +575,7 @@ def test_real_pob2_install_keeps_a_turkish_item_name_readable():
 
 
 @pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")
-def test_real_pob2_install_reports_resistances_the_build_ignores():
+def test_real_pob2_install_compares_with_ignored_resistances():
     """Doryani's Prototype makes lightning resistance irrelevant, but only while it is worn."""
     prototype = (
         "Rarity: UNIQUE\nDoryani's Prototype\nScale Mail\n--------\n"
@@ -574,5 +602,35 @@ def test_real_pob2_install_reports_resistances_the_build_ignores():
         swap = engine.compare_item(worn["xml"], plain)
         assert swap["base"]["IgnoredResists"] == ["LightningResist"]
         assert next(s for s in swap["slots"] if s["slot"] == "Body Armour")["stats"]["IgnoredResists"] == []
+    finally:
+        engine.shutdown()
+
+
+@pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")
+def test_real_pob2_install_compares_items_by_minion_dps():
+    """A build whose skill only summons: PoB2 keeps the damage in a separate minion output."""
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding2>'
+        '<Build level="70" className="Witch" ascendClassName="None" targetVersion="0_1" mainSocketGroup="1"/>'
+        '<Items/><Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1">'
+        '<Gem gemId="Metadata/Items/Gems/SkillGemSkeletalArsonist" skillId="SummonSkeletalArsonistsPlayer" '
+        'nameSpec="Skeletal Arsonist" level="15" quality="0" enabled="true" count="1"/>'
+        "</Skill></SkillSet></Skills><Tree/><Config/></PathOfBuilding2>"
+    )
+    sceptre = "Rarity: RARE\nDoom Song\nRattling Sceptre\n--------\nMinions deal 50% increased Damage"
+    engine = PobEngine()
+    try:
+        result = engine.compare_item(xml, sceptre)
+        assert result is not None, engine.last_error
+        assert result["dps_stat"] == "MinionDPS" and not result["base"].get("CombinedDPS")
+        impact = character_impact_from_pob(result, "mainHand")
+        assert impact["dps_label"] == "Minion DPS" and impact["dps_after"] > impact["dps_before"] > 0
+
+        worn = engine.equip_item(xml, sceptre, "Weapon 1")
+        assert worn is not None and worn["dps_stat"] == "MinionDPS"
+        audit = engine.audit_items(worn["xml"])
+        assert audit["dps_stat"] == "MinionDPS"
+        assert audit["base"]["MinionDPS"] == pytest.approx(impact["dps_after"], abs=0.1)
+        assert audit["slots"][0]["without"]["MinionDPS"] == pytest.approx(impact["dps_before"], abs=0.1)
     finally:
         engine.shutdown()

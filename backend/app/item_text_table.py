@@ -399,6 +399,34 @@ UI_LANG_TO_TABLE: dict[str, str] = {
 _ROMAN_TIER_RE = re.compile(r"^(.+?)\s+(I{1,3}|IV|V)$")
 
 
+_ROLL_RANGE_RE = re.compile(r"\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)")
+
+
+def _apply_templates_with_ranges(templates: list[_Template], body: str) -> str | None:
+    """Apply reverse stat templates, also when numbers are roll ranges like '+(9-11)% to all Elemental Resistances'."""
+    for tpl in templates:
+        translated = tpl.apply(body)
+        if translated:
+            return translated
+    if "(" not in body or not _ROLL_RANGE_RE.search(body):
+        return None
+    saved: list[tuple[str, str]] = []
+
+    def _mask(match: re.Match) -> str:
+        token = str(990001 + len(saved))
+        saved.append((token, match.group(0)))
+        return token
+
+    probed = _ROLL_RANGE_RE.sub(_mask, body)
+    for tpl in templates:
+        translated = tpl.apply(probed)
+        if translated:
+            for token, raw_range in saved:
+                translated = translated.replace(token, raw_range, 1)
+            return translated
+    return None
+
+
 class ReverseItemTextTable:
     """Translate English PoE 2 game text (item mods, passive stats, base types, skills, runes)
     into the official localized text from ``data/item_text_<language>.json``."""
@@ -422,12 +450,16 @@ class ReverseItemTextTable:
             for local, en in (data.get("labels") or {}).items()
             if local and en
         }
+        # PoB2 writes "Evasion: 223" where the game client writes "Evasion Rating: 223"
+        if "evasion rating" in self.labels and "evasion" not in self.labels:
+            self.labels["evasion"] = self.labels["evasion rating"]
         self._stat_cache: dict[str, str] = {}
 
-    def localize_name(self, name: str) -> str:
+    def localize_exact_name(self, name: str) -> str | None:
+        """Official unique, base, item class, rune or gem name (including Roman tiers), without comma splitting."""
         clean = (name or "").strip()
         if not clean:
-            return name
+            return None
         hit = self.names.get(clean.lower())
         if hit:
             return hit
@@ -437,6 +469,15 @@ class ReverseItemTextTable:
             base_hit = self.names.get(m.group(1).strip().lower())
             if base_hit:
                 return f"{base_hit} {m.group(2)}"
+        return None
+
+    def localize_name(self, name: str) -> str:
+        clean = (name or "").strip()
+        if not clean:
+            return name
+        exact = self.localize_exact_name(clean)
+        if exact:
+            return exact
         # "Rare Name, Base Type" -> localize the base type part
         if ", " in clean:
             head, tail = clean.rsplit(", ", 1)
@@ -457,20 +498,18 @@ class ReverseItemTextTable:
         body = body.strip()
         result: str | None = None
 
-        # 1. Try "Label: value" property lines (e.g. "Quality: +20%", "Physical Damage: 40-80")
+        # 1. Try "Label: value" property lines (e.g. "Quality: +20%", "Bonded: +40 to maximum Life")
         lm = _LABEL_LINE_RE.match(body)
         if lm:
             lbl_local = self.labels.get(lm.group(1).strip().lower())
             if lbl_local:
-                result = f"{lbl_local}: {lm.group(2)}"
+                val = lm.group(2)
+                val_local = self.localize_stat(val) if any(ch.isalpha() for ch in val) else val
+                result = f"{lbl_local}: {val_local}"
 
-        # 2. Try official stat_descriptions.csd templates
+        # 2. Try official stat_descriptions.csd templates (including roll ranges like "(9-11)")
         if result is None:
-            for tpl in self.templates:
-                translated = tpl.apply(body)
-                if translated:
-                    result = translated
-                    break
+            result = _apply_templates_with_ranges(self.templates, body)
 
         final = (result + tags) if result else line
         if len(self._stat_cache) < 8192:
@@ -516,12 +555,7 @@ class PassiveLocalizationTable:
         cached = self._stat_cache.get(clean)
         if cached is not None:
             return cached
-        result: str | None = None
-        for tpl in self.templates:
-            translated = tpl.apply(clean)
-            if translated:
-                result = translated
-                break
+        result = _apply_templates_with_ranges(self.templates, clean)
         if result is None and self.fallback is not None:
             result = self.fallback.localize_stat(clean)
         final = result or line
@@ -556,6 +590,91 @@ def load_passive_table(ui_lang: str) -> PassiveLocalizationTable | None:
     )
 
 
+@lru_cache(maxsize=1)
+def _load_class_text_file() -> dict[str, dict[str, str]]:
+    path = DATA_DIR / "class_text.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def localize_class_name(ui_lang: str, name: str) -> str | None:
+    """Official name of a character class or ascendancy, None when it is not one or is the same."""
+    return _load_class_text_file().get((ui_lang or "").strip(), {}).get((name or "").strip())
+
+
+@lru_cache(maxsize=1)
+def _load_name_text_file() -> dict[str, dict[str, Any]]:
+    path = DATA_DIR / "name_text.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+_NAME_VARIANT_RE = re.compile(r"<(?:el)?if:(\w+)>\{([^}]*)\}|<else>\{([^}]*)\}")
+
+
+def _name_variant(text: str, form: str) -> str:
+    """The variant of '<if:MS>{Sonniger}<elif:FS>{Sonnige}' for a grammatical form ('M', 'FS', 'MP', ...)."""
+    variants = {m[1] or "else": m[2] if m[1] else m[3] for m in _NAME_VARIANT_RE.finditer(text)}
+    if not variants:
+        return text
+    full = form if len(form) != 1 and form else f"{form or 'M'}S"
+    for key in (full, "else", f"M{full[-1]}", "MS"):
+        if variants.get(key) not in (None, "NONEXISTENT"):
+            return variants[key]
+    return ""
+
+
+def localize_generated_name(ui_lang: str, name: str) -> str | None:
+    """A rare ('Honour Brow') or magic ('Sunny Topaz Charm of the Continuous') item name, put together
+    from the game's own words and name formats. None when any part of it is not in the game's tables."""
+    table = _load_name_text_file().get((ui_lang or "").strip())
+    words = (name or "").split()
+    if not table or len(words) < 2 or len(words) > 12:
+        return None
+
+    def join(fmt: str, *parts: str) -> str | None:
+        if not all(part.strip() for part in parts):
+            return None
+        return " ".join(table["formats"][fmt].format(*parts).split())
+
+    for i in range(1, len(words)):
+        first, second = table["first"].get(" ".join(words[:i])), table["second"].get(" ".join(words[i:]))
+        if first and second:
+            return join("rare", _name_variant(first, second[1]), _name_variant(second[0], second[1]))
+
+    for size in range(len(words) - 1, 0, -1):
+        for start in range(len(words) - size + 1):
+            base = table["bases"].get(" ".join(words[start:start + size]))
+            if not base:
+                continue
+            before, after = " ".join(words[:start]), " ".join(words[start + size:])
+            prefix, suffix = table["prefixes"].get(before), table["suffixes"].get(after)
+            if (before and not prefix) or (after and not suffix):
+                continue
+            text, form = base
+            if after and "<if:possessive>" in text:
+                form_text = _name_variant(text, "possessive")
+            else:
+                form_text = _name_variant(text, form)
+            parts = [form_text, *(_name_variant(part, form) for part in (prefix, suffix) if part)]
+            return join("both" if prefix and suffix else "prefix" if prefix else "suffix", *parts)
+    return None
+
+
+def localize_item_name(ui_lang: str, name: str) -> str | None:
+    """`localize_generated_name`, also for 'Rapture Nails, Shortbow' (rare name and base type)."""
+    head, comma, tail = (name or "").rpartition(", ")
+    if comma:
+        table = _load_name_text_file().get((ui_lang or "").strip()) or {"bases": {}}
+        base, rare = table["bases"].get(tail), localize_generated_name(ui_lang, head)
+        return f"{rare}, {_name_variant(*base)}" if base and rare else None
+    return localize_generated_name(ui_lang, name)
+
+
 class GemLocalizationTable:
     """Official PoE 2 localized gem names, descriptions (ActiveSkills + GemEffects), and skill/gem stat templates."""
 
@@ -578,7 +697,8 @@ class GemLocalizationTable:
         self.fallback = fallback
         self._stat_cache: dict[str, str] = {}
 
-    def localize_name(self, name: str) -> str | None:
+    def localize_exact_name(self, name: str) -> str | None:
+        """Official gem name (including Roman tiers) from gem_text.json without falling back to comma splitting."""
         clean = (name or "").strip()
         if not clean:
             return None
@@ -591,6 +711,15 @@ class GemLocalizationTable:
             base_hit = self.names.get(base) or self.names_lower.get(base.lower())
             if base_hit:
                 return f"{base_hit} {m.group(2)}"
+        return None
+
+    def localize_name(self, name: str) -> str | None:
+        clean = (name or "").strip()
+        if not clean:
+            return None
+        exact = self.localize_exact_name(clean)
+        if exact:
+            return exact
         if self.fallback is not None:
             fb = self.fallback.localize_name(clean)
             if fb and fb != clean:
@@ -614,12 +743,7 @@ class GemLocalizationTable:
         cached = self._stat_cache.get(clean)
         if cached is not None:
             return cached
-        result: str | None = None
-        for tpl in self.templates:
-            translated = tpl.apply(clean)
-            if translated:
-                result = translated
-                break
+        result = _apply_templates_with_ranges(self.templates, clean)
         if result is None and self.fallback is not None:
             result = self.fallback.localize_stat(clean)
         final = result or line

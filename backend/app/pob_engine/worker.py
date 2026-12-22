@@ -209,6 +209,8 @@ def main() -> int:
             elif op == "equip":
                 arg = json.dumps({"item": str(req.get("item") or ""), "slot": str(req.get("slot") or "")})
                 _reply(json.loads(lua.call("poa_equip", arg)))
+            elif op == "damage_skill":
+                _reply(json.loads(lua.call("poa_damage_skill", json.dumps({"prefer": str(req.get("prefer") or "")}))))
             elif op == "audit":
                 _reply(json.loads(lua.call("poa_audit", "")))
             elif op == "gems":

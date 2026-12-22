@@ -717,6 +717,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
         "pob_stats": pob_stats,
         "pob_config": pob_config,
         "pob_character": pob_character,
+        "main_skill": main_skill_name(root),
         "variants": [
             {
                 "id": "pob-main",
@@ -997,14 +998,12 @@ def _xml_matches_build(xml_text: str, loaded_build: dict[str, Any]) -> bool:
         return False
     saved = _parse_pob_player_stats(build_el)
     known = loaded_build.get("pob_stats") or {}
-    # Builds imported before minion damage was read have the character's own DPS (0) as their DPS
-    before_minions = "minion_dps" not in (known.get("offence") or {})
 
     def _key(stats: dict[str, Any]) -> tuple[Any, Any]:
         offence = stats.get("offence") or {}
-        by_minions = before_minions and offence.get("dps_source") == "MinionDPS"
         return (
-            0 if by_minions else offence.get("dps"),
+            # The character's own damage: older imports have no minion damage
+            0 if offence.get("dps_source") == "MinionDPS" else offence.get("dps") or 0,
             (stats.get("defence") or {}).get("life"),
         )
 
@@ -1179,8 +1178,66 @@ def find_local_pob2_builds() -> list[dict[str, Any]]:
     return found
 
 
-async def import_local_pob2_xml(file_path: str | None = None) -> dict[str, Any]:
-    """Read and parse the latest (or specified) local PoB2 XML build file with full wiki icon enrichment."""
+def main_skill_name(root: ET.Element) -> str:
+    """The skill PoB2 has selected as the main skill (what all its DPS numbers are about), "" when unknown."""
+    build_el, skills_el = root.find("Build"), root.find("Skills")
+    if build_el is None or skills_el is None:
+        return ""
+    sets = skills_el.findall("SkillSet")
+    active = skills_el.attrib.get("activeSkillSet")
+    parent = next((ss for ss in sets if active and ss.attrib.get("id") == active), sets[0] if sets else skills_el)
+    groups, index = parent.findall("Skill"), _to_number(build_el.attrib.get("mainSocketGroup"))
+    if not isinstance(index, int) or not 1 <= index <= len(groups):
+        return ""
+    gem = groups[index - 1].find("Gem")
+    if gem is None:
+        return ""
+    return (gem.attrib.get("nameSpec") or "").strip() or _skill_display_name(gem.attrib.get("skillId") or "")
+
+
+def main_skill_of(loaded_build: dict[str, Any] | None) -> str:
+    """``main_skill_name`` of a session's build, also for one imported before ``main_skill`` was stored."""
+    if not loaded_build:
+        return ""
+    if "main_skill" in loaded_build:
+        return str(loaded_build["main_skill"] or "")
+    try:
+        return main_skill_name(ET.fromstring(read_build_xml(loaded_build) or ""))
+    except ET.ParseError:
+        return ""
+
+
+def _with_damage_skill(xml_text: str, source_url: str, prefer: str = "") -> tuple[str, dict[str, Any]]:
+    """Parse an import; when its main skill deals no damage, let PoB2 calculate with one that does:
+    ``prefer`` (the skill used before) or else the one that deals the most.
+
+    Someone who last looked at Wind Dancer or an aura in PoB2 saves that as the main skill, and then no
+    item or passive changes any DPS. Only the app's copy changes, never the PoB2 save. ``auto_main_skill``
+    names both skills, so the app can say so. The import is kept as it is when PoB2 cannot help.
+    """
+    from app.pob_engine import pob_engine
+
+    parsed = parse_pob_xml(xml_text, source_url=source_url)
+    offence = (parsed.get("pob_stats") or {}).get("offence") or {}
+    # An average hit alone (a herald) is no DPS: every comparison would still be 0 to 0
+    if offence.get("dps") and offence.get("dps_source") != "AverageDamage":
+        return xml_text, parsed
+    picked = pob_engine.pick_damage_skill(xml_text, prefer)
+    if not picked or not picked.get("changed"):
+        return xml_text, parsed
+    try:
+        changed = parse_pob_xml(picked["xml"], source_url=source_url)
+    except ValueError:
+        return xml_text, parsed
+    changed["auto_main_skill"] = {"skill": picked.get("skill") or "", "selected": picked.get("selected") or ""}
+    return picked["xml"], changed
+
+
+async def import_local_pob2_xml(file_path: str | None = None, prefer_skill: str = "") -> dict[str, Any]:
+    """Read and parse the latest (or specified) local PoB2 XML build file with full wiki icon enrichment.
+
+    ``prefer_skill``: the main skill used so far, for a save whose own main skill deals no damage.
+    """
     local_builds = find_local_pob2_builds()
     if not local_builds:
         if sys.platform == "win32":
@@ -1203,7 +1260,7 @@ async def import_local_pob2_xml(file_path: str | None = None) -> dict[str, Any]:
         chosen = match
 
     xml_text = Path(chosen["path"]).read_text(encoding="utf-8", errors="replace")
-    parsed = parse_pob_xml(xml_text, source_url=f"pob2-local://{chosen['name']}")
+    xml_text, parsed = await asyncio.to_thread(_with_damage_skill, xml_text, f"pob2-local://{chosen['name']}", prefer_skill)
     parsed["local_file"] = chosen["path"]
     # Snapshot the XML so PoB2 calcs match this import even after the file is re-saved
     parsed["pob_xml_path"] = cache_build_xml(xml_text)
@@ -1214,7 +1271,7 @@ async def import_local_pob2_xml(file_path: str | None = None) -> dict[str, Any]:
 # Longest a local equip waits for the wiki icon of the new item before going on without it
 LOCAL_CHANGE_ICON_TIMEOUT_S = 4.0
 # Session-build keys that are not derived from the XML and survive a local change
-_CARRIED_BUILD_KEYS = ("url", "title", "author", "local_file", "pob_character")
+_CARRIED_BUILD_KEYS = ("url", "title", "author", "local_file", "pob_character", "auto_main_skill")
 
 
 async def rebuild_build_from_xml(xml_text: str, previous: dict[str, Any]) -> dict[str, Any]:
@@ -1263,8 +1320,7 @@ async def rebuild_build_from_xml(xml_text: str, previous: dict[str, Any]) -> dic
 
 async def import_pob2_build(code_or_url: str) -> dict[str, Any]:
     raw_code, source_url = await _resolve_raw_code(code_or_url)
-    xml_text = decode_pob_xml(raw_code)
-    parsed = parse_pob_xml(xml_text, source_url=source_url)
+    xml_text, parsed = await asyncio.to_thread(_with_damage_skill, decode_pob_xml(raw_code), source_url)
     parsed["pob_xml_path"] = cache_build_xml(xml_text)
     await _enrich_pob_icons(parsed)
     return parsed
