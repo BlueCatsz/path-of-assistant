@@ -24,7 +24,10 @@ _VALUE = r"[+-]?\d+(?:\.\d+)?(?:\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\))?"
 _PLACEHOLDER_RE = re.compile(r"\{(\d*)(?::([^}]*))?\}")
 _LABEL_LINE_RE = re.compile(r"^([^:：]+)[:：]\s*(.*)$")
 _WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
-_CJK_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]")
+# Korean is the one CJK language that puts spaces between words, so its labels and base types are
+# matched as whole words, never cut out of a longer one
+_HANGUL_RE = re.compile(r"[\uac00-\ud7a3]")
 CJK_LANGUAGES = frozenset({"traditional_chinese", "simplified_chinese", "chinese", "japanese", "korean"})
 # Tags the client appends to a mod line. They are printed in English on the Turkish client too
 # (like '(augmented)' on the property lines), so only these English spellings are recognised.
@@ -32,13 +35,22 @@ MOD_TAGS = ("implicit", "rune", "enchant", "fractured", "desecrated", "crafted",
 _TRAILING_TAGS_RE = re.compile(r"((?:\s*\((?:%s)\))+)\s*$" % "|".join(MOD_TAGS), re.IGNORECASE)
 # The advanced copy ends a fixed mod with '— Unscalable Value', in the client's language
 # (Spanish: '— Valor fijo', Traditional Chinese: '— 無法變動的值', French: '— Valeur fixe',
-# Portuguese: '— Valor não escalável', Japanese: '— スケールできない値')
+# Portuguese: '— Valor não escalável', Japanese: '— スケールできない値', Korean: '— 변경이 불가능한 값')
 _UNSCALABLE_RE = re.compile(
-    r"\s+[—-]\s+(?:Unscalable Value|Ölçeklenemeyen Değer|Valor fijo|無法變動的值|Valeur fixe|Valor não escalável|スケールできない値)\s*$",
+    r"\s+[—-]\s+(?:Unscalable Value|Ölçeklenemeyen Değer|Valor fijo|無法變動的值|Valeur fixe|Valor não escalável|スケールできない値|변경이 불가능한 값)\s*$",
     re.IGNORECASE,
 )
 _TRAILING_PAREN_RE = re.compile(r"(?:\s*[(\uFF08][^()\uFF08\uFF09]+[)\uFF09])+\s*$")
 _UNSCALABLE_ENGLISH = " — Unscalable Value"
+# '154 (word)', '6.50% (word)', '60-110 (word)': a tag after a displayed number. The game files do not
+# say how each client spells '(augmented)', so an unknown word there is dropped, not a reason to fail.
+_VALUE_TAG_RE = re.compile(r"^([+-]?\d[\d.,]*(?:-\d[\d.,]*)?%?)\s*[(\uFF08][^()\uFF08\uFF09\d]+[)\uFF09]$")
+# Not 'Elemental Damage': its tag names the element
+_TAGGED_PROPERTIES = frozenset({
+    "Quality", "Armour", "Evasion Rating", "Energy Shield", "Runic Ward", "Block chance", "Spirit",
+    "Physical Damage", "Fire Damage", "Cold Damage", "Lightning Damage", "Chaos Damage",
+    "Critical Hit Chance", "Attacks per Second", "Reload Time",
+})
 # 'Attacks per Second: 1,29': a decimal comma has one or two digits after it, a thousands separator three
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d{1,2}(?!\d))")
 
@@ -160,7 +172,7 @@ class ItemTextTable:
             ((_lower_same_length(k), v) for k, v in data.get("base_types", {}).items()), key=lambda kv: -len(kv[0])
         )
         self._cjk_labels_by_length = sorted(
-            ((k, v) for k, v in self.labels.items() if _CJK_RE.search(k)), key=lambda kv: -len(kv[0])
+            ((k, v) for k, v in self.labels.items() if _CJK_RE.search(k) and not _HANGUL_RE.search(k)), key=lambda kv: -len(kv[0])
         )
 
     # -- pieces ---------------------------------------------------------------------------
@@ -246,6 +258,11 @@ class ItemTextTable:
             min_len = 2 if _CJK_RE.search(loc) else 4
             if len(loc) >= min_len and loc in low:
                 start = low.index(loc)
+                if _HANGUL_RE.search(loc):
+                    whole = re.search(rf"(?<!\S){re.escape(loc)}(?!\S)", low)
+                    if whole is None:
+                        continue
+                    start = whole.start()
                 return line[:start] + en + line[start + len(loc):], True
         return line, False
 
@@ -261,6 +278,10 @@ class ItemTextTable:
                 line = raw.strip()
                 if not line:
                     continue
+                if lines and lines[-1].is_name and _HANGUL_RE.search(lines[-1].source):
+                    # A second name line: the first is a rare or unique name, so a gem or base type
+                    # word inside it ('절망 고리') is no base type
+                    self._undo_partial_name(lines[-1])
                 m = _LABEL_LINE_RE.match(line)
                 label = self.labels.get(m.group(1).strip().lower()) if m else None
                 if idx == 0 and m and label in ("Item Class", "Rarity"):
@@ -279,6 +300,8 @@ class ItemTextTable:
                 if m and label:
                     # 'Sockets: S S' has the same letters in every language
                     value = m.group(2) if label == "Sockets" else self.words_in(m.group(2))
+                    if value is None and label in _TAGGED_PROPERTIES and (tagged := _VALUE_TAG_RE.match(m.group(2))):
+                        value = tagged.group(1)
                     known = value is not None
                     value = _DECIMAL_COMMA_RE.sub(".", m.group(2) if value is None else value)
                     lines.append(TranslatedLine(line, f"{label}: {value}".rstrip(), known))
@@ -292,6 +315,11 @@ class ItemTextTable:
         if rarity == "Unique" and mods_seen:
             self._mark_flavour_text(sections)
         return sections
+
+    def _undo_partial_name(self, name: TranslatedLine) -> None:
+        low = name.source.lower()
+        if low not in self.base_types and low not in self.words:
+            name.text, name.known, name.is_base = name.source, False, False
 
     @staticmethod
     def _mark_flavour_text(sections: list[list[TranslatedLine]]) -> None:
@@ -362,6 +390,7 @@ UI_LANG_TO_TABLE: dict[str, str] = {
     "es": "spanish",
     "pt": "portuguese",
     "ja": "japanese",
+    "ko": "korean",
     "zh-tw": "traditional_chinese",
     "de": "german",
     "ru": "russian",

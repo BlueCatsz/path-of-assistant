@@ -1,4 +1,4 @@
-import { TreeLayoutData, TreeLayoutNode, getPassiveTreeLayout } from "./api";
+import { PassivePlan, TreeLayoutData, TreeLayoutNode, getPassiveTreeLayout } from "./api";
 
 /** "neutral": not allocated, and the text does not clearly say to take it. */
 export type PassiveNodeAction = "add" | "remove" | "allocated" | "neutral";
@@ -329,11 +329,22 @@ export function resolveMatchedNodeWithAction(
   sectionIntent: SectionIntent,
   allocatedIds?: ReadonlySet<string>,
   allocatedDistances?: ReadonlyMap<string, number>,
-  inEmphasis = false
+  inEmphasis = false,
+  plan?: PassivePlan | null
 ): { node: TreeLayoutNode; nodes: TreeLayoutNode[]; action: PassiveNodeAction } | null {
   const candidates = lookup.byLowerName.get(matchedText.toLowerCase());
   if (!candidates || candidates.length === 0) return null;
   if (!looksLikeName(matchedText, candidates[0].n.trim(), inEmphasis)) return null;
+
+  // The answer came with PoB2's plan: that says what to take and refund, whatever the reply's language
+  if (plan) {
+    const inPlan = (list: { id: string }[], allocated: boolean) =>
+      candidates.filter((c) => Boolean(allocatedIds?.has(c.id)) === allocated && list.some((n) => n.id === c.id));
+    const take = inPlan(plan.add, false);
+    const refund = inPlan(plan.remove, true);
+    if (take.length > 0 && refund.length === 0) return { node: take[0], nodes: take, action: "add" };
+    if (refund.length > 0 && take.length === 0) return { node: refund[0], nodes: refund, action: "remove" };
+  }
 
   const isLandmark = LANDMARK_AFTER_RE.test(afterText) || LANDMARK_BEFORE_RE.test(beforeText);
   const intent = isLandmark ? "neutral" : localIntent(beforeText, afterText) ?? sectionIntent;

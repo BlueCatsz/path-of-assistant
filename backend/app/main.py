@@ -24,11 +24,12 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator, ValidationError
 
-from app.agent import stream_poe2_chat
+from app.agent import active_quota_cooldowns, stream_poe2_chat
 from app.app_settings import apply_saved_cli_choices, router as app_settings_router
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
 from app.cache import cache
 from app.cli_models import list_cli_models
+from app.cli_quota import cli_quota
 from app.config import CliProvider, get_settings
 from app.item_compare import (
     SLOT_LABELS,
@@ -110,7 +111,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="PoE 2 Live Build & Wiki Assistant API",
-    version="1.8.8",
+    version="1.9.0",
     lifespan=lifespan,
 )
 
@@ -303,6 +304,28 @@ async def health():
 async def list_models_endpoint(cli: CliProvider):
     """Models to choose from for one CLI; empty when it cannot list them."""
     return {"models": await asyncio.to_thread(list_cli_models, cli)}
+
+
+@app.get("/api/usage")
+async def cli_usage_endpoint():
+    """AI requests made through this app, and the models waiting for their quota to reset."""
+    return {"requests": session_store.cli_request_counts(), "cooldowns": active_quota_cooldowns()}
+
+
+@app.delete("/api/usage")
+async def clear_cli_usage_endpoint():
+    session_store.clear_cli_requests()
+    return {"cleared": True}
+
+
+@app.get("/api/usage/quota")
+async def cli_quota_endpoint(cli: CliProvider):
+    """What the CLI says is left of the account's quota (takes seconds).
+
+    No groups when it cannot say; ``unavailable`` when it normally can but the reading failed.
+    """
+    groups = await asyncio.to_thread(cli_quota, cli)
+    return {"groups": groups or [], "unavailable": groups is None}
 
 
 class LocalizeGameTextRequest(BaseModel):

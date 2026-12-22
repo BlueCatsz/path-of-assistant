@@ -144,32 +144,60 @@ _RESET_IN_RE = re.compile(
 )
 DEFAULT_QUOTA_COOLDOWN_S = 30 * 60
 MAX_QUOTA_COOLDOWN_S = 7 * 24 * 3600
-# (provider, model) -> time.monotonic() deadline; only consulted when a fallback CLI is configured
-_quota_cooldowns: dict[tuple[str, str], float] = {}
+# (provider, model) -> (time.monotonic() deadline, whether the CLI itself gave the reset time).
+# Turns only consult it when a fallback CLI is configured; the Settings dialog always shows it.
+_quota_cooldowns: dict[tuple[str, str], tuple[float, bool]] = {}
 
 
 def _is_quota_error(message: str | None) -> bool:
     return bool(message and _QUOTA_ERROR_RE.search(message))
 
 
-def _quota_cooldown_seconds(message: str | None) -> float:
-    """Use the CLI's own "Resets in 62h52m14s" hint when present, else a short default."""
+def _reset_hint_seconds(message: str | None) -> float | None:
+    """The CLI's own "Resets in 62h52m14s" hint, when the error has one."""
     m = _RESET_IN_RE.search(message or "")
     if m and any(m.groups()):
         h, mi, sec = (int(x or 0) for x in m.groups())
         total = h * 3600 + mi * 60 + sec
         if total > 0:
             return float(min(total, MAX_QUOTA_COOLDOWN_S))
-    return float(DEFAULT_QUOTA_COOLDOWN_S)
+    return None
+
+
+def _quota_cooldown_seconds(message: str | None) -> float:
+    """Use the CLI's reset hint when present, else a short default."""
+    return _reset_hint_seconds(message) or float(DEFAULT_QUOTA_COOLDOWN_S)
 
 
 def _mark_quota_cooldown(provider: str, model: str, message: str | None) -> None:
-    _quota_cooldowns[(provider, model or "")] = time.monotonic() + _quota_cooldown_seconds(message)
+    _quota_cooldowns[(provider, model or "")] = (
+        time.monotonic() + _quota_cooldown_seconds(message),
+        _reset_hint_seconds(message) is not None,
+    )
 
 
 def _quota_cooldown_left(provider: str, model: str) -> float:
-    deadline = _quota_cooldowns.get((provider, model or ""), 0.0)
+    deadline, _exact = _quota_cooldowns.get((provider, model or ""), (0.0, False))
     return max(0.0, deadline - time.monotonic())
+
+
+def active_quota_cooldowns() -> list[dict[str, Any]]:
+    """Models whose last request hit a quota that has not reset yet, soonest reset first."""
+    active = [
+        {"provider": provider, "model": model, "seconds_left": round(left), "estimated": not exact}
+        for (provider, model), (_deadline, exact) in list(_quota_cooldowns.items())
+        if (left := _quota_cooldown_left(provider, model)) > 0
+    ]
+    return sorted(active, key=lambda c: c["seconds_left"])
+
+
+def _note_answered_request(provider: str, model: str) -> None:
+    """Count an answered request for the usage panel; the model evidently has quota again."""
+    _quota_cooldowns.pop((provider, model or ""), None)
+    try:
+        session_store.record_cli_request(provider, model or "")
+    except Exception:  # statistics must never cost the user their answer
+        logger.warning("Could not record CLI usage", exc_info=True)
 
 
 def _format_duration(seconds: float) -> str:
@@ -1301,6 +1329,8 @@ _SPANISH_WORDS_RE = re.compile(
 # CJK Unified Ideographs without Japanese Kana reliably indicates Chinese; Kana indicates Japanese.
 _CJK_CHARS_RE = re.compile(r"[\u4e00-\u9fff]")
 _KANA_CHARS_RE = re.compile(r"[\u3040-\u30ff]")
+# Hangul syllables, plus single letters ('ㅇㅇ', 'ㅋㅋ') and the decomposed form macOS produces
+_HANGUL_CHARS_RE = re.compile(r"[\uac00-\ud7a3\u3131-\u318e\u1100-\u11ff]")
 _PORTUGUESE_CHARS_RE = re.compile(r"[ãõÃÕ]")
 _PORTUGUESE_WORDS_RE = re.compile(
     r"\b(ol[aá]|obrigado|obrigada|voc[eê]|quais|preciso|quero|posso|tenho|melhor|dano|"
@@ -1320,6 +1350,10 @@ _FRENCH_WORDS_RE = re.compile(
 
 def _looks_japanese(text: str) -> bool:
     return bool(_KANA_CHARS_RE.search(text or ""))
+
+
+def _looks_korean(text: str) -> bool:
+    return bool(_HANGUL_CHARS_RE.search(text or ""))
 
 
 def _looks_chinese(text: str) -> bool:
@@ -1357,6 +1391,11 @@ def _language_directive(latest_user_text: str) -> str:
     if _looks_japanese(latest_user_text):
         return (
             "IMPORTANT: The user wrote in Japanese. Write your entire answer in Japanese. "
+            "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
+        )
+    if _looks_korean(latest_user_text):
+        return (
+            "IMPORTANT: The user wrote in Korean. Write your entire answer in Korean. "
             "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
         )
     if _looks_chinese(latest_user_text):
@@ -2876,6 +2915,7 @@ async def _stream_cli_attempt(
             full_resp_text = ev.get("response") or ""
             state["response"] = full_resp_text
             state["usage"] = ev.get("usage") or {}
+            _note_answered_request(provider, model)
             if not ev.get("streamed_any_delta") and full_resp_text:
                 collected_tokens.append(full_resp_text)
                 yield {"type": "token", "text": full_resp_text}

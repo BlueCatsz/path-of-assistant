@@ -715,14 +715,46 @@ export default function PassiveTreeCanvas({
     return best;
   };
 
-  const handleWheel = (e: React.WheelEvent) => {
+  const updateHover = (clientX: number, clientY: number) => {
+    const nearest = findNearestNode(clientX, clientY);
+    if (nearest && nearest.n) {
+      const rect = canvasRef.current!.getBoundingClientRect();
+      setHovered({ node: nearest, screenX: clientX - rect.left, screenY: clientY - rect.top });
+    } else if (hovered) {
+      setHovered(null);
+    }
+  };
+
+  const handleWheel = (e: WheelEvent) => {
     e.preventDefault();
+    const canvas = canvasRef.current;
+    if (!canvas || e.deltaY === 0) return;
     stopCameraAnimation();
     savedCamRef.current = null;
-    const factor = e.deltaY < 0 ? 1.18 : 0.85;
-    camRef.current.scale = Math.min(0.25, Math.max(0.015, camRef.current.scale * factor));
+    // Zoom around the pointer: the point under it stays where it is
+    const rect = canvas.getBoundingClientRect();
+    const dx = e.clientX - rect.left - rect.width / 2;
+    const dy = e.clientY - rect.top - rect.height / 2;
+    const { x, y, scale } = camRef.current;
+    const next = Math.min(0.25, Math.max(0.015, scale * (e.deltaY < 0 ? 1.18 : 0.85)));
+    camRef.current = { x: x + dx / scale - dx / next, y: y + dy / scale - dy / next, scale: next };
     draw();
+    if (!dragRef.current.active) updateHover(e.clientX, e.clientY);
   };
+
+  // React listens for wheel events passively, where preventDefault() does nothing and the page
+  // scrolls while the tree zooms. A listener of our own can stop the scroll.
+  const handleWheelRef = useRef(handleWheel);
+  useEffect(() => {
+    handleWheelRef.current = handleWheel;
+  });
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => handleWheelRef.current(e);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, []);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     stopCameraAnimation();
@@ -743,17 +775,7 @@ export default function PassiveTreeCanvas({
       return;
     }
 
-    const nearest = findNearestNode(e.clientX, e.clientY);
-    if (nearest && nearest.n) {
-      const rect = canvasRef.current!.getBoundingClientRect();
-      setHovered({
-        node: nearest,
-        screenX: e.clientX - rect.left,
-        screenY: e.clientY - rect.top,
-      });
-    } else if (hovered) {
-      setHovered(null);
-    }
+    updateHover(e.clientX, e.clientY);
   };
 
   const handleMouseUp = (e: React.MouseEvent) => {
@@ -831,7 +853,8 @@ export default function PassiveTreeCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative h-[540px] w-full overflow-hidden rounded-xl border border-[#2c1517] bg-[#040406]"
+      // Shorter in a low window, so that the page can still be scrolled from below the tree
+      className="relative h-[clamp(340px,calc(100vh-380px),540px)] w-full overflow-hidden rounded-xl border border-[#2c1517] bg-[#040406]"
     >
       {loading && (
         <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-black/70 text-xs text-[#dfba78]">
@@ -902,7 +925,6 @@ export default function PassiveTreeCanvas({
 
       <canvas
         ref={canvasRef}
-        onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}

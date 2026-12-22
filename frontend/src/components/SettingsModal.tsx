@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import CliModelPicker from "./CliModelPicker";
+import CliUsagePanel from "./CliUsagePanel";
 import OverlaySettingsPanel from "./OverlaySettingsPanel";
 import {
   AppSettings,
@@ -48,9 +49,11 @@ const IDLE_UPDATE: UpdateStatus = {
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Open at the AI usage panel instead of the top */
+  showUsage?: boolean;
 }
 
-export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
+export default function SettingsModal({ isOpen, onClose, showUsage = false }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -81,6 +84,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   }, [isOpen]);
 
   const cli = settings?.cli;
+  const cliLabel = (id: string) => cli?.options.find((o) => o.id === id)?.label ?? id;
 
   if (!isOpen) return null;
 
@@ -318,13 +322,21 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                 <CliModelPicker
                   key={id}
                   cli={id}
-                  cliLabel={cli.options.find((o) => o.id === id)?.label ?? id}
+                  cliLabel={cliLabel(id)}
                   selected={cli.models?.[id] ?? ""}
                   disabled={saving}
                   onSelect={(model) => void save(() => setCliModel(id, model))}
                 />
               ))}
             </div>
+          )}
+
+          {cli && (
+            <CliUsagePanel
+              clis={[cli.provider, cli.fallback].filter(Boolean).map((id) => ({ id, label: cliLabel(id) }))}
+              labelOf={cliLabel}
+              scrollIntoView={showUsage}
+            />
           )}
 
           {!settings && !error && (

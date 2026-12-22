@@ -12,7 +12,7 @@ import {
 } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { openTradeLink } from "@/lib/api";
+import { type PassivePlan, openTradeLink } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import {
   type PassiveNodeAction,
@@ -29,6 +29,7 @@ interface MarkdownRendererProps {
   passiveLookup?: PassiveNodeLookup | null;
   allocatedNodeIds?: ReadonlySet<string>;
   allocatedDistances?: ReadonlyMap<string, number>;
+  passivePlan?: PassivePlan | null;
   pinnedPassiveNodeId?: string | null;
   isTreeTabOpen?: boolean;
   onHoverPassiveNode?: (highlight: PassiveNodeHighlight | null) => void;
@@ -54,6 +55,7 @@ interface LinkifyContext {
   lookup: PassiveNodeLookup;
   allocatedIds?: ReadonlySet<string>;
   allocatedDistances?: ReadonlyMap<string, number>;
+  passivePlan?: PassivePlan | null;
   pinnedNodeId?: string | null;
   isTreeTabOpen?: boolean;
   sectionIntent: SectionIntent;
@@ -137,7 +139,8 @@ function linkifyTextSegment(
       ctx.sectionIntent,
       ctx.allocatedIds,
       ctx.allocatedDistances,
-      inEmphasis
+      inEmphasis,
+      ctx.passivePlan
     );
     if (!resolvedMatch) continue;
 
@@ -292,6 +295,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
   passiveLookup,
   allocatedNodeIds,
   allocatedDistances,
+  passivePlan,
   pinnedPassiveNodeId,
   isTreeTabOpen,
   onHoverPassiveNode,
@@ -310,6 +314,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
     headingSections,
     allocatedNodeIds,
     allocatedDistances,
+    passivePlan,
     pinnedPassiveNodeId,
     isTreeTabOpen,
     onHoverPassiveNode,
@@ -321,6 +326,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
     headingSections,
     allocatedNodeIds,
     allocatedDistances,
+    passivePlan,
     pinnedPassiveNodeId,
     isTreeTabOpen,
     onHoverPassiveNode,
@@ -349,6 +355,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
           lookup: s.passiveLookup,
           allocatedIds: s.allocatedNodeIds,
           allocatedDistances: s.allocatedDistances,
+          passivePlan: s.passivePlan,
           pinnedNodeId: s.pinnedPassiveNodeId,
           isTreeTabOpen: s.isTreeTabOpen,
           sectionIntent,

@@ -25,11 +25,12 @@ logger = logging.getLogger(__name__)
 
 WEIGHTED, BY_FILTERS = "pob2_weighted", "mod_filters"
 
-# What "better" means: the two defaults of PoB2's Trader, plus movement speed, without which the best
-# boots of a search would be slow ones
+# What "better" means: DPS and effective HP count the same, as in item_upgrades.score, so the link looks for
+# the mods the app suggests next to it (PoB2's Trader starts with 0.5 for EHP). Movement speed is added,
+# or the best boots of a search would be slow ones
 STAT_WEIGHTS = (
     {"stat": "FullDPS", "weightMult": 1.0},
-    {"stat": "TotalEHP", "weightMult": 0.5},
+    {"stat": "TotalEHP", "weightMult": 1.0},
     {"stat": "EffectiveMovementSpeedMod", "weightMult": 0.5},
 )
 # PoB2 fills the site's complexity limit of 200 with about 32 stats, but the site allows less to a

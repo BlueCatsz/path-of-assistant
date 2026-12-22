@@ -68,6 +68,7 @@ import {
 import BuildMemoryModal from "./BuildMemoryModal";
 import EquipmentPaperdoll from "./EquipmentPaperdoll";
 import ChatItemComparison from "./ChatItemComparison";
+import CliQuotaAlert from "./CliQuotaAlert";
 import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
 import SettingsModal from "./SettingsModal";
@@ -342,6 +343,7 @@ export default function ChatInterface() {
   const [overlayLaunching, setOverlayLaunching] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsAtUsage, setSettingsAtUsage] = useState(false);
   const [updateBadge, setUpdateBadge] = useState<"update" | "restart" | null>(null);
 
   useEffect(() => {
@@ -2331,6 +2333,7 @@ export default function ChatInterface() {
                           passiveLookup={passiveLookup}
                           allocatedNodeIds={allocatedNodeIdSet}
                           allocatedDistances={allocatedDistances}
+                          passivePlan={msg.passivePlan}
                           pinnedPassiveNodeId={pinnedPassive?.node.id ?? null}
                           isTreeTabOpen={buildStageOpen && workspaceTab === "tree"}
                           onHoverPassiveNode={handleHoverPassiveNode}
@@ -2413,7 +2416,15 @@ export default function ChatInterface() {
               onCompareItem={() => setItemModalOpen(true)}
               onUndo={handleUndoLocalChanges}
               onPrefill={prefillInput}
-            />
+            >
+              <CliQuotaAlert
+                busy={isStreaming || settingsOpen}
+                onOpen={() => {
+                  setSettingsAtUsage(true);
+                  setSettingsOpen(true);
+                }}
+              />
+            </ChatToolbar>
             <div
               className={`rounded-lg border p-2 transition ${
                 isDragOver
@@ -2655,7 +2666,14 @@ export default function ChatInterface() {
         askAIDisabled={isStreaming}
       />
 
-      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal
+        isOpen={settingsOpen}
+        showUsage={settingsAtUsage}
+        onClose={() => {
+          setSettingsOpen(false);
+          setSettingsAtUsage(false);
+        }}
+      />
 
       <BuildMemoryModal
         isOpen={memoryModalOpen}

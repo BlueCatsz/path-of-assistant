@@ -34,7 +34,7 @@ OPEN_IN_APP_WINDOW_KEY = "open_in_app_window"
 SELECTED_MODELS_KEY = "selected_models"
 UI_LANGUAGE_KEY = "ui_language"
 
-UiLanguage = Literal["en", "tr", "de", "fr", "es", "pt", "ru", "ja", "zh-TW"]
+UiLanguage = Literal["en", "tr", "de", "fr", "es", "pt", "ru", "ja", "ko", "zh-TW"]
 
 CLI_LABELS = {
     "agy": "Antigravity (agy)",

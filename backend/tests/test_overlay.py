@@ -592,3 +592,34 @@ def test_compare_french_portuguese_japanese_helmets_end_to_end():
         assert cand["resistances"]["cold"] == 32
 
 
+def test_compare_korean_helmet_and_bow_end_to_end():
+    """Assembled from the game's own Korean text, not a real client copy."""
+    from app.item_compare import compare_item_against_build
+
+    build = {
+        "equipment": [
+            {"slot": "helmet", "name": "Old Helm", "base_type": "Brimmed Helm", "rarity": "Rare", "mods": ["+30 to maximum Life"]},
+            {"slot": "mainHand", "name": "Old Bow", "base_type": "Shortbow", "rarity": "Rare", "mods": ["Adds 5 to 10 Physical Damage"]},
+        ]
+    }
+    helm = compare_item_against_build(
+        "아이템 종류: 투구\r\n아이템 희귀도: 희귀\r\n폭풍의 왕관\r\n챙 헬름\r\n--------\r\n"
+        "퀄리티: +20% (augmented)\r\n방어도: 240 (augmented)\r\n--------\r\n아이템 레벨: 78\r\n--------\r\n"
+        "생명력 최대치 +85\r\n냉기 저항 +32%\r\n",
+        build,
+    )
+    cand = helm["candidate"]
+    assert helm["matched_slot"] == "helmet"
+    assert (cand["item_class"], cand["rarity"], cand["quality"], cand["item_level"]) == ("Helmets", "Rare", 20, 78)
+    assert cand["defences"]["armour"] == 240 and cand["resistances"]["cold"] == 32
+    assert cand["highlights"]["max_life"] == 85
+
+    bow = compare_item_against_build(
+        "아이템 종류: 활\n아이템 희귀도: 마법\n잔혹한 단궁\n--------\n물리 피해: 60-110 (augmented)\n"
+        "치명타 명중 확률: 6.50%\n초당 공격 횟수: 1.45 (augmented)\n--------\n아이템 레벨: 80\n",
+        build,
+    )
+    cand = bow["candidate"]
+    assert bow["matched_slot"] == "mainHand"
+    assert cand["item_class"] == "Bows" and "Shortbow" in cand["base_type"]
+    assert cand["dps"]["physical_dps"] == 123.25 and cand["dps"]["critical_hit_chance_pct"] == 6.5

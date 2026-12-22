@@ -2,6 +2,14 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _no_usage_in_real_db(monkeypatch):
+    """Fake CLI turns must not count as requests in the user's own sessions.db."""
+    from app.sessions import session_store
+
+    monkeypatch.setattr(session_store, "record_cli_request", lambda provider, model: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_pob2_engine(monkeypatch):
     """Keep unit tests from booting the user's real Path of Building 2 install.
 
