@@ -523,6 +523,8 @@ def _format_pob_calculated_stats(
         off_parts: list[str] = []
         if off.get("dps") is not None:
             src = f" ({off['dps_source']})" if off.get("dps_source") else ""
+            if off.get("dps_source") == "MinionCombinedDPS":
+                src = " (dealt by minions: the character itself does no damage)"
             off_parts.append(f"DPS: {off['dps']:,.1f}{src}" if isinstance(off["dps"], float) else f"DPS: {off['dps']:,}{src}")
         if off.get("speed") is not None:
             off_parts.append(f"Rate: {off['speed']}/s")

@@ -564,7 +564,7 @@ def character_impact_from_pob(
         "pob_slot": chosen.get("slot"),
         "slot": matched_slot,
         "dps_stat": dps_stat,
-        "dps_label": "Full DPS" if dps_stat == "FullDPS" else "Combined DPS",
+        "dps_label": {"FullDPS": "Full DPS", "MinionCombinedDPS": "Minion DPS"}.get(dps_stat, "Combined DPS"),
         "dps_before": round(dps_before, 1) if dps_before is not None else None,
         "dps_after": round(dps_after, 1) if dps_after is not None else None,
         "dps_pct": None,

@@ -287,3 +287,19 @@ def test_active_spec_internal_class_id_without_build_class():
     build = parse_pob_xml(xml)
     assert build["class_name"] == "Shadow"
     assert build["variants"][0]["passives"]["notables"][0]["name"] == "Weak Points"
+
+
+def test_minion_damage_is_read_when_the_character_deals_none():
+    def offence(player_dps: str) -> dict:
+        xml = (
+            f'<PathOfBuilding2><Build level="99" className="Sorceress"><PlayerStat stat="CombinedDPS" value="{player_dps}"/>'
+            '<PlayerStat stat="Life" value="1"/><MinionStat stat="CombinedDPS" value="122656.55"/>'
+            '<MinionStat stat="Life" value="10866"/></Build></PathOfBuilding2>'
+        )
+        return parse_pob_xml(xml)["pob_stats"]["offence"]
+
+    minions = offence("0")
+    assert (minions["dps"], minions["dps_source"], minions["minion_dps"]) == (122656.55, "MinionCombinedDPS", 122656.55)
+    # A character that deals damage keeps its own number as the headline
+    own = offence("5000")
+    assert (own["dps"], own["dps_source"], own["minion_dps"]) == (5000, "CombinedDPS", 122656.55)

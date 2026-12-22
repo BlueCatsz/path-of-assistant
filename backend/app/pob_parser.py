@@ -364,6 +364,15 @@ def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
         (k for k in ("FullDPS", "CombinedDPS", "TotalDPS", "AverageDamage") if raw_stats.get(k, 0) > 0),
         "",
     )
+    # A minion skill's damage is stored apart, in <MinionStat>: the player's own DPS is 0 then
+    minion_stats: dict[str, int | float] = {}
+    for ms in build_el.findall("MinionStat"):
+        num = _to_number(ms.attrib.get("value"))
+        if num is not None:
+            minion_stats[(ms.attrib.get("stat") or "").strip()] = num
+    minion_dps = next((minion_stats[k] for k in ("CombinedDPS", "TotalDPS") if minion_stats.get(k, 0) > 0), None)
+    if minion_dps is not None and not dps_source:
+        dps, dps_source = minion_dps, "MinionCombinedDPS"
 
     structured: dict[str, Any] = {
         "offence": {
@@ -372,6 +381,7 @@ def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
             "full_dps": pick("FullDPS"),
             "combined_dps": pick("CombinedDPS"),
             "total_dps": pick("TotalDPS"),
+            "minion_dps": minion_dps,
             "average_hit": pick("AverageDamage", "AverageHit"),
             "speed": pick("Speed"),
             "crit_chance": pick("CritChance"),

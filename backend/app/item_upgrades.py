@@ -35,21 +35,30 @@ _COMPARE_STATS = (
 )
 
 
+def res_ignored(stats: dict[str, Any], key: str) -> bool:
+    """True when PoB2 says this resistance does not change the damage taken (Chaos Inoculation, Doryani's Prototype)."""
+    return key in (stats.get("IgnoredResists") or ())
+
+
 def score(base: dict[str, Any], stats: dict[str, Any], dps_stat: str) -> float:
     """How much better ``stats`` is than ``base``: % DPS + % effective HP + missing resistance + speed."""
     def num(source: dict[str, Any], key: str) -> float:
         return float(source.get(key) or 0)
+
+    def res(source: dict[str, Any], key: str) -> float:
+        # An ignored resistance protects like a capped one, so losing that effect still counts
+        return RESIST_CAP if res_ignored(source, key) else min(num(source, key), RESIST_CAP)
 
     total = 0.0
     for key in (dps_stat, "TotalEHP"):
         if num(base, key) > 0:
             total += (num(stats, key) / num(base, key) - 1) * 100
     for key, weight in _RESISTS:
-        total += (min(num(stats, key), RESIST_CAP) - min(num(base, key), RESIST_CAP)) * weight
+        total += (res(stats, key) - res(base, key)) * weight
     return total + (num(stats, "MovementSpeedMod") - num(base, "MovementSpeedMod")) * 100 * _MOVE_SPEED_WEIGHT
 
 
-def _wearable_mods(mods: list[dict[str, Any]], level: int, below_best: int) -> list[dict[str, Any]]:
+def wearable_mods(mods: list[dict[str, Any]], level: int, below_best: int) -> list[dict[str, Any]]:
     """One tier of every mod: ``below_best`` tiers under the best a level ``level`` character can wear."""
     out = []
     for family in mod_families(mods).values():
@@ -104,7 +113,9 @@ def _build_target(
 
 def _compare(base: dict[str, Any], stats: dict[str, Any], dps_stat: str) -> list[dict[str, Any]]:
     rows = []
-    for key, label in ((dps_stat, "DPS"), *_COMPARE_STATS):
+    for key, label in ((dps_stat, "Minion DPS" if dps_stat.startswith("Minion") else "DPS"), *_COMPARE_STATS):
+        if res_ignored(base, key) and res_ignored(stats, key):
+            continue
         now, then = round(float(base.get(key) or 0)), round(float(stats.get(key) or 0))
         if now != then:
             rows.append({"label": label, "now": now, "target": then})
@@ -177,7 +188,7 @@ def _res_cap_warnings(base: dict[str, Any], stats: dict[str, Any]) -> list[str]:
     for key, label in (("FireResist", "Fire"), ("ColdResist", "Cold"), ("LightningResist", "Lightning")):
         now = round(float(base.get(key) or 0))
         then = round(float(stats.get(key) or 0))
-        if then < RESIST_CAP and then < now:
+        if then < RESIST_CAP and then < now and not res_ignored(stats, key):
             warnings.append(f"{label} Res drops below cap: {now}% -> {then}% (needs +{RESIST_CAP - then}%)")
     return warnings
 
@@ -195,7 +206,7 @@ def find_upgrades(audit: dict[str, Any], try_mods: TryMods, only: str | None = N
             continue
         if slot not in POB_TO_PAPERDOLL_ALL_SETS or item_type in SKIP_TYPES or not all_mods:
             continue
-        target = _build_target(slot, _wearable_mods(all_mods, level, 1), base, dps_stat, try_mods)
+        target = _build_target(slot, wearable_mods(all_mods, level, 1), base, dps_stat, try_mods)
         if not target:
             continue
         mods, stats = target
@@ -203,8 +214,8 @@ def find_upgrades(audit: dict[str, Any], try_mods: TryMods, only: str | None = N
         if gain < _MIN_GAIN:
             continue
         best_now = later = None
-        mods_now = _wearable_mods(all_mods, level, 0)
-        mods_later = _wearable_mods(all_mods, level + _LOOKAHEAD_LEVELS, 0)
+        mods_now = wearable_mods(all_mods, level, 0)
+        mods_later = wearable_mods(all_mods, level + _LOOKAHEAD_LEVELS, 0)
         if mods_later != mods_now:
             top_now = _build_target(slot, mods_now, base, dps_stat, try_mods)
             top_later = _build_target(slot, mods_later, base, dps_stat, try_mods)

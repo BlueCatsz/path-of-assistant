@@ -137,3 +137,18 @@ def test_only_trade_links_open_in_the_default_browser(monkeypatch):
         assert client.post("/api/open-trade-link", json={"url": bad}).status_code == 400
     assert client.post("/api/open-trade-link", json={"url": good}, headers={"Origin": "https://evil.test"}).status_code == 403
     assert opened == [good]
+
+
+def test_resistance_that_changes_nothing_is_worth_nothing():
+    # Chaos Inoculation and Doryani's Prototype: PoB2 lists what the character ignores
+    ignoring = {**BASE, "ChaosResist": -60, "LightningResist": -181, "IgnoredResists": ["ChaosResist", "LightningResist"]}
+    assert score(ignoring, {**ignoring, "ChaosResist": 20, "LightningResist": -84}, "CombinedDPS") == 0
+    assert score(ignoring, {**ignoring, "FireResist": 20}, "CombinedDPS") == 3.0
+    # Swapping the item that gives the effect away counts as losing a capped resistance
+    without = {**ignoring, "IgnoredResists": ["ChaosResist"]}
+    assert round(score(ignoring, without, "CombinedDPS"), 1) == round(-(75 + 181) * 0.3, 1)
+
+
+def test_minion_damage_ranks_mods_when_the_character_deals_none():
+    base = {"CombinedDPS": 0, "MinionCombinedDPS": 1000, "TotalEHP": 1000}
+    assert round(score(base, {**base, "MinionCombinedDPS": 1100}, "MinionCombinedDPS"), 6) == 10
