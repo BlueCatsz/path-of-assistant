@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from app import local_llm
+from app import local_llm, local_llm_tools
 from app.passive_tree import PassiveTreeEngine
 
 
@@ -39,7 +39,7 @@ def switch_tree(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     tree = PassiveTreeEngine(path)
-    monkeypatch.setattr(local_llm, "get_passive_tree", lambda: tree)
+    monkeypatch.setattr(local_llm_tools, "get_passive_tree", lambda: tree)
     return tree
 
 

@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app import agent, app_settings, cli_models, local_llm, passive_respec
+from app import agent, app_settings, cli_models, local_llm, local_llm_tools, passive_respec
 from app.config import Settings
 from app.tools import trade_price
 
@@ -492,8 +492,8 @@ async def test_local_respec_tool_measures_and_hands_the_plan_to_the_chat(monkeyp
         asked.update(options, xml=xml)
         return {"ok": True, "remove": [], "add": [{"id": "1"}]}
 
-    monkeypatch.setattr("app.pob_details.stored_build_xml", lambda bid: ("<x/>", None) if bid == build_id else ("", {"error": "no"}))
-    monkeypatch.setattr(local_llm, "passive_respec", fake_respec)
+    monkeypatch.setattr(local_llm_tools, "stored_build_xml", lambda bid: ("<x/>", None) if bid == build_id else ("", {"error": "no"}))
+    monkeypatch.setattr(local_llm_tools, "passive_respec", fake_respec)
     assert "poe2_passive_respec" in {t["function"]["name"] for t in local_llm.get_local_llm_tools()}
     result = await local_llm.dispatch_local_tool(
         "poe2_passive_respec", {"build_id": build_id, "mode": "next", "goal": "bogus", "points": 99}

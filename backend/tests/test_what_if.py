@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main_mod
-from app import agent, local_llm
+from app import agent, local_llm, local_llm_tools
 from app.config import Settings
 from app.pob_engine import PobEngine, find_pob2_install, pob_engine
 from app.tools import pob_try
@@ -171,7 +171,7 @@ def test_command_line_needs_a_change(monkeypatch, capsys):
 @pytest.mark.anyio
 async def test_the_local_model_has_the_same_tool(monkeypatch):
     seen = {}
-    monkeypatch.setattr(local_llm, "what_if", lambda build, **options: seen.update(options, build=build) or {"ok": True})
+    monkeypatch.setattr(local_llm_tools, "what_if", lambda build, **options: seen.update(options, build=build) or {"ok": True})
     assert "poe2_pob_try" in {t["function"]["name"] for t in local_llm.get_local_llm_tools()}
     arguments = {"build_id": "b", "main_skill": "Spark", "config": ["a=1"], "gems": "not a list"}
     assert await local_llm.dispatch_local_tool("poe2_pob_try", arguments) == {"ok": True}
