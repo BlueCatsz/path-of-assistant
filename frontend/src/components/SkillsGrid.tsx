@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, GripVertical } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeftRight, BookOpen, GripVertical } from "lucide-react";
 import {
   AttachedBuildElement,
   GemDetail,
@@ -13,6 +13,7 @@ import {
 import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
 import { HAVE } from "./ItemAdvicePopover";
 import { DRAG_MIME } from "./MobalyticsPanel";
+import SupportSwapModal, { type SupportSwap } from "./SupportSwapModal";
 
 interface SkillsGridProps {
   sessionId: string | null;
@@ -20,6 +21,9 @@ interface SkillsGridProps {
   skills: MobalyticsSkill[];
   gemRequirements?: { str?: number; dex?: number; int?: number };
   onSelectElement: (el: AttachedBuildElement) => void;
+  /** The build came from PoB2, so PoB2 can try another support gem in it */
+  canTrySupports: boolean;
+  onAskAI: (question: string) => void;
 }
 
 /** "Lv 7 · 12%" for a gem imported with its level; empty for level 1 without quality or no data. */
@@ -174,6 +178,8 @@ export default function SkillsGrid({
   skills,
   gemRequirements,
   onSelectElement,
+  canTrySupports,
+  onAskAI,
 }: SkillsGridProps) {
   const { lang, t, ts } = useI18n();
   const [guideSkills, setGuideSkills] = useState<GuideSkill[]>([]);
@@ -182,6 +188,12 @@ export default function SkillsGrid({
     name: string;
     box: DOMRect;
   } | null>(null);
+
+  const [swap, setSwap] = useState<SupportSwap | null>(null);
+  const closeSwap = useCallback(() => setSwap(null), []);
+
+  // Another build: the dialog's gems are not the ones on screen any more
+  useEffect(() => setSwap(null), [sessionId, skills]);
 
   const skillNames = useMemo(
     () => [
@@ -359,6 +371,26 @@ export default function SkillsGrid({
                             {gemLevelLabel(sub)}
                           </span>
                         )}
+                        {canTrySupports && sessionId && !skill.source && (
+                          <button
+                            type="button"
+                            title={t("swap.button")}
+                            aria-label={`${t("swap.button")} (${lSub})`}
+                            onClick={(e) => {
+                              e.stopPropagation(); // the card itself goes into the chat
+                              setHoveredGem(null);
+                              setSwap({
+                                skill: skill.name,
+                                group: skill.group,
+                                old: sub.name,
+                                linked: skill.supports.map((s) => s.name),
+                              });
+                            }}
+                            className="shrink-0 rounded p-1 text-[#8a7672] transition hover:bg-[#2a1719] hover:text-[#dfba78]"
+                          >
+                            <ArrowLeftRight className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     );
                   })
@@ -368,6 +400,19 @@ export default function SkillsGrid({
           );
         })}
       </div>
+
+      {swap && sessionId && (
+        <SupportSwapModal
+          sessionId={sessionId}
+          swap={swap}
+          locName={(name) => gemDetails[name]?.localized_name || locName(name)}
+          onClose={closeSwap}
+          onAskAI={(question) => {
+            closeSwap();
+            onAskAI(question);
+          }}
+        />
+      )}
 
       {hoveredGem && gemDetails[hoveredGem.name] && (
         <GemHoverCard

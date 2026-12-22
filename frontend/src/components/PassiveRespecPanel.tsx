@@ -29,7 +29,7 @@ const ERRORS: Record<string, TranslationKey> = {
 const selectClass =
   "rounded border border-[#3a1e20] bg-[#160d10] px-2 py-1 text-xs text-[#f3e9dc] outline-none focus:border-[#dfba78]";
 
-function useNumbers() {
+export function useNumbers() {
   const { lang } = useI18n();
   return {
     number: (value: number, digits = 0) => value.toLocaleString(lang, { maximumFractionDigits: digits }),
@@ -38,7 +38,7 @@ function useNumbers() {
   };
 }
 
-function tone(change: number): string {
+export function tone(change: number): string {
   return change > 0 ? "text-emerald-300" : change < 0 ? "text-rose-300" : "text-[#9c8985]";
 }
 

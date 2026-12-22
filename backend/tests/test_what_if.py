@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
+import app.main as main_mod
 from app import agent, local_llm
 from app.config import Settings
 from app.pob_engine import PobEngine, find_pob2_install, pob_engine
@@ -286,3 +288,71 @@ class TestRealPob2:
         self._run(engine, {"main_skill": "Fireball"}, {"mods": ["100% increased Spell Damage"]})
         assert engine.what_if(SPARK_BUILD, {}, {"mods": ["100% increased Spell Damage", "makes tea"]}) is None
         assert self._run(engine)["saved"]["stats"] == before
+
+
+# -- one support gem swapped with a button: the same calculation, no AI -------------------------------------
+@pytest.fixture
+def swap(monkeypatch):
+    """Ask the app's endpoint; ``swap.answers`` maps the measured skill (None: as saved) to PoB2's answer."""
+    monkeypatch.setattr(main_mod, "_session_build_xml", lambda _session_id: "<x/>")
+    monkeypatch.setattr(pob_engine, "available", lambda: True)
+    monkeypatch.setattr(pob_engine, "last_error", "PoB2 has no gem 'New'.")
+    monkeypatch.setattr(pob_engine, "what_if", lambda _xml, setup, changes: (
+        ask.changes.append(changes["gems"]), ask.answers.get(setup.get("main_skill")))[1])
+
+    def ask():
+        body = {"session_id": "s", "skill": "Spark", "old": "Old", "new": "New"}
+        return TestClient(main_mod.app).post("/api/what-if/support", json=body)
+
+    ask.answers, ask.changes = {}, []
+    return ask
+
+
+def _answer(before: dict, after: dict, **more) -> dict:
+    return {"saved": before, "before": before, "after": after, "changes": [], "setup": [], "warnings": [], "config": [], **more}
+
+
+def test_the_swap_button_measures_the_skill_of_the_gem(swap):
+    swap.answers["Spark"] = _answer(_side(100, FullDPS=900), _side(150, FullDPS=950, FireResist=60))
+    result = swap().json()
+    assert swap.changes == [[{"skill": "Spark", "remove": "Old", "add": "New"}]]
+    assert (result["dps_of"], result["dps_before"], result["dps_after"], result["dps_pct"]) == ("Spark", 100, 150, 50.0)
+    assert result["breaks"] == ["Fire Resistance falls from 75% to 60%."]
+    assert "how_to_report" not in result
+
+
+def test_the_swap_button_shows_the_main_skill_for_a_skill_without_damage(swap):
+    swap.answers["Spark"] = _answer(_side(0), _side(0))
+    swap.answers[None] = _answer(_side(100, skill="Fireball"), _side(110, skill="Fireball"))
+    result = swap().json()
+    assert (result["dps_of"], result["dps_pct"]) == ("Fireball", 10.0)
+
+
+def test_the_swap_button_gets_no_command_meant_for_the_ai(swap, monkeypatch):
+    row = {"label": "Freeze Buildup", "before": 1.0, "after": 0.0, "percent": False, "better": False}
+    monkeypatch.setattr(pob_try, "_changes", lambda *_args: [row])
+    swap.answers["Spark"] = _answer(_side(100), _side(150), config=["conditionEnemyFrozen = true"])
+    assert swap().json()["warnings"] == [
+        "Freeze Buildup falls to 0, but the Config still counts conditionEnemyFrozen. Unless another skill keeps it up, "
+        "the real number is lower."
+    ]
+
+
+def test_a_refused_swap_says_why(swap):
+    response = swap()
+    assert (response.status_code, response.json()["detail"]) == (422, "PoB2 has no gem 'New'.")
+
+
+def test_the_supports_of_a_skill_are_listed_by_name(monkeypatch):
+    from app import pob_gems
+
+    def search(_name, for_skill, *_rest):
+        if for_skill != "Spark":
+            return {"error": "No skill gem"}
+        return {"gems": [{"name": "Zeal", "effects": ["a"]}, {"name": "Arc Focus"}]}
+
+    monkeypatch.setattr(pob_gems, "search_gems", search)
+    client = TestClient(main_mod.app)
+    found = client.get("/api/gems/supports", params={"skill": "Spark"}).json()["supports"]
+    assert [(gem["name"], gem["effects"]) for gem in found] == [("Arc Focus", []), ("Zeal", ["a"])]
+    assert client.get("/api/gems/supports", params={"skill": "Default Attack"}).status_code == 404

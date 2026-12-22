@@ -2117,6 +2117,8 @@ export default function ChatInterface() {
                     skills={activeVariant.skills}
                     gemRequirements={activeVariant.gem_requirements}
                     onSelectElement={attachElement}
+                    canTrySupports={Boolean(loadedBuildId)}
+                    onAskAI={prefillInput}
                   />
                 )}
 

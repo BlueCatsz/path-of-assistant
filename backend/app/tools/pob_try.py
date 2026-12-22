@@ -179,6 +179,27 @@ def what_if(
     return _report(result, measures_one_skill=bool(main_skill))
 
 
+def try_support_swap(build_xml: str, skill: str, old: str, new: str) -> dict[str, Any]:
+    """The support gem ``old`` of ``skill`` replaced by ``new``, for a button in the app: no AI is asked.
+
+    Measures the damage of that skill, or the build as saved when the skill itself deals none (an aura, a mark).
+    """
+    changes = {"gems": [{"skill": skill, "remove": old, "add": new}], "items": [], "mods": []}
+    report = None
+    for setup in ({"main_skill": skill}, {}):
+        result = pob_engine.what_if(build_xml, setup, changes)
+        if result:
+            report = _report(result, measures_one_skill=bool(setup))
+            if report["dps_before"] or report["dps_after"]:
+                break
+    if report is None:
+        return {"ok": False, "message": str(pob_engine.last_error or "PoB2 could not calculate this change.")}
+    keys = ("dps_of", "dps_before", "dps_after", "dps_pct", "ehp_before", "ehp_after", "ehp_pct", "breaks", "other_stats")
+    # The advice after the colon is a command for the AI
+    warnings = [re.sub(r": run again with --config .*$", ".", warning) for warning in report["warnings"]]
+    return {"ok": True, **{key: report[key] for key in keys}, "warnings": warnings}
+
+
 def _is_noticeable(row: dict[str, Any]) -> bool:
     before, after = abs(row["before"]), abs(row["after"])
     return not _SIDE_STAT_NOISE.search(row["label"]) and abs(after - before) * 100 >= _NOTICEABLE_PCT * max(before, after)

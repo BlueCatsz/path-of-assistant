@@ -127,6 +127,10 @@ export interface MobalyticsSkill {
   level?: number | null;
   quality?: number | null;
   supports: { name: string; icon_url: string; level?: number | null; quality?: number | null }[];
+  /** PoB2 imports: where a skill without a gem comes from ("Default Attack", "Tree:38601"...) */
+  source?: string;
+  /** PoB2 imports: number of the skill group in PoB2 */
+  group?: number;
 }
 
 export interface MobalyticsPassives {
@@ -1170,6 +1174,40 @@ export interface PassiveRespecOptions {
 
 export async function findPassivePlan(sessionId: string, options: PassiveRespecOptions): Promise<PassiveRespecResult> {
   return postItemCheck("/api/passive-respec", { session_id: sessionId, ...options });
+}
+
+/** A support gem PoB2 allows on a skill */
+export interface FittingSupport {
+  name: string;
+  localized_name: string;
+  effects: string[];
+}
+
+export async function getFittingSupports(skill: string, lang: string): Promise<FittingSupport[]> {
+  const res = await fetch(`${API_BASE}/api/gems/supports?${new URLSearchParams({ skill, lang })}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Error (${res.status})`);
+  return data.supports;
+}
+
+/** PoB2's before and after for one support gem swapped on a temporary copy of the build */
+export interface SupportSwapResult {
+  /** The skill whose damage is shown */
+  dps_of: string;
+  dps_before: number;
+  dps_after: number;
+  dps_pct: number;
+  ehp_before: number;
+  ehp_after: number;
+  ehp_pct: number;
+  breaks: string[];
+  warnings: string[];
+  other_stats: { label: string; before: number; after: number; percent: boolean; better: boolean }[];
+}
+
+/** `skill` is a name, or "#N" for PoB2's skill group N. */
+export function trySupportSwap(sessionId: string, skill: string, old: string, gem: string): Promise<SupportSwapResult> {
+  return postItemCheck("/api/what-if/support", { session_id: sessionId, skill, old, new: gem });
 }
 
 /** What a build guide file asks for in one slot, checked against the equipped item. */

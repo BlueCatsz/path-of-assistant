@@ -475,6 +475,54 @@ async def gem_details_endpoint(req: GemDetailsRequest):
     return {"gems": out}
 
 
+@app.get("/api/gems/supports")
+async def fitting_supports_endpoint(
+    skill: str = Query(..., min_length=1, max_length=100), lang: str = Query("en", max_length=10)
+):
+    """The support gems PoB2 allows on a skill, by name, with their effects in the UI language."""
+    from app.item_text_table import load_gem_table
+    from app.pob_gems import search_gems
+
+    found = await asyncio.to_thread(search_gems, None, skill, None, "all", 1000)
+    if "error" in found:
+        raise HTTPException(status_code=404, detail="Path of Building 2 has no list of support gems for this skill.")
+    table = load_gem_table(lang) if lang.lower() != "en" else None
+    return {"supports": sorted(
+        (
+            {
+                "name": gem["name"],
+                "localized_name": (table.localize_name(gem["name"]) if table else None) or gem["name"],
+                "effects": [table.localize_stat(e) if table else e for e in (gem.get("effects") or [])[:4]],
+            }
+            for gem in found["gems"]
+        ),
+        key=lambda gem: gem["localized_name"].lower(),
+    )}
+
+
+class SupportSwapRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=100)
+    # The skill's name, or "#N" for PoB2's skill group N
+    skill: str = Field(..., min_length=1, max_length=100)
+    old: str = Field(..., min_length=1, max_length=100)
+    new: str = Field(..., min_length=1, max_length=100)
+
+
+@app.post("/api/what-if/support")
+async def support_swap_endpoint(req: SupportSwapRequest):
+    """PoB2's before and after for one support gem swapped on a temporary copy of the session's build."""
+    from app.tools.pob_try import try_support_swap
+
+    build_xml = _session_build_xml(req.session_id)
+    if not pob_engine.available():
+        why = getattr(pob_engine, "unavailable_reason", lambda: None)() or {"code": "pob2_not_installed"}
+        raise HTTPException(status_code=503, detail=character_unavailable(why["code"])["message"])
+    result = await asyncio.to_thread(try_support_swap, build_xml, req.skill, req.old, req.new)
+    if not result.pop("ok"):
+        raise HTTPException(status_code=422, detail=result["message"])
+    return result
+
+
 @app.get("/api/passive-tree/layout")
 async def passive_tree_layout_endpoint(
     class_name: str = "", ascendancy: str = "", lang: str = "en"
