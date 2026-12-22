@@ -7,13 +7,16 @@ because it has no layer-shell.
 
 Needs the system Python (not the venv) with GTK 3, gtk-layer-shell, WebKitGTK 4.1 (2.40 or newer), PyGObject
 and pycairo, plus wl-clipboard and xprop. On Arch: gtk3 gtk-layer-shell webkit2gtk-4.1 python-gobject
-python-cairo wl-clipboard xorg-xprop. The Path of Assistant server must already be running.
+python-cairo wl-clipboard xorg-xprop.
+
+The app's Overlay button starts it. By hand, it also starts the app's server when none is running:
 
     /usr/bin/python3 backend/overlay_linux.py
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -41,12 +44,12 @@ try:
     from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, GtkLayerShell, JavaScriptCore, WebKit2
 except (ImportError, ValueError) as exc:
     sys.exit(
-        f"Missing a system package ({exc}). Needed: GTK 3, gtk-layer-shell, WebKitGTK 4.1, PyGObject and pycairo "
-        "(Arch: gtk3 gtk-layer-shell webkit2gtk-4.1 python-gobject python-cairo). "
-        "Start this with /usr/bin/python3, not the venv."
+        f"The overlay needs system packages that are missing ({exc}): GTK 3, gtk-layer-shell, WebKitGTK 4.1, PyGObject "
+        "and pycairo. On Arch Linux: gtk3 gtk-layer-shell webkit2gtk-4.1 python-gobject python-cairo"
     )
 
 from app.item_parser import is_poe_item_text
+from app.overlay_linux_start import BACKEND_DIR, lock_path
 from overlay_app import (
     MODE_GEOMETRY,
     POSITIONS_PATH,
@@ -57,6 +60,7 @@ from overlay_app import (
     _load_anchor,
     _origin_from_anchor,
     _resolve_position,
+    _resolve_server_port,
     _save_anchor,
 )
 
@@ -157,6 +161,7 @@ class Overlay:
         self.mode = "mini"
         self.hotkey_label = DEFAULT_KEY.upper()
         self.shortcut: PortalShortcut | None = None
+        self.on_key_known: Callable[[str], None] = lambda _label: None
         self.click_through = False
         self.auto_hide = False
         self.clipboard = ClipboardWatcher(base_url, self)
@@ -293,6 +298,7 @@ class Overlay:
 
     def set_hotkey_label(self, label: str) -> None:
         self.hotkey_label = label
+        self.on_key_known(label)
         self._run_js('window.dispatchEvent(new Event("pywebviewready"))')  # the page then asks for the key again
 
     def on_front_window_changed(self) -> None:
@@ -530,9 +536,41 @@ class ClipboardWatcher(LineWatcher):
         return bool(reply)
 
 
+class RunningLock:
+    """Held while the overlay runs, so there is only one. The app reads the key from the file."""
+
+    def __init__(self, port: int) -> None:
+        path = lock_path(port)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.file = path.open("a+", encoding="utf-8")
+        try:
+            fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("The overlay is already running.")
+        self.write_key("")
+
+    def write_key(self, label: str) -> None:
+        self.file.seek(0)
+        self.file.truncate()
+        self.file.write(label)
+        self.file.flush()
+
+
+def quit_without_server(base_url: str) -> None:
+    """Closing the app stops its server. An overlay without one is of no use, but an update restarts it."""
+    misses = 0
+    while misses < 3:
+        time.sleep(10)
+        misses = 0 if _http_get_json(f"{base_url}/api/health", timeout=5) else misses + 1
+    log("window", "the app was closed")
+    GLib.idle_add(Gtk.main_quit)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="The in-game overlay on Linux (Wayland)")
-    parser.add_argument("--port", type=int, default=8765, help="port of the running Path of Assistant server")
+    parser.add_argument("--port", type=int, help="port of the running Path of Assistant server; without it, the server "
+                                                 "is searched, and started when there is none")
+    parser.add_argument("--check", action="store_true", help="only say whether the overlay can run here")
     parser.add_argument("--monitor", type=int, help="stay on this screen (number from the list printed at start); "
                                                     "without it, the overlay goes to the game's screen")
     args = parser.parse_args()
@@ -540,29 +578,44 @@ def main() -> None:
     missing = [f"{tool} ({package})" for tool, package in TOOLS.items() if not shutil.which(tool)]
     if missing:
         sys.exit(f"Not installed: {', '.join(missing)}. The names in brackets are the packages on Arch Linux.")
-    base_url = f"http://127.0.0.1:{args.port}"
-    state = _http_get_json(f"{base_url}/api/overlay/state", timeout=5)
-    if not state:
-        sys.exit(f"No Path of Assistant server on port {args.port}. Start the app first.")
-    if not GtkLayerShell.is_supported():
+    display = Gdk.Display.get_default()
+    if display is None or not GtkLayerShell.is_supported():
         sys.exit("This desktop cannot show the overlay: it needs a Wayland session with layer-shell. "
                  "KDE Plasma 6 is tested; GNOME does not have it.")
-    display = Gdk.Display.get_default()
+    if args.check:
+        return
+    port = _resolve_server_port(args.port)
+    base_url = f"http://127.0.0.1:{port}"
+    state = _http_get_json(f"{base_url}/api/overlay/state", timeout=5)
+    started_server = not state and args.port is None
+    if started_server:
+        log("server", "starting the app's server")
+        subprocess.run([BACKEND_DIR.parent / "launch_app.sh", "--no-browser"], check=False)
+        port = _resolve_server_port()
+        base_url = f"http://127.0.0.1:{port}"
+        state = _http_get_json(f"{base_url}/api/overlay/state", timeout=5)
+    if not state:
+        sys.exit(f"No Path of Assistant server on port {port}. Start the app first.")
+    lock = RunningLock(port)
     for number in range(display.get_n_monitors()):
         area = display.get_monitor(number).get_geometry()
         log("window", f"screen {number}: {display.get_monitor(number).get_model()} {area.width}x{area.height}")
 
     overlay = Overlay(base_url, state.get("preferences") or {},
                       None if args.monitor is None else display.get_monitor(args.monitor))
+    overlay.on_key_known = lock.write_key
     overlay.shortcut = PortalShortcut(overlay.on_hotkey, overlay.set_hotkey_label)
     for number in (signal.SIGINT, signal.SIGTERM):  # Ctrl+C in the terminal, or a normal kill
         signal.signal(number, lambda *_: Gtk.main_quit())
+    threading.Thread(target=quit_without_server, args=(base_url,), daemon=True).start()
     log("window", "running; press Ctrl+C here to stop")
     try:
         Gtk.main()
     finally:
         overlay.clipboard.stop()
         overlay.front.stop()
+        if started_server:
+            subprocess.run([BACKEND_DIR.parent / "stop_app.sh"], check=False)
 
 
 if __name__ == "__main__":

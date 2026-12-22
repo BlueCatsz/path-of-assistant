@@ -533,6 +533,7 @@ def test_main_app_can_reach_the_overlay_window(monkeypatch):
 
     import app.main as main_mod
 
+    monkeypatch.setattr(main_mod.sys, "platform", "win32")
     monkeypatch.setattr(main_mod, "_find_running_overlay_hwnd", lambda: 42)
     monkeypatch.setattr(main_mod, "_overlay_drawer_key_label", lambda: "F8")
     client = TestClient(main_mod.app)

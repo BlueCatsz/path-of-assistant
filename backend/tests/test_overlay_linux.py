@@ -233,3 +233,23 @@ def test_only_web_links_open_in_the_browser(overlay_linux, monkeypatch, uri, ope
     monkeypatch.setattr(overlay_linux.webbrowser, "open", seen.append)
     overlay_linux.open_in_browser(uri)
     assert bool(seen) is opened
+
+
+def test_only_one_overlay_runs_for_each_app(overlay_linux, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    first = overlay_linux.RunningLock(8765)
+    first.write_key("Ctrl+Alt+Shift+O")
+    first.write_key("Meta+O")
+    with pytest.raises(SystemExit, match="already running"):
+        overlay_linux.RunningLock(8765)
+    assert overlay_linux.lock_path(8765).read_text() == "Meta+O"
+    overlay_linux.RunningLock(8790)  # a test copy of the app has its own
+
+
+def test_the_overlay_ends_when_the_app_was_closed_but_not_during_a_restart(overlay_linux, monkeypatch):
+    answers = [{"status": "ok"}, None, None, {"status": "ok"}, None, None, None]
+    monkeypatch.setattr(overlay_linux, "time", SimpleNamespace(sleep=lambda _s: None, strftime=lambda _f: ""))
+    monkeypatch.setattr(overlay_linux, "_http_get_json", lambda *_args, **_kwargs: answers.pop(0))
+    overlay_linux.quit_without_server("http://app")
+    assert answers == []
+    overlay_linux.GLib.idle_add.assert_called_with(overlay_linux.Gtk.main_quit)

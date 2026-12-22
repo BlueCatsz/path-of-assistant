@@ -202,7 +202,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, Linux) or [`mcp-setup
 
 ---
 
-## In-Game Overlay (Windows)
+## In-Game Overlay (Windows, Linux)
 
 A frameless, always-on-top HUD over Path of Exile 2 powered by the same local server — no Alt+Tab.
 
@@ -221,7 +221,8 @@ A frameless, always-on-top HUD over Path of Exile 2 powered by the same local se
 - **"Equipped" keeps your build current:** Click **Equipped** on a comparison card (or tell chat *"I equipped it"* / *"taktım"*) to update the session build via PoB2 without touching your PoB2 save file. Revert anytime with **Undo all** or **Refresh PoB2**.
 - **Rebindable key &amp; sticky preferences:** Rebind the drawer toggle in **Build &amp; HUD → Overlay Controls** (captured only while PoE 2 or the overlay is focused). Saves position across monitors, opacity, Auto-Compare, Auto-Hide, and click-through lock. Zone &amp; level come from read-only tailing of `logs/Client.txt`.
 - **100% ToS-safe by design:** Never reads game memory, injects DLLs, modifies game files, or sends inputs to the game. Requires Windows 10/11, Edge WebView2 (preinstalled on Windows 11), and PoE 2 in **Windowed Fullscreen** or **Windowed** mode.
-- **macOS / Linux:** The overlay UI works in any browser at `http://127.0.0.1:8765/overlay` (manual paste + Quick AI), without the always-on-top native window, global hotkey, or clipboard watcher.
+- **Linux:** The same **Overlay** button. Needs a Wayland desktop with layer-shell (tested on KDE Plasma 6; GNOME does not have it) and these system packages: GTK 3, gtk-layer-shell, WebKitGTK 4.1, PyGObject, pycairo, wl-clipboard and xprop. On Arch Linux: `sudo pacman -S gtk3 gtk-layer-shell webkit2gtk-4.1 python-gobject python-cairo wl-clipboard xorg-xprop`. The desktop asks once to approve the drawer key (Ctrl+Alt+O).
+- **macOS and other Linux desktops:** The overlay UI works in any browser at `http://127.0.0.1:8765/overlay` (manual paste + Quick AI), without the always-on-top native window, global hotkey, or clipboard watcher.
 
 </details>
 
@@ -235,6 +236,7 @@ A frameless, always-on-top HUD over Path of Exile 2 powered by the same local se
 ```text
 path-of-assistant/
 ├── backend/
+│   ├── overlay_linux.py          # Linux in-game overlay (Wayland, KDE Plasma 6)
 │   ├── overlay_app.py            # Windows in-game overlay (WebView2, drawer hotkey, Ctrl+C watcher)
 │   ├── app/
 │   │   ├── agent.py              # 9-CLI streaming agent + deterministic PoE 2 precomputation

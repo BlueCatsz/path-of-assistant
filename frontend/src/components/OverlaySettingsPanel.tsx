@@ -24,6 +24,7 @@ export default function OverlaySettingsPanel() {
   const [clientLog, setClientLog] = useState<ClientLogState | null>(null);
   const [running, setRunning] = useState(false);
   const [drawerKey, setDrawerKey] = useState('"');
+  const [desktopOwnsKey, setDesktopOwnsKey] = useState(false);
   const [logPath, setLogPath] = useState("");
   const [capturing, setCapturing] = useState(false);
   const [notice, setNotice] = useState("");
@@ -35,6 +36,7 @@ export default function OverlaySettingsPanel() {
     setClientLog(s.client_log);
     setRunning(s.overlay_running);
     setDrawerKey(s.drawer_key);
+    setDesktopOwnsKey(s.desktop_owns_key);
     return s;
   }, []);
 
@@ -230,11 +232,14 @@ export default function OverlaySettingsPanel() {
                 className={`${BUTTON} font-mono`}
                 disabled={!running}
                 title={t("overlay.key_tip")}
-                onClick={() => setCapturing((v) => !v)}
+                onClick={() => {
+                  if (desktopOwnsKey) sendOverlayCommand("set_drawer_key", {}).catch(() => {});
+                  else setCapturing((v) => !v);
+                }}
               >
                 {capturing ? t("overlay.press_key") : drawerKey}
               </button>
-              {drawerKey !== '"' && (
+              {drawerKey !== '"' && !desktopOwnsKey && (
                 <button
                   type="button"
                   className={BUTTON}

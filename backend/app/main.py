@@ -80,6 +80,11 @@ from app.updater import (
 )
 from app.weighted_trade import slot_trade_link
 
+try:
+    from app import overlay_linux_start
+except ImportError:  # Windows has no fcntl
+    overlay_linux_start = None  # type: ignore[assignment]
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -837,7 +842,7 @@ async def setup_status_endpoint(session_id: str | None = Query(None, max_length=
     guide_stages = (guide or {}).get("stages") or []
     return {
         "platform": sys.platform,
-        "overlay_supported": sys.platform == "win32",
+        "overlay_supported": await asyncio.to_thread(_overlay_supported),
         "pob2": {
             "found": bool(pob_install),
             "install_dir": str(pob_install) if pob_install else "",
@@ -1427,7 +1432,7 @@ def _resolve_active_overlay_session(session_id: str | None = None) -> dict | Non
 
 
 @app.get("/api/overlay/state")
-async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
+async def overlay_state_endpoint(session_id: str | None = Query(default=None), request: Request = None):
     """Return a lightweight HUD snapshot (active build stats, equipped gear, Client.txt status, last compare)."""
     client_log_state = overlay_hub.poll_client_log()
     active_session = _resolve_active_overlay_session(session_id)
@@ -1474,8 +1479,7 @@ async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
         "latest_comparison": overlay_hub.latest_comparison,
         "latest_comparison_raw": overlay_hub.latest_comparison_raw,
         "latest_comparison_at": overlay_hub.latest_comparison_at,
-        "overlay_running": bool(_find_running_overlay_hwnd()),
-        "drawer_key": _overlay_drawer_key_label(),
+        **_overlay_window_state(request),
     }
 
 
@@ -2333,6 +2337,28 @@ def _overlay_drawer_key_label() -> str:
     return '"'
 
 
+def _overlay_supported() -> bool:
+    if sys.platform == "linux":
+        return not overlay_linux_start.problem()
+    return sys.platform == "win32"
+
+
+def _overlay_window_state(request: Request | None) -> dict[str, Any]:
+    if sys.platform == "linux":
+        key = overlay_linux_start.running_key(_own_port(request))
+        # The desktop gives out the key there: the app can only open the desktop's own window for it
+        return {"overlay_running": bool(key), "drawer_key": key or overlay_linux_start.DEFAULT_KEY, "desktop_owns_key": True}
+    return {
+        "overlay_running": bool(_find_running_overlay_hwnd()), "drawer_key": _overlay_drawer_key_label(), "desktop_owns_key": False,
+    }
+
+
+def _own_port(request: Request | None) -> int:
+    """The port this server listens on, which can differ from the saved one."""
+    server = request.scope.get("server") if request else None
+    return int(server[1] or 0) if server else 0
+
+
 def _find_running_overlay_hwnd() -> int:
     if sys.platform != "win32":
         return 0
@@ -2358,13 +2384,29 @@ async def open_trade_link_endpoint(req: TradeLinkRequest):
     return {"opened": bool(opened)}
 
 
+async def _launch_linux_overlay(request: Request) -> dict[str, Any]:
+    pob_engine.warm_up()
+    port = _own_port(request)
+    if key := overlay_linux_start.running_key(port):
+        message = f"In-Game Overlay is already running. Press {key} to toggle the drawer."
+        return {"launched": False, "already_running": True, "message": message}
+    error = await asyncio.to_thread(overlay_linux_start.start, port)
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+    key = overlay_linux_start.running_key(port) or overlay_linux_start.DEFAULT_KEY
+    message = f"In-Game Overlay launched! Press {key} to toggle the drawer over PoE 2."
+    return {"launched": True, "already_running": False, "message": message}
+
+
 @app.post("/api/overlay/launch", dependencies=[Depends(_same_site_request)])
-async def overlay_launch_endpoint():
-    """Launch the native Windows WebView2 In-Game Overlay from the main workspace (idempotent)."""
+async def overlay_launch_endpoint(request: Request):
+    """Launch the native In-Game Overlay from the main workspace (idempotent)."""
+    if sys.platform == "linux":
+        return await _launch_linux_overlay(request)
     if sys.platform != "win32":
         raise HTTPException(
             status_code=400,
-            detail="Native In-Game Overlay is currently supported on Windows.",
+            detail="Native In-Game Overlay is currently supported on Windows and Linux.",
         )
 
     global _overlay_proc

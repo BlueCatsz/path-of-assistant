@@ -710,6 +710,8 @@ export interface OverlayStateResponse {
   /** The native overlay window is open (it applies its own settings). */
   overlay_running: boolean;
   drawer_key: string;
+  /** Linux: the desktop gives out the key and has its own window to change it */
+  desktop_owns_key: boolean;
 }
 
 export async function getOverlayState(
