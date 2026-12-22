@@ -25,7 +25,7 @@ async def upgrades_with_links(
     # PoB2 answers one call at a time and blocks: keep it off the event loop
     audit = await asyncio.to_thread(pob_engine.audit_items, build_xml)
     if not audit:
-        return {"error": "PoB2 could not audit the items of this build."}
+        return {"error": "PoB2 could not load this session's build."}
     found = await asyncio.to_thread(find_upgrades, audit, functools.partial(pob_engine.try_mods, build_xml), slot or None)
     upgrades = []
     for upgrade in found[: max(1, min(limit, MAX_UPGRADES))]:

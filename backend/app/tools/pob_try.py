@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.build_limits import attribute_breaks, spirit_breaks
 from app.item_compare import _paperdoll_slot_in_use, character_impact_from_pob, normalise_slot
 from app.item_translate import is_english_item, translate_item_offline
 from app.passive_respec import _changes, pct
@@ -142,13 +143,7 @@ def _limits_broken(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
         key = f"{element}Resist"
         if num(after, key) < num(before, key) and key not in (after.get("IgnoredResists") or []):
             out.append(f"{element} Resistance falls from {num(before, key):g}% to {num(after, key):g}%.")
-    for name in ("Str", "Dex", "Int"):
-        short, was_short = (num(s, f"Req{name}") - num(s, name) for s in (after, before))
-        if short > max(0.0, was_short):
-            out.append(f"Needs {num(after, f'Req{name}'):g} {name}, the character has {num(after, name):g}.")
-    if num(after, "SpiritUnreserved") < min(0.0, num(before, "SpiritUnreserved")):
-        out.append(f"{-num(after, 'SpiritUnreserved'):g} Spirit too few for the reserved skills.")
-    return out
+    return out + attribute_breaks(before, after) + spirit_breaks(before, after)
 
 
 def what_if(

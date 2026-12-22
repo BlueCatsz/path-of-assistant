@@ -9,6 +9,7 @@ import json
 from typing import Any
 
 from app import live_listings, live_upgrades, pob_trade_query
+from app.build_limits import attribute_breaks
 from app.tools import trade, trade_price
 
 
@@ -443,7 +444,7 @@ def test_find_best_filters_downgrades_and_flags_marginal_overpriced(monkeypatch)
     assert res["winner"]["name"] == "TinyExpensive Gold Amulet"
     assert res["runner_ups"] == []  # downgrade excluded
     assert res["winner"]["marginal_warning"] is not None
-    assert "likely overpriced" in res["winner"]["marginal_warning"]
+    assert "too expensive" in res["winner"]["marginal_warning"]
 
 
 def test_trim_query_complexity_preserves_constraints_and_top_weights():
@@ -772,7 +773,7 @@ def test_nearly_free_trifles_never_hide_the_real_upgrade(monkeypatch):
 def test_only_trifles_found_are_still_shown_as_small(monkeypatch):
     res = _belt_lookup(monkeypatch, {"Trifle": (0.1, "divine", {"CombinedDPS": 10080})})
     assert res["winner"]["name"].startswith("Trifle")
-    assert "Small upgrade only" in res["winner"]["marginal_warning"]
+    assert res["winner"]["marginal_warning"] == "Only a small upgrade."
 
 
 def test_an_item_that_breaks_something_is_never_the_winner(monkeypatch):
@@ -783,7 +784,7 @@ def test_an_item_that_breaks_something_is_never_the_winner(monkeypatch):
     res = _belt_lookup(monkeypatch, broken)
     assert res["winner"] is None and "no winner" in res["message"]
     assert [bool(r["res_cap_breaks"]) for r in res["runner_ups"]] == [True, False]
-    assert res["runner_ups"][1]["attr_breaks"] == ["Short on Str: 30 / 50 required"]
+    assert res["runner_ups"][1]["attr_breaks"] == ["Needs 50 Strength, the character has 30."]
 
     res = _belt_lookup(monkeypatch, {**broken, "Clean": (1, "divine", {"CombinedDPS": 10500})})
     assert res["winner"]["name"].startswith("Clean")
@@ -792,9 +793,9 @@ def test_an_item_that_breaks_something_is_never_the_winner(monkeypatch):
 
 def test_a_shortage_the_build_already_has_does_not_rule_out_every_item():
     short = {"Dex": 40, "ReqDex": 60}
-    assert live_listings.attribute_breaks(short, short) == []
-    assert live_listings.attribute_breaks(short, {"Dex": 45, "ReqDex": 60}) == []
-    assert live_listings.attribute_breaks(short, {"Dex": 35, "ReqDex": 60}) == ["Short on Dex: 35 / 60 required"]
+    assert attribute_breaks(short, short) == []
+    assert attribute_breaks(short, {"Dex": 45, "ReqDex": 60}) == []
+    assert attribute_breaks(short, {"Dex": 35, "ReqDex": 60}) == ["Needs 60 Dexterity, the character has 35."]
 
 
 def test_a_price_without_an_exchange_rate_still_competes_by_its_gain(monkeypatch):

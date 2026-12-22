@@ -59,6 +59,16 @@ def test_a_local_model_is_warned_about_when_a_better_one_is_installed(pc, monkey
     assert (ai["tier"], ai["active_model"], ai["warning"]) == ("local", model, warning)
 
 
+def test_a_model_picked_in_the_settings_is_the_one_checked(pc, monkeypatch):
+    picked = Settings(
+        _env_file=None, cli_provider="ollama", ollama_auto_model="qwen3:32b", selected_models={"ollama": "qwen2.5:3b"}
+    )
+    monkeypatch.setattr(module, "get_settings", lambda: picked)
+    monkeypatch.setattr(module, "list_cli_models", lambda _provider: [{"id": "qwen2.5:3b"}, {"id": "qwen3:32b"}])
+    ai = module.setup_status(None, None)["ai"]
+    assert ai["active_model"] == "qwen2.5:3b" and ai["warning"]["code"] == "small_model"
+
+
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     store = SessionStore(tmp_path / "s.db")

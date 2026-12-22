@@ -60,7 +60,8 @@ def _ai_warning(settings: Settings, model: str, installed: list[str]) -> dict[st
 def _ai() -> dict[str, Any]:
     settings = get_settings()
     provider = settings.cli_provider
-    model = settings.cli_models_for(provider).get("auto") or ""
+    # A model picked in the settings answers whatever the chat mode is
+    model = settings.selected_models.get(provider) or settings.cli_models_for(provider).get("auto") or ""
     local = provider == "ollama"
     return {
         "provider": provider,

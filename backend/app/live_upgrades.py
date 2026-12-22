@@ -219,9 +219,7 @@ class _SiteLookup:
                     self.partial = True
                     break
                 # Cut short is not the same as "nothing matched"
-                raise _rate_limited(
-                    wait, "No listing had enough of the wanted mods, and the rate limit guard paused the wider search"
-                )
+                raise _rate_limited(wait, "No listing had enough of the wanted mods, and the request limit paused the wider search")
             need, order = searches[0]
             found, error = await self._post_search(_live_search_body(query, mods, need, order))
             if error:
@@ -293,7 +291,7 @@ async def _live_listings(
             guard.load()
             try:
                 if (wait := _waiting_time(guard, fetches)) > 0:
-                    raise _rate_limited(wait, "Rate limit guard paused live lookup")
+                    raise _rate_limited(wait, "The request limit of the trade site paused the live search")
                 async with httpx.AsyncClient(headers=HEADERS, timeout=trade_price.REQUEST_TIMEOUT_SECONDS) as client:
                     guard.record_check()
                     site = _SiteLookup(client, guard, link, limit)
@@ -302,7 +300,7 @@ async def _live_listings(
             finally:
                 guard.save()
     except trade_price.LockBusy:
-        raise _LookupEnded("busy", "Another trade lookup is currently running. Try again in a few seconds.") from None
+        raise _LookupEnded("busy", "Another trade search is running. Try again in a few seconds.") from None
 
 
 async def _pick_target(build_xml: str, audit: dict[str, Any], slot: str | None) -> dict[str, Any]:
@@ -361,17 +359,15 @@ def _retry_options(instant_buyout_only: bool, weight_relax_factor: float, min_we
         options.append(
             {
                 "action": "include_whispers",
-                "label": "Retry incl. whisper trades",
-                "description": "Same strict weight, Spirit/Res & budget — opt in to normal online listings.",
+                "description": "The same search, also with listings that need a whisper to the seller.",
             }
         )
     if weight_relax_factor >= 0.999 and min_weight:
         options.append(
             {
                 "action": "relax_weights",
-                "label": "Retry with 10% lower min weight",
                 "factor": 0.90,
-                "description": "Keeps Spirit/Res & budget; PoB2 still filters out downgrades.",
+                "description": "The same search with a 10% lower minimum weight. PoB2 still leaves out everything that is no upgrade.",
             }
         )
     return options
@@ -381,9 +377,9 @@ def _no_winner_message(judged: list[dict[str, Any]], runner_ups: list[dict[str, 
     if runner_ups:
         return (
             f"Checked {len(judged)} listing(s): every upgrade among them breaks a resistance cap, Spirit or an "
-            "attribute requirement, so there is no winner. The runner-ups say what each one breaks."
+            "attribute requirement, so there is no winner. Each one says what it breaks."
         )
-    return f"Checked {len(judged)} listing(s), but none were a net PoB2 upgrade over your current item."
+    return f"Checked {len(judged)} listing(s), but none is an upgrade over your current item."
 
 
 async def find_best_live_upgrades(
@@ -412,7 +408,7 @@ async def find_best_live_upgrades(
         # items) never freezes chat streaming or other requests.
         audit = await asyncio.to_thread(pob_engine.audit_items, build_xml)
         if not audit:
-            raise _LookupEnded("pob_audit_failed", "PoB2 could not audit the items of this build.")
+            raise _LookupEnded("pob_audit_failed", "PoB2 could not load this session's build.")
         dps_stat = str(audit.get("dps_stat") or "CombinedDPS")
         if not weights:
             # Search for what the listings are ranked by (see ``score``): damage and effective HP alike.
@@ -462,7 +458,7 @@ async def find_best_live_upgrades(
                 "empty_reason": "no_instant_buyout_matches" if instant_buyout_only else "no_matches",
                 "retry_options": _retry_options(instant_buyout_only, weight_relax_factor, link.get("min_weight")),
                 "message": (
-                    f"No strict {'instant-buyout ' if instant_buyout_only else ''}listings matched "
+                    f"No {'instant buyout ' if instant_buyout_only else ''}listing matched "
                     f"within {budget.per_slot:g} {budget.currency}."
                 ),
             }

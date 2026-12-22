@@ -268,11 +268,11 @@ def test_res_warnings_listing_text_and_the_live_search_switch(monkeypatch):
     from app.tools import trade_price
 
     # 1. Resistance cap break warning flags Lightning dropping below 75%
-    res_warns = item_upgrades._res_cap_warnings(
+    res_warns = item_upgrades.res_cap_warnings(
         {"FireResist": 80, "ColdResist": 75, "LightningResist": 75},
         {"FireResist": 75, "ColdResist": 75, "LightningResist": 69},
     )
-    assert res_warns == ["Lightning Res drops below cap: 75% -> 69% (needs +6%)"]
+    assert res_warns == ["Lightning Res drops below cap (75% -> 69%)"]
 
     # 2. Listing -> PoE 2 clipboard text
     text = live_listings.listing_to_item_text(

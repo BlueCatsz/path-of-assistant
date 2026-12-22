@@ -13,8 +13,9 @@ import math
 import re
 from typing import Any
 
+from app.build_limits import ATTRIBUTES
 from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
-from app.item_upgrades import RESIST_CAP, res_ignored
+from app.item_upgrades import ELEMENTAL_RESISTANCES, RESIST_CAP, res_ignored
 from app.pob_engine import pob_engine
 from app.tools.trade import encode_pob_trade_url, load_trade_data, pick_default_league, resolve_stat
 from app.weighted_trade import _REASONS as REASONS
@@ -83,7 +84,6 @@ NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 _STAT_PREFIX_RE = re.compile(r"^(pseudo|explicit|implicit|fractured|crafted|enchant|rune|augment|desecrated|sanctum|skill):(.+)$", re.I)
 _SKILL_LEVEL_RE = re.compile(r"^\+(\d+) to Level of all .*Skills$", re.I)
 
-ELEMENTAL_RESISTANCES = (("FireResist", "Fire"), ("ColdResist", "Cold"), ("LightningResist", "Lightning"))
 # A repeated search may lower PoB2's minimum weight, but not below this share of it
 MIN_WEIGHT_RELAX = 0.75
 # The trade site only runs a weighted sum for a logged-in player; a shorter link still opens faster
@@ -220,7 +220,7 @@ def _resistance_floors(base: dict[str, Any], without: dict[str, Any]) -> list[di
 def _attribute_floors(base: dict[str, Any], without: dict[str, Any]) -> list[dict[str, Any]]:
     """Without these the few listings that get checked are mostly items the character could not wear."""
     floors = []
-    for key, label in (("Str", "Strength"), ("Dex", "Dexterity"), ("Int", "Intelligence")):
+    for key, label in ATTRIBUTES:
         required = float(without.get(f"Req{key}") or 0)
         need = math.ceil(required - float(without.get(key) or 0))
         if need > 0 and float(base.get(key) or 0) >= float(base.get(f"Req{key}") or 0):

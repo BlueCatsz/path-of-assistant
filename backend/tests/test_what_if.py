@@ -88,7 +88,7 @@ def test_skill_and_config_count_for_both_sides(asked):
     assert (result["dps_before"], result["dps_after"], result["dps_pct"]) == (400, 440, 10.0)
     assert result["tested"] == ["Spark: X -> Y"] and result["measured_with"] == ["Config a: true -> false"]
     assert result["as_saved"]["dps"] == 500 and "b = 3" not in str(result)
-    assert result["breaks"] == ["Fire Resistance falls from 75% to 60%.", "Needs 50 Str, the character has 40."]
+    assert result["breaks"] == ["Fire Resistance falls from 75% to 60%.", "Needs 50 Strength, the character has 40."]
 
 
 def test_without_a_setup_nothing_is_said_about_one(asked):

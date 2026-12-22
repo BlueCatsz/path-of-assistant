@@ -7,9 +7,10 @@ import math
 import re
 from typing import Any
 
+from app.build_limits import attribute_breaks, spirit_breaks
 from app.exchange_rates import exchange_rates
-from app.item_upgrades import MIN_GAIN, RESIST_CAP, res_ignored, score
-from app.pob_trade_query import ELEMENTAL_RESISTANCES, NUMBER_RE
+from app.item_upgrades import MIN_GAIN, res_cap_warnings, score
+from app.pob_trade_query import NUMBER_RE
 from app.tools.trade import encode_pob_trade_url
 
 # The trade site marks up game terms: "[Resistances|Fire Resistance]", "[Armour]"
@@ -133,35 +134,6 @@ def _seller(entry: dict[str, Any]) -> str:
     return str(_part(_part(entry, "listing"), "account").get("name") or "").strip()
 
 
-def _resistance_breaks(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
-    breaks = []
-    for key, label in ELEMENTAL_RESISTANCES:
-        now, then = round(float(before.get(key) or 0)), round(float(after.get(key) or 0))
-        if then < RESIST_CAP and then < now and not res_ignored(after, key):
-            breaks.append(f"{label} Res drops below cap: {now}% -> {then}%")
-    return breaks
-
-
-def _spirit_breaks(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
-    now, then = before.get("SpiritUnreserved"), after.get("SpiritUnreserved")
-    if isinstance(now, (int, float)) and isinstance(then, (int, float)) and then < min(0.0, now):
-        return [f"Spirit drops further: {round(now)} -> {round(then)} unreserved"]
-    return []
-
-
-def attribute_breaks(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
-    """Attribute requirements the swap leaves unmet; a shortage the build already has only counts when it grows."""
-    breaks = []
-    for key in ("Str", "Dex", "Int"):
-        have, need = after.get(key), after.get(f"Req{key}")
-        if not isinstance(have, (int, float)) or not isinstance(need, (int, float)):
-            continue
-        short_before = max(0.0, float(before.get(f"Req{key}") or 0) - float(before.get(key) or 0))
-        if need - have > short_before:
-            breaks.append(f"Short on {key}: {round(have)} / {round(need)} required")
-    return breaks
-
-
 def _percent(before: float, after: float) -> float:
     return round((after / before - 1) * 100, 1) if before > 0 else 0.0
 
@@ -194,18 +166,15 @@ def judge_listing(
     dps_pct, ehp_pct = _percent(*dps), _percent(*ehp)
     spirit_free = [stats.get("SpiritUnreserved") for stats in (before, after)]
     breaks = {
-        "res_cap_breaks": _resistance_breaks(before, after),
-        "spirit_breaks": _spirit_breaks(before, after),
+        "res_cap_breaks": res_cap_warnings(before, after),
+        "spirit_breaks": spirit_breaks(before, after),
         "attr_breaks": attribute_breaks(before, after),
     }
     warning = None
     if price and price > budget * _MARGINAL_PRICE_SHARE and max(dps_pct, ehp_pct) < _MARGINAL_PERCENT:
-        warning = (
-            f"Marginal upgrade ({dps_pct:+.1f}% DPS / {ehp_pct:+.1f}% EHP) "
-            f"for {amount:g} {currency} — likely overpriced for this slot."
-        )
+        warning = f"A small upgrade for {amount:g} {currency}: probably too expensive for this slot."
     elif 0 < gain < MIN_GAIN:
-        warning = f"Small upgrade only ({dps_pct:+.1f}% DPS / {ehp_pct:+.1f}% EHP)."
+        warning = "Only a small upgrade."
     return {
         "name": " ".join(p for p in (item.get("name"), item.get("typeLine")) if p).strip(),
         "price_amount": amount,
