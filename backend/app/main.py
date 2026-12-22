@@ -66,6 +66,7 @@ from app.pob_parser import (
     passives_in_use,
     read_build_xml,
     rebuild_build_from_xml,
+    reuse_icons,
 )
 from app.sessions import session_store
 from app.tools.trade import build_trade_search_link
@@ -960,6 +961,15 @@ def _character_memory_from_build(build: dict) -> dict:
     }
 
 
+def _keep_known_icons(build: dict, session_id: str | None) -> None:
+    """Pictures the wiki did not deliver come from the open chat, else from the newest chat on this build."""
+    newest = next((s["id"] for s in session_store.list_sessions() if s["env_key"] == build["url"]), None)
+    for known_id in (session_id, newest):
+        known = session_store.get_session(known_id, include_messages=False, include_build=True) if known_id else None
+        if known and known.get("loaded_build"):
+            reuse_icons(build, known["loaded_build"])
+
+
 def _session_for_synced_build(session_id: str | None, build: dict) -> dict | None:
     """The session a local PoB2 sync updates in place, or None when the build needs a new one.
 
@@ -1013,6 +1023,7 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to read PoB2 file: {exc}")
 
+    _keep_known_icons(build, req.session_id)
     mem = _character_memory_from_build(build)
 
     env_key = build["url"]
@@ -1067,6 +1078,7 @@ async def import_pob_endpoint(req: ImportPoBRequest):
         logger.exception("PoB2 import failed")
         raise HTTPException(status_code=502, detail="Could not read the PoB2 code or link.")
 
+    _keep_known_icons(build, req.session_id)
     mem = _character_memory_from_build(build)
 
     env_key = build["url"]

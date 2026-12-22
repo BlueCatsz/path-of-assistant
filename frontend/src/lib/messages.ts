@@ -130,9 +130,9 @@ export const MESSAGES = table({
   "stats.source": ["Source: {name}", "Kaynak: {name}", "Quelle: {name}", "Source : {name}", "Fuente: {name}", "Fonte: {name}", "Источник: {name}", "出典: {name}", "출처: {name}", "來源：{name}"],
   "stats.main_skill": [
     "DPS of {skill}, the main skill selected in PoB2",
-    "PoB2'de seçili ana beceri olan {skill} için DPS",
+    "PoB2'de seçili ana yetenek olan {skill} için DPS",
     "DPS von {skill}, der in PoB2 gewählten Hauptfertigkeit",
-    "DPS de {skill}, la compétence principale choisie dans PoB2",
+    "DPS de {skill}, l'aptitude principale choisie dans PoB2",
     "DPS de {skill}, la habilidad principal elegida en PoB2",
     "DPS de {skill}, a habilidade principal escolhida no PoB2",
     "DPS умения {skill}, выбранного основным в PoB2",
@@ -142,9 +142,9 @@ export const MESSAGES = table({
   ],
   "stats.main_skill_auto": [
     "DPS of {skill}. In PoB2 {selected} is selected, which deals no damage. To use another skill, select it in PoB2, save and sync.",
-    "{skill} için DPS. PoB2'de hasar vermeyen {selected} seçili. Başka bir beceri için onu PoB2'de seç, kaydet ve senkronize et.",
+    "{skill} için DPS. PoB2'de hasar vermeyen {selected} seçili. Başka bir yetenek için onu PoB2'de seç, kaydet ve senkronize et.",
     "DPS von {skill}. In PoB2 ist {selected} gewählt, das keinen Schaden macht. Für eine andere Fertigkeit: in PoB2 wählen, speichern und synchronisieren.",
-    "DPS de {skill}. Dans PoB2, {selected} est sélectionnée et n'inflige aucun dégât. Pour une autre compétence, choisissez-la dans PoB2, enregistrez et synchronisez.",
+    "DPS de {skill}. Dans PoB2, {selected} est sélectionnée et n'inflige aucun dégât. Pour une autre aptitude, choisissez-la dans PoB2, enregistrez et synchronisez.",
     "DPS de {skill}. En PoB2 está elegida {selected}, que no hace daño. Para usar otra habilidad, elígela en PoB2, guarda y sincroniza.",
     "DPS de {skill}. No PoB2 está escolhida {selected}, que não causa dano. Para usar outra habilidade, escolha-a no PoB2, salve e sincronize.",
     "DPS умения {skill}. В PoB2 выбрано {selected}, которое не наносит урона. Чтобы считать другое умение, выберите его в PoB2, сохраните и синхронизируйте.",

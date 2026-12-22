@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import html
 import logging
 import math
 import os
@@ -780,6 +781,30 @@ def _candidate_wiki_names(name: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+# The wait before a failed wiki request is sent once more
+WIKI_RETRY_DELAY_S = 1.0
+
+
+async def _wiki_query(client: httpx.AsyncClient, params: dict[str, Any]) -> dict[str, Any]:
+    """The wiki's answer, {} when it has none.
+
+    A server error or a lost connection gets a second try, a timeout does not: the import waits for this.
+    """
+    for last_try in (False, True):
+        try:
+            resp = await client.get(WIKI_API_URL, params={**params, "format": "json"})
+            if resp.status_code == 200:
+                return resp.json()
+            problem, retry = f"HTTP {resp.status_code}", resp.status_code >= 500
+        except (httpx.TransportError, ValueError) as exc:
+            problem, retry = type(exc).__name__, not isinstance(exc, httpx.TimeoutException)
+        if last_try or not retry:
+            break
+        await asyncio.sleep(WIKI_RETRY_DELAY_S)
+    logger.warning("PoE 2 wiki gave no item pictures: %s", problem)
+    return {}
+
+
 async def _enrich_pob_icons(build: dict[str, Any]) -> None:
     """Batch-fetch real PoE 2 item, active skill, and support gem icons from poe2wiki.net."""
     if not build.get("variants"):
@@ -812,68 +837,33 @@ async def _enrich_pob_icons(build: dict[str, Any]) -> None:
 
     try:
         async with httpx.AsyncClient(timeout=15.0, headers=WIKI_HEADERS, follow_redirects=True) as client:
-            tasks = []
-            if item_lookup_names:
-                tasks.append(
-                    client.get(
-                        WIKI_API_URL,
-                        params={
-                            "action": "cargoquery",
-                            "tables": "items",
-                            "fields": "name,inventory_icon",
-                            "where": f"name IN ({_sql_in(item_lookup_names)})",
-                            "limit": 100,
-                            "format": "json",
-                        },
-                    )
+
+            async def _icon_files(table: str, name_field: str, icon_field: str, names: set[str], limit: int) -> dict[str, str]:
+                """Lower-case name -> "File:..." title."""
+                if not names:
+                    return {}
+                answer = await _wiki_query(
+                    client,
+                    {
+                        "action": "cargoquery",
+                        "tables": table,
+                        "fields": f"{name_field},{icon_field}",
+                        "where": f"{name_field} IN ({_sql_in(names)})",
+                        "limit": limit,
+                    },
                 )
-            else:
-                tasks.append(None)
+                files: dict[str, str] = {}
+                for row in answer.get("cargoquery", []):
+                    # Cargo answers with HTML entities (Beira&#039;s Anguish) and spaces in the field names
+                    title = {k.replace(" ", "_"): html.unescape(v or "") for k, v in (row.get("title") or {}).items()}
+                    if title.get(name_field) and title.get(icon_field):
+                        files[title[name_field].lower()] = title[icon_field]
+                return files
 
-            if skill_lookup_names:
-                tasks.append(
-                    client.get(
-                        WIKI_API_URL,
-                        params={
-                            "action": "cargoquery",
-                            "tables": "skill",
-                            "fields": "active_skill_name,skill_icon",
-                            "where": f"active_skill_name IN ({_sql_in(skill_lookup_names)})",
-                            "limit": 60,
-                            "format": "json",
-                        },
-                    )
-                )
-            else:
-                tasks.append(None)
-
-            coros = [t for t in tasks if t is not None]
-            responses = await asyncio.gather(*coros, return_exceptions=True)
-
-            item_name_to_file: dict[str, str] = {}
-            skill_name_to_file: dict[str, str] = {}
-
-            resp_idx = 0
-            if tasks[0] is not None:
-                r = responses[resp_idx]
-                resp_idx += 1
-                if not isinstance(r, Exception) and r.status_code == 200:
-                    for row in r.json().get("cargoquery", []):
-                        t = row.get("title") or {}
-                        nm = (t.get("name") or "").lower()
-                        ic = t.get("inventory icon") or t.get("inventory_icon")
-                        if nm and ic:
-                            item_name_to_file[nm] = ic
-
-            if tasks[1] is not None:
-                r = responses[resp_idx]
-                if not isinstance(r, Exception) and r.status_code == 200:
-                    for row in r.json().get("cargoquery", []):
-                        t = row.get("title") or {}
-                        nm = (t.get("active skill name") or t.get("active_skill_name") or "").lower()
-                        ic = t.get("skill icon") or t.get("skill_icon")
-                        if nm and ic:
-                            skill_name_to_file[nm] = ic
+            item_name_to_file, skill_name_to_file = await asyncio.gather(
+                _icon_files("items", "name", "inventory_icon", item_lookup_names, 100),
+                _icon_files("skill", "active_skill_name", "skill_icon", skill_lookup_names, 60),
+            )
 
             all_files = list(
                 dict.fromkeys(
@@ -887,19 +877,10 @@ async def _enrich_pob_icons(build: dict[str, Any]) -> None:
             file_to_url: dict[str, str] = {}
             for i in range(0, len(all_files), 45):
                 batch = all_files[i : i + 45]
-                r_img = await client.get(
-                    WIKI_API_URL,
-                    params={
-                        "action": "query",
-                        "titles": "|".join(batch),
-                        "prop": "imageinfo",
-                        "iiprop": "url",
-                        "format": "json",
-                    },
+                answer = await _wiki_query(
+                    client, {"action": "query", "titles": "|".join(batch), "prop": "imageinfo", "iiprop": "url"}
                 )
-                if r_img.status_code != 200:
-                    continue
-                for page in r_img.json().get("query", {}).get("pages", {}).values():
+                for page in answer.get("query", {}).get("pages", {}).values():
                     title = page.get("title")
                     infos = page.get("imageinfo") or []
                     if title and infos and infos[0].get("url"):
@@ -1274,6 +1255,32 @@ LOCAL_CHANGE_ICON_TIMEOUT_S = 4.0
 _CARRIED_BUILD_KEYS = ("url", "title", "author", "local_file", "pob_character", "auto_main_skill")
 
 
+def reuse_icons(build: dict[str, Any], previous: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Fill empty pictures from another build that has them, matched by name. Returns the items still without one."""
+    old_v0 = ((previous or {}).get("variants") or [{}])[0] or {}
+    old_items = [*(old_v0.get("items") or []), *(old_v0.get("swap_items") or [])]
+    item_icons = {str(it.get("name")): it["icon_url"] for it in old_items if it.get("icon_url")}
+    skill_icons: dict[str, dict[str, Any]] = {}
+    for sk in old_v0.get("skills") or []:
+        skill_icons[str(sk.get("name"))] = sk
+        for sub in sk.get("supports") or []:
+            skill_icons.setdefault(str(sub.get("name")), sub)
+    v0 = (build.get("variants") or [{}])[0] or {}
+    missing: list[dict[str, Any]] = []
+    for it in [*(v0.get("items") or []), *(v0.get("swap_items") or [])]:
+        if not it.get("icon_url"):
+            it["icon_url"] = item_icons.get(str(it.get("name"))) or ""
+        if not it["icon_url"]:
+            missing.append(it)
+    for sk in v0.get("skills") or []:
+        known = skill_icons.get(str(sk.get("name"))) or {}
+        for key in ("icon_url", "gem_icon_url"):
+            sk[key] = sk.get(key) or known.get(key) or ""
+        for sub in sk.get("supports") or []:
+            sub["icon_url"] = sub.get("icon_url") or (skill_icons.get(str(sub.get("name"))) or {}).get("icon_url") or ""
+    return missing
+
+
 async def rebuild_build_from_xml(xml_text: str, previous: dict[str, Any]) -> dict[str, Any]:
     """Re-derive a session build (items, pob_stats, skills, passives) from changed PoB2 XML.
 
@@ -1287,26 +1294,7 @@ async def rebuild_build_from_xml(xml_text: str, previous: dict[str, Any]) -> dic
             parsed[key] = previous[key]
     parsed["pob_xml_path"] = cache_build_xml(xml_text)
 
-    old_v0 = (previous.get("variants") or [{}])[0] or {}
-    item_icons = {str(it.get("name")): it.get("icon_url") for it in [*(old_v0.get("items") or []), *(old_v0.get("swap_items") or [])] if it.get("icon_url")}
-    skill_icons: dict[str, dict[str, Any]] = {}
-    for sk in old_v0.get("skills") or []:
-        skill_icons[str(sk.get("name"))] = sk
-        for sub in sk.get("supports") or []:
-            skill_icons.setdefault(str(sub.get("name")), sub)
-    v0 = parsed["variants"][0]
-    missing: list[dict[str, Any]] = []
-    for it in [*(v0.get("items") or []), *(v0.get("swap_items") or [])]:
-        if item_icons.get(it["name"]):
-            it["icon_url"] = item_icons[it["name"]]
-        else:
-            missing.append(it)
-    for sk in v0.get("skills") or []:
-        known = skill_icons.get(sk["name"]) or {}
-        sk["icon_url"] = known.get("icon_url") or ""
-        sk["gem_icon_url"] = known.get("gem_icon_url") or ""
-        for sub in sk.get("supports") or []:
-            sub["icon_url"] = (skill_icons.get(sub["name"]) or {}).get("icon_url") or ""
+    missing = reuse_icons(parsed, previous)
     if missing:
         try:
             await asyncio.wait_for(

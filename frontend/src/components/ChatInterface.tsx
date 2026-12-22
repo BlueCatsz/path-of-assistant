@@ -1626,7 +1626,7 @@ export default function ChatInterface() {
       {/* Main Visual Build Workspace (collapsible, chat-first by default) */}
       {buildStageOpen && (
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Top Bar + Build Import */}
+          {/* Top Bar + Build Import: labels give way first, then the import field gets its own row */}
           <header className="[container-type:inline-size] shrink-0 border-b border-[#2a1618] bg-[#090607]/90 px-3 py-2 backdrop-blur-md">
             {/* One row. Labels go first when it gets narrow, then the model name; below 660px the import field moves to its own row. */}
             <div className="flex flex-nowrap items-center gap-1.5 [@container(max-width:659px)]:flex-wrap">
@@ -1674,7 +1674,7 @@ export default function ChatInterface() {
               <button
                 onClick={handleSyncLocalPoB}
                 disabled={mobaLoading}
-                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78] disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78] disabled:opacity-50"
                 title={t("nav.sync_tip")}
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
@@ -1684,7 +1684,7 @@ export default function ChatInterface() {
               <button
                 onClick={handleLaunchOverlay}
                 disabled={overlayLaunching}
-                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1.5 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] hover:bg-[#291416] disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1.5 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] hover:bg-[#291416] disabled:opacity-50"
                 title={t("nav.overlay_tip")}
               >
                 {overlayLaunching ? (
@@ -1697,7 +1697,7 @@ export default function ChatInterface() {
 
               <button
                 onClick={() => setMemoryModalOpen(true)}
-                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
                 title={memSummary ? t("memory.tip", { text: memSummary }) : t("nav.build_memory")}
                 aria-label={t("nav.build_memory")}
               >
@@ -1707,7 +1707,7 @@ export default function ChatInterface() {
 
               <button
                 onClick={() => setSetupOpen(true)}
-                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
                 title="Setup Checklist (PoB2 sync, Client.txt, full build guide, AI model)"
                 aria-label="Setup"
               >
@@ -1737,7 +1737,7 @@ export default function ChatInterface() {
 
               <button
                 onClick={() => setBuildStageOpen(false)}
-                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
                 title={t("nav.hide_tip")}
               >
                 <X className="h-3.5 w-3.5" />
