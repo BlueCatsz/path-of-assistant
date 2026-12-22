@@ -56,7 +56,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import pob_parser
 from app.live_upgrades import find_best_live_upgrades
 from app.passive_tree import get_passive_tree
 from app.pob_details import build_section, stored_build_xml
@@ -115,6 +114,93 @@ async def run_market_command(args: argparse.Namespace) -> dict:
     return link
 
 
+def add_market_commands(sub: argparse._SubParsersAction) -> None:
+    """The commands ``run_market_command`` answers."""
+    p_pu = sub.add_parser(
+        "pob-upgrades",
+        help="PoB2 what-if item upgrade finder with budget-capped official trade2 search links",
+    )
+    p_pu.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_pu.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, helmet)")
+    p_pu.add_argument("--max-price", type=float, default=None, help="Optional budget cap")
+    p_pu.add_argument("--currency", dest="price_currency", default="exalted", help="exalted (default), divine, chaos")
+    p_pu.add_argument("--limit", type=int, default=3, help="Max slots to return (1-10)")
+
+    p_fb = sub.add_parser(
+        "pob-find-best",
+        help="Fetch live trade2 listings (opt-in Live price check), run each through PoB2, return #1 item",
+    )
+    p_fb.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_fb.add_argument("--total-budget", type=float, required=True, help="Total currency budget (capped ~40%% per slot)")
+    p_fb.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
+    p_fb.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, amulet)")
+    p_fb.add_argument("--weights", default=None, help="PoB2 stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
+    p_fb.add_argument("--max-per-item", type=float, default=None, help="Optional explicit per-slot cap")
+    p_fb.add_argument("--max-candidates", type=int, default=20, help="Max live listings to compare in PoB2 (1-20)")
+
+    p_tq = sub.add_parser(
+        "pob-trade-query",
+        help="Run PoB2's real TradeQueryGenerator headlessly to build an exact weighted trade2 URL with minWeight cutoff",
+    )
+    p_tq.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_tq.add_argument("--slot", required=True, help="Slot name (e.g. 'Weapon 1', Helmet, 'Body Armour', Amulet, 'Ring 1')")
+    p_tq.add_argument("--weights", default="TotalDPS:1.0", help="Stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
+    p_tq.add_argument("--max-price", type=float, default=None, help="Optional max price filter")
+    p_tq.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
+    p_tq.add_argument("--max-level", type=int, default=None, help="Optional max required character level")
+    p_tq.add_argument("--include-offline", action="store_true", help="Include non-instant-buyout listings")
+    for p_search in (p_fb, p_tq):
+        p_search.add_argument(
+            "--require-stat",
+            dest="require_stats",
+            action="append",
+            default=[],
+            help="Required mod constraint (e.g. '+45 to Spirit' or 'pseudo:+24%% to Lightning Resistance'). Repeatable.",
+        )
+        p_search.add_argument(
+            "--no-auto-constraints",
+            action="store_true",
+            help="Disable automatic Spirit/Resistance floor protection derived from the current build",
+        )
+
+
+def add_try_command(sub: argparse._SubParsersAction) -> None:
+    p_try = sub.add_parser(
+        "pob-try",
+        help="PoB2's before/after of the loaded build with items, gems, passives, mods, Config or another main skill changed",
+        description="Items alone are compared one by one. Any other change puts everything on one copy of the build. "
+        "--main-skill applies to both sides, and so does --config unless only --config changes.",
+    )
+    p_try.add_argument("--id", required=True, help="PoB2 build id (40 characters)")
+    p_try.add_argument("--item", dest="items", action="append", help="Item text; \\n between lines. Repeat for more items")
+    p_try.add_argument("--slot", dest="slots", action="append", help="Only this slot, e.g. 'Ring 2'. Worn together: one per --item, in order")
+    p_try.add_argument("--together", action="store_true", help="Wear every --item at the same time")
+    p_try.add_argument("--main-skill", default=None, help="Measure this skill of the build (name or #group)")
+    p_try.add_argument("--skill-part", default=None, help="Part of that skill, e.g. its explosion (name or number)")
+    p_try.add_argument("--skill-stages", type=int, default=None)
+    p_try.add_argument("--config", action="append", metavar="NAME=VALUE", help="PoB2 Config option, e.g. conditionEnemyFrozen=false")
+    p_try.add_argument("--gem", dest="gems", action="append", help=GEM_FORMAT)
+    p_try.add_argument("--add-passive", dest="add_passives", action="append", help="Name or id; the way to it is taken too. 'set 2: <name>': for weapon set 2 only")
+    p_try.add_argument("--remove-passive", dest="remove_passives", action="append", help="Name or id; passives behind it go too")
+    p_try.add_argument("--attribute", default=None, help="Strength, Dexterity or Intelligence for travel passives on the way")
+    p_try.add_argument("--minion", dest="minions", action="append", help=MINION_FORMAT)
+    p_try.add_argument("--mod", dest="mods", action="append", help="Extra mod line on the character, e.g. '20%% increased Cold Damage'")
+
+
+def run_try_command(args: argparse.Namespace) -> dict:
+    """Items alone are compared one by one; any other change goes on one copy of the build."""
+    names = ("main_skill", "skill_part", "skill_stages", "config", "gems", "add_passives", "remove_passives", "minions", "mods")
+    options = {name: getattr(args, name) for name in names}
+    if args.together or any(options.values()):
+        try:
+            return what_if(args.id, items=args.items, slots=args.slots, attribute=args.attribute, **options)
+        finally:
+            pob_engine.shutdown()
+    if args.items:
+        return try_items(args.id, args.items, slot=args.slots[0] if args.slots else None)
+    return {"ok": False, "error": "bad_request", "message": "Name at least one change, e.g. --gem, --config or --item."}
+
+
 def split_stat_type(raw: str) -> dict[str, str] | str:
     """'pseudo:+60 total maximum Life' -> {"text": ..., "type": "pseudo"}; plain mod text is returned as is.
 
@@ -167,52 +253,7 @@ def main() -> None:
     p_pb.add_argument("--id", required=True)
     p_pb.add_argument("--section", default=None)
 
-    p_pu = sub.add_parser(
-        "pob-upgrades",
-        help="PoB2 what-if item upgrade finder with budget-capped official trade2 search links",
-    )
-    p_pu.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
-    p_pu.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, helmet)")
-    p_pu.add_argument("--max-price", type=float, default=None, help="Optional budget cap")
-    p_pu.add_argument("--currency", dest="price_currency", default="exalted", help="exalted (default), divine, chaos")
-    p_pu.add_argument("--limit", type=int, default=3, help="Max slots to return (1-10)")
-
-    p_fb = sub.add_parser(
-        "pob-find-best",
-        help="Fetch live trade2 listings (opt-in Live price check), run each through PoB2, return #1 item",
-    )
-    p_fb.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
-    p_fb.add_argument("--total-budget", type=float, required=True, help="Total currency budget (capped ~40%% per slot)")
-    p_fb.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
-    p_fb.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, amulet)")
-    p_fb.add_argument("--weights", default=None, help="PoB2 stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
-    p_fb.add_argument("--max-per-item", type=float, default=None, help="Optional explicit per-slot cap")
-    p_fb.add_argument("--max-candidates", type=int, default=20, help="Max live listings to compare in PoB2 (1-20)")
-
-    p_tq = sub.add_parser(
-        "pob-trade-query",
-        help="Run PoB2's real TradeQueryGenerator headlessly to build an exact weighted trade2 URL with minWeight cutoff",
-    )
-    p_tq.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
-    p_tq.add_argument("--slot", required=True, help="Slot name (e.g. 'Weapon 1', Helmet, 'Body Armour', Amulet, 'Ring 1')")
-    p_tq.add_argument("--weights", default="TotalDPS:1.0", help="Stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
-    p_tq.add_argument("--max-price", type=float, default=None, help="Optional max price filter")
-    p_tq.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
-    p_tq.add_argument("--max-level", type=int, default=None, help="Optional max required character level")
-    p_tq.add_argument("--include-offline", action="store_true", help="Include non-instant-buyout listings")
-    for p_search in (p_fb, p_tq):
-        p_search.add_argument(
-            "--require-stat",
-            dest="require_stats",
-            action="append",
-            default=[],
-            help="Required mod constraint (e.g. '+45 to Spirit' or 'pseudo:+24%% to Lightning Resistance'). Repeatable.",
-        )
-        p_search.add_argument(
-            "--no-auto-constraints",
-            action="store_true",
-            help="Disable automatic Spirit/Resistance floor protection derived from the current build",
-        )
+    add_market_commands(sub)
 
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)
@@ -255,26 +296,7 @@ def main() -> None:
     p_pr.add_argument("--weapon-set", type=int, default=None, choices=range(4), help="0: shared passives only, 1-3: that set only")
     p_pr.add_argument("--api", default=None, help="Path of Assistant server address (default http://127.0.0.1:8765)")
 
-    p_try = sub.add_parser(
-        "pob-try",
-        help="PoB2's before/after of the loaded build with items, gems, passives, mods, Config or another main skill changed",
-        description="Items alone are compared one by one. Any other change puts everything on one copy of the build. "
-        "--main-skill applies to both sides, and so does --config unless only --config changes.",
-    )
-    p_try.add_argument("--id", required=True, help="PoB2 build id (40 characters)")
-    p_try.add_argument("--item", dest="items", action="append", help="Item text; \\n between lines. Repeat for more items")
-    p_try.add_argument("--slot", dest="slots", action="append", help="Only this slot, e.g. 'Ring 2'. Worn together: one per --item, in order")
-    p_try.add_argument("--together", action="store_true", help="Wear every --item at the same time")
-    p_try.add_argument("--main-skill", default=None, help="Measure this skill of the build (name or #group)")
-    p_try.add_argument("--skill-part", default=None, help="Part of that skill, e.g. its explosion (name or number)")
-    p_try.add_argument("--skill-stages", type=int, default=None)
-    p_try.add_argument("--config", action="append", metavar="NAME=VALUE", help="PoB2 Config option, e.g. conditionEnemyFrozen=false")
-    p_try.add_argument("--gem", dest="gems", action="append", help=GEM_FORMAT)
-    p_try.add_argument("--add-passive", dest="add_passives", action="append", help="Name or id; the way to it is taken too. 'set 2: <name>': for weapon set 2 only")
-    p_try.add_argument("--remove-passive", dest="remove_passives", action="append", help="Name or id; passives behind it go too")
-    p_try.add_argument("--attribute", default=None, help="Strength, Dexterity or Intelligence for travel passives on the way")
-    p_try.add_argument("--minion", dest="minions", action="append", help=MINION_FORMAT)
-    p_try.add_argument("--mod", dest="mods", action="append", help="Extra mod line on the character, e.g. '20%% increased Cold Damage'")
+    add_try_command(sub)
 
     p_tr = sub.add_parser("trade-link", help="Build a pathofexile.com/trade2 search URL with filters applied")
     p_tp = sub.add_parser("trade-price", help="Live price check (opt-in: TRADE_PRICE_CHECK_ENABLED=true; uses the trade site's undocumented API, "
@@ -437,17 +459,7 @@ def main() -> None:
             respec_for_session(args.session, options, args.api) if args.session else respec_for_build(args.build or "", options)
         )
     elif args.cmd == "pob-try":
-        names = ("main_skill", "skill_part", "skill_stages", "config", "gems", "add_passives", "remove_passives", "minions", "mods")
-        options = {name: getattr(args, name) for name in names}
-        if args.together or any(options.values()):
-            try:
-                out = what_if(args.id, items=args.items, slots=args.slots, attribute=args.attribute, **options)
-            finally:
-                pob_engine.shutdown()
-        elif args.items:
-            out = try_items(args.id, args.items, slot=args.slots[0] if args.slots else None)
-        else:
-            out = {"ok": False, "error": "bad_request", "message": "Name at least one change, e.g. --gem, --config or --item."}
+        out = run_try_command(args)
     elif args.cmd == "equip-compared":
         out = equip_last_compared(args.session, slot=args.slot, api_base=args.api)
     else:

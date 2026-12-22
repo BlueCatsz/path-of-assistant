@@ -2161,12 +2161,6 @@ def _overlay_drawer_key_label() -> str:
     return '"'
 
 
-def _overlay_supported() -> bool:
-    if sys.platform == "linux":
-        return not overlay_linux_start.problem()
-    return sys.platform == "win32"
-
-
 def _overlay_window_state(request: Request | None) -> dict[str, Any]:
     if sys.platform == "linux":
         key = overlay_linux_start.running_key(_own_port(request))
