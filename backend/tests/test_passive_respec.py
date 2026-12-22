@@ -664,3 +664,17 @@ def test_real_pob2_install_tries_passives_without_changing_the_build():
         assert engine.try_tree(_RANGER, [{"add": [{"id": 1, "mode": 0}], "remove": []}], 5) == [None]
     finally:
         engine.shutdown()
+
+
+def test_a_stat_that_leaves_pob2s_side_bar_is_not_reported_as_zero():
+    """PoB2 hides Effective Crit Chance at 100% hit chance, where it equals Crit Chance."""
+    from app.passive_respec import _changes
+
+    def row(stat, value, **extra):
+        return {"stat": stat, "label": stat, "value": value, "better": "higher", **extra}
+
+    before = [row("CritChance", 6.71), row("Ward", 5, hidden=True), row("Leech", 3)]
+    after = [row("CritChance", 6.85, hidden=True), row("Ward", 9, hidden=True)]
+    assert [(c["label"], c["before"], c["after"]) for c in _changes(before, after, set())] == [
+        ("Leech", 3, 0), ("CritChance", 6.71, 6.85),
+    ]
