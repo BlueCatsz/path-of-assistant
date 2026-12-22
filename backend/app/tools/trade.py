@@ -1113,7 +1113,9 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
         "note": (
             "Open the URL in a browser; the trade site applies every filter on load. "
             + (
-                "Results are sorted by the PoB2-weighted sum (the most helpful items for this build first)."
+                "Results are sorted by the PoB2-weighted sum (the most helpful items for this build first). "
+                "The player must be logged in on the trade site: without a login it refuses a weighted search "
+                "as too complex."
                 if weights else "Results are sorted by price (cheapest first)."
             )
         ),
