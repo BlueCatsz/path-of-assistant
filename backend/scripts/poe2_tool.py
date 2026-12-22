@@ -32,7 +32,7 @@ Usage (from backend/):
   python scripts/poe2_tool.py trade-price <same filters as trade-link>   (live price check; refuses near the API rate limit)
   python scripts/poe2_tool.py pob-try --id <PoB2 build id> --item "Rarity: RARE\\nName\\nBase Type\\n+50 to maximum Life" [--slot "Ring 2"]
   python scripts/poe2_tool.py pob-try --id <PoB2 build id> --gem "Spark: Old Support -> New Support" --config conditionEnemyShocked=false
-      Everything on one copy of the build: --main-skill, --skill-part, --config, --gem, --add-passive, --remove-passive, --item, --mod.
+      Everything on one copy of the build: --main-skill, --skill-part, --config, --gem, --add-passive, --remove-passive, --minion, --item, --mod.
   python scripts/poe2_tool.py equip-compared --session <session id> [--slot left|right] [--api http://127.0.0.1:8765]
 
 trade-price is opt-in and off by default: it uses the trade site's undocumented API (api/trade2), which
@@ -65,7 +65,7 @@ from app.pob_gems import search_gems
 from app.passive_respec import GOALS, MAX_POINTS, MODES
 from app.tools.equip_compared import equip_last_compared
 from app.tools.passive_respec_tool import respec_for_build, respec_for_session
-from app.tools.pob_try import GEM_FORMAT, try_items, what_if
+from app.tools.pob_try import GEM_FORMAT, MINION_FORMAT, try_items, what_if
 from app.tools.trade import EQUIPMENT_FILTERS, STAT_TYPE_ALIASES, STAT_TYPES, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -243,9 +243,10 @@ def main() -> None:
     p_try.add_argument("--skill-stages", type=int, default=None)
     p_try.add_argument("--config", action="append", metavar="NAME=VALUE", help="PoB2 Config option, e.g. conditionEnemyFrozen=false")
     p_try.add_argument("--gem", dest="gems", action="append", help=GEM_FORMAT)
-    p_try.add_argument("--add-passive", dest="add_passives", action="append", help="Name or id; the way to it is taken too")
+    p_try.add_argument("--add-passive", dest="add_passives", action="append", help="Name or id; the way to it is taken too. 'set 2: <name>': for weapon set 2 only")
     p_try.add_argument("--remove-passive", dest="remove_passives", action="append", help="Name or id; passives behind it go too")
     p_try.add_argument("--attribute", default=None, help="Strength, Dexterity or Intelligence for travel passives on the way")
+    p_try.add_argument("--minion", dest="minions", action="append", help=MINION_FORMAT)
     p_try.add_argument("--mod", dest="mods", action="append", help="Extra mod line on the character, e.g. '20%% increased Cold Damage'")
 
     p_tr = sub.add_parser("trade-link", help="Build a pathofexile.com/trade2 search URL with filters applied")
@@ -495,7 +496,7 @@ def main() -> None:
             respec_for_session(args.session, options, args.api) if args.session else respec_for_build(args.build or "", options)
         )
     elif args.cmd == "pob-try":
-        names = ("main_skill", "skill_part", "skill_stages", "config", "gems", "add_passives", "remove_passives", "mods")
+        names = ("main_skill", "skill_part", "skill_stages", "config", "gems", "add_passives", "remove_passives", "minions", "mods")
         options = {name: getattr(args, name) for name in names}
         if args.together or any(options.values()):
             try:

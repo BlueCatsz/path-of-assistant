@@ -1,8 +1,8 @@
 """Chat tool: PoB2's before and after for anything the model wants to change in a build.
 
 ``try_items`` compares items one by one: the same item with another rune, one from a screenshot, one
-the user describes. ``what_if`` puts any mix of changes on one copy of the build: gems, passives, items
-and mods, measured with the main skill and the Config options the model names. Nothing is stored: the
+the user describes. ``what_if`` puts any mix of changes on one copy of the build: gems, new skills,
+passives (also for one weapon set), minions, items and mods, measured with the main skill and the Config options the model names. Nothing is stored: the
 player's PoB2 save and the build in the chat stay as they are.
 """
 
@@ -29,8 +29,9 @@ _CONDITION_SOURCES = {
 }
 GEM_FORMAT = (
     "Write a gem change as '<skill>: <old gem> -> <new gem>', '<skill>: + <gem>', '<skill>: - <gem>' or "
-    "'<skill>: <gem> level 21 quality 20'."
+    "'<skill>: <gem> level 21 quality 20'. A skill the build does not have: 'new: <skill gem> level 20 + <support> + <support>'."
 )
+MINION_FORMAT = "Write a minion as '<skill> -> <minion>' or '<skill> -> <minion> using <its attack>'."
 
 _HOW_TO_REPORT = "Say in plain words what changes, and breaks and warnings if there are any. Do not list settings or side stats."
 # What DPS already says, or too small to notice
@@ -84,14 +85,26 @@ def try_items(build: str, items: list[str], slot: str | None = None) -> dict[str
         pob_engine.shutdown()
 
 
-def parse_gem_change(text: str) -> dict[str, Any]:
-    """``<skill>: <old> -> <new>`` and its short forms as the engine's ``{skill, remove, add, level, quality}``."""
-    skill, separator, change = text.strip().partition(": ")
-    change = change.strip()
-    values: dict[str, Any] = {}
-    while match := _GEM_VALUE_RE.search(change):
+def _gem_values(text: str) -> tuple[str, dict[str, int]]:
+    """``Spark level 21 quality 20`` as the name and ``{level, quality}``."""
+    values: dict[str, int] = {}
+    while match := _GEM_VALUE_RE.search(text):
         values[match[1].lower()] = int(match[2])
-        change = change[: match.start()].strip()
+        text = text[: match.start()].strip()
+    return text, values
+
+
+def parse_gem_change(text: str) -> dict[str, Any]:
+    """``<skill>: <old> -> <new>`` and its short forms as the engine's ``{skill, remove, add, level, quality}``,
+    ``new: <skill gem> + <support>`` as ``{new: [{name, level, quality}, ...]}``."""
+    # From the right: a spectre's or companion's name has a colon of its own
+    skill, separator, change = text.strip().rpartition(": ")
+    if skill.strip().lower() == "new":
+        gems = [_gem_values(part.strip()) for part in re.split(r"\s\+(?:\s|$)", change)]
+        if not all(name and "->" not in name for name, _ in gems):
+            raise ValueError(f"'{text}' is not a new skill. {GEM_FORMAT}")
+        return {"new": [{"name": name, **values} for name, values in gems]}
+    change, values = _gem_values(change.strip())
     out: dict[str, Any] = {"skill": skill.strip()}
     if "->" in change:
         out["remove"], out["add"] = (part.strip() for part in change.split("->", 1))
@@ -102,6 +115,14 @@ def parse_gem_change(text: str) -> dict[str, Any]:
     if not separator or not skill.strip() or not all(out.values()) or len(out) == 1 or (values and "add" not in out):
         raise ValueError(f"'{text}' is not a gem change. {GEM_FORMAT}")
     return out | values
+
+
+def parse_minion(text: str) -> dict[str, str]:
+    skill, separator, minion = (part.strip() for part in text.partition("->"))
+    minion, _, attack = (part.strip() for part in minion.partition(" using "))
+    if not separator or not skill or not minion:
+        raise ValueError(f"'{text}' is not a minion. {MINION_FORMAT}")
+    return {"skill": skill, "minion": minion, **({"using": attack} if attack else {})}
 
 
 def _parse_config(text: str) -> dict[str, str]:
@@ -141,6 +162,7 @@ def what_if(
     add_passives: list[str] | None = None,
     remove_passives: list[str] | None = None,
     attribute: str | None = None,
+    minions: list[str] | None = None,
     items: list[str] | None = None,
     slots: list[str] | None = None,
     mods: list[str] | None = None,
@@ -148,7 +170,7 @@ def what_if(
     """One before/after of the stored ``build`` with every change together.
 
     A named main skill applies to both sides, and so does the Config when something else changes too. Alone,
-    each of them is what is tested.
+    each of them is what is tested. A main skill that ``gems`` adds can only be measured after the change.
     """
     build_xml, error = stored_build_xml(build)
     if error:
@@ -168,6 +190,8 @@ def what_if(
             ],
             "mods": [mod.strip() for mod in mods or [] if mod.strip()],
         }
+        if minions:
+            changes["minions"] = [parse_minion(text) for text in minions]
     except ValueError as exc:
         return {"ok": False, "error": "bad_request", "message": str(exc)}
     if add_passives or remove_passives:
@@ -241,6 +265,8 @@ def _report(result: dict[str, Any], *, measures_one_skill: bool) -> dict[str, An
     }
     if after.get("parts"):
         out["skill_part"], out["skill_parts"] = after.get("part"), after["parts"]
+    if after.get("minion"):
+        out["minion"] = after["minion"]
     if setup:
         out["measured_with"] = setup
         out["as_saved"] = {"dps_of": saved["main_skill"], "dps": round(dps(saved)), "ehp": round(ehp(saved))}

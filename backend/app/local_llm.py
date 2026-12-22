@@ -25,7 +25,7 @@ from app.pob_details import build_section
 from app.pob_gems import search_gems
 from app.passive_respec import GOALS, MAX_POINTS, MODES, passive_respec, remember_for_chat
 from app.tools import trade_price
-from app.tools.pob_try import GEM_FORMAT, what_if
+from app.tools.pob_try import GEM_FORMAT, MINION_FORMAT, what_if
 from app.tools.trade import build_trade_search_link
 from app.tools.wiki import (
     get_poe2_wiki_page,
@@ -461,8 +461,9 @@ def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict
                         "skill_part": {"type": "string", "description": "Part of that skill, e.g. its explosion."},
                         "config": {**_TEXT_LIST, "description": "PoB2 Config options, e.g. conditionEnemyFrozen=false."},
                         "gems": {**_TEXT_LIST, "description": GEM_FORMAT},
-                        "add_passives": {**_TEXT_LIST, "description": "Names or ids; the way to each is taken too."},
+                        "add_passives": {**_TEXT_LIST, "description": "Names or ids; the way to each is taken too. 'set 2: <name>': weapon set 2 only."},
                         "remove_passives": {**_TEXT_LIST, "description": "Names or ids."},
+                        "minions": {**_TEXT_LIST, "description": MINION_FORMAT},
                         "items": {**_TEXT_LIST, "description": "English item texts, worn together."},
                         "slots": {**_TEXT_LIST, "description": "The slot of each item, in the same order."},
                         "mods": {**_TEXT_LIST, "description": "Extra mod lines on the character."},
@@ -660,7 +661,7 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
                 remember_for_chat(bid, result)
             return result
         if name == "poe2_pob_try":
-            texts = ("config", "gems", "add_passives", "remove_passives", "items", "slots", "mods")
+            texts = ("config", "gems", "add_passives", "remove_passives", "minions", "items", "slots", "mods")
             options = {key: [str(v) for v in args[key]] for key in texts if isinstance(args.get(key), list)}
             options |= {key: str(args[key]) for key in ("main_skill", "skill_part") if args.get(key)}
             return await asyncio.to_thread(what_if, str(args.get("build_id") or ""), **options)

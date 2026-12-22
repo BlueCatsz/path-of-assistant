@@ -64,6 +64,7 @@ Run from the `backend/` directory using the project's virtual environment Python
   ```bash
   python scripts/poe2_tool.py pob-build --id <build id> --section Items
   python scripts/poe2_tool.py pob-try --id <build id> --gem "Spark: Old Support -> New Support" --config conditionEnemyShocked=false
+  python scripts/poe2_tool.py pob-try --id <build id> --gem "new: Fireball level 18 + Fire Attunement" --main-skill Fireball --add-passive "set 2: Splinters"
   # Next passive points / respec measured by the installed PoB2 (--goal no_loss|dps|ehp, --mode next|respec)
   python scripts/poe2_tool.py passive-respec --build <build id> --goal dps --points 5 --mode next
   ```

@@ -31,6 +31,7 @@ MCP mode exposes all deterministic PoE 2 calculation, passive tree, wiki, and bu
 | `poe2_search_gems` | Every skill and support gem with its exact effect, and only the supports that fit a given skill. Needs Path of Building 2 installed on the same PC. |
 | `poe2_pob_build_section` | Raw PoB2 XML of a build you imported, part by part (items, skills, tree, Config, notes). |
 | `poe2_passive_respec` | Which passives to take next, or to refund and replace, for no DPS/EHP loss, more DPS or more EHP. Every change is calculated by your installed Path of Building 2; it is the best result found, not a proven optimum. |
+| `poe2_pob_try` | What a change does to a build you imported: gems, a completely new skill, passives (also for one weapon set), minions, items, mods, Config or another main skill, all together. Calculated before and after by your installed Path of Building 2 on a temporary copy; nothing is saved. |
 | `poe2_equip_compared` | Puts the item of the last overlay comparison into your session build after you say you equipped it. Needs the Path of Assistant app running. The only tool that changes anything, and only the app's own copy of the build. |
 
 A tool that fails returns its reason as a result (`error`: `invalid_input`, `upstream_blocked`, `upstream_http_error`, `network_error` or `tool_failed`, plus a `message`) instead of a bare "Error executing tool".
@@ -70,7 +71,7 @@ python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
 ```
 
-All 18 tools are registered with **zero API keys and no `.env` file**. `poe2_trade_price` answers `price_check_disabled` until you opt in, `poe2_search_gems` and `poe2_passive_respec` need Path of Building 2 installed, and `poe2_equip_compared` needs the Path of Assistant app running.
+All 19 tools are registered with **zero API keys and no `.env` file**. `poe2_trade_price` answers `price_check_disabled` until you opt in, `poe2_search_gems`, `poe2_passive_respec` and `poe2_pob_try` need Path of Building 2 installed, and `poe2_equip_compared` needs the Path of Assistant app running.
 
 ### Optional: live trade price check
 

@@ -1520,6 +1520,8 @@ Use the provided native function tools directly (do NOT output shell commands or
 # Left out of the compact profile: the tool's own answer says the same (``how_to_report``)
 _WHAT_IF_GUIDANCE = (
     " A named main skill applies to both sides, and so does Config unless only Config changes: name the skill the user asks about. "
+    "Also: `--gem \"new: <skill gem> + <support>\"` for a skill the build does not have (name it as the main skill to see its damage), "
+    "`--add-passive \"set 2: <name>\"` for one weapon set, `--minion \"<skill> -> <minion> using <its attack>\"`. "
     "Repeat a flag for more; a wrong name comes back with similar ones. Pass on `breaks` and `warnings` in plain words."
 )
 

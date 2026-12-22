@@ -1371,13 +1371,30 @@ do
 		return out
 	end
 
+	-- "Spectre" or "Companion" for the skills whose monster the player chooses. Their skill is called "Spectre: {0}",
+	-- their gem "Summon Spectre", and only the gem in the build says which monster: "Spectre: Vaal Guard"
+	local function isTamed(name)
+		return name and (name:match("^(Spectre): ") or name:match("^(Companion): "))
+	end
+
 	local function gemName(gem)
+		if isTamed(gem.nameSpec) and not gem.nameSpec:find("{0}", 1, true) then return gem.nameSpec end
 		return gem.gemData and gem.gemData.name or gem.grantedEffect and gem.grantedEffect.name or gem.nameSpec or "?"
 	end
 
 	local function isSupport(gem)
 		local effect = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
 		return effect and effect.support and true or false
+	end
+
+	-- Any of these names is understood
+	local function isCalled(gem, name)
+		local effect = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
+		return same(gemName(gem), name) or effect and same(isTamed(effect.name), name)
+	end
+
+	local function skillName(effect)
+		return isTamed(effect.grantedEffect.name) and effect.srcInstance and gemName(effect.srcInstance) or effect.grantedEffect.name
 	end
 
 	local function displayedSkill(group, index)
@@ -1398,12 +1415,12 @@ do
 			local first
 			for i in ipairs(group.displaySkillList or { }) do
 				local _, effect = displayedSkill(group, i)
-				if effect and same(effect.grantedEffect.name, name) then first = i break end
+				if effect and same(skillName(effect), name) then first = i break end
 			end
 			for _, gem in ipairs(group.gemList) do
 				if not isSupport(gem) then
 					names[#names + 1] = ("#%d %s"):format(index, gemName(gem))
-					if same(gemName(gem), name) then first = first or 0 end
+					if isCalled(gem, name) then first = first or 0 end
 				end
 			end
 			if first then found[#found + 1] = { index = index, group = group, skill = first > 0 and first or nil } end
@@ -1448,7 +1465,7 @@ do
 			local function current()
 				local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
 				local _, effect = displayedSkill(group or { }, group and group.mainActiveSkill or 1)
-				return effect and effect.grantedEffect.name or group and group.gemList[1] and gemName(group.gemList[1]) or "none"
+				return effect and skillName(effect) or group and group.gemList[1] and gemName(group.gemList[1]) or "none"
 			end
 			local old, oldIndex = current(), build.mainSocketGroup
 			local index, group, skill = findGroup(build, setup.main_skill)
@@ -1491,12 +1508,122 @@ do
 		for _, gem in pairs(data.gems) do
 			local effect = gem.grantedEffect
 			if effect and not gem.uniqueTriggered and not effect.hidden and not effect.fromItem and not effect.fromTree then
-				if same(gem.name, name) and (not best or rank(gem) > rank(best)) then best = gem end
+				if (same(gem.name, name) or same(isTamed(effect.name), name)) and (not best or rank(gem) > rank(best)) then best = gem end
 				names[#names + 1] = gem.name
 			end
 		end
 		table.sort(names)
 		return best or fail("PoB2 has no gem '%s'.%s", name, similar(name, names))
+	end
+
+	local function newGem(tab, gemData, level, quality)
+		return {
+			nameSpec = gemData.name, gemId = gemData.id, count = 1, enabled = true, enableGlobal1 = true, enableGlobal2 = true,
+			level = level or tab:ProcessGemLevel(gemData), quality = quality or 0,
+		}
+	end
+
+	local function checkLevel(gem, wanted)
+		if wanted and gem.level ~= wanted then fail("PoB2 has no level %d of %s.", wanted, gemName(gem)) end
+	end
+
+	-- gems = { { name, level, quality }, ... }: a skill gem and its supports as a skill group of their own.
+	-- `unmeasured`: the skills whose damage only shows when they are the main skill, by group
+	local function addGroup(build, gems, log, warnings, watched, unmeasured)
+		local tab = build.skillsTab
+		local group = { label = "", enabled = true, gemList = { } }
+		for i, wanted in ipairs(gems) do
+			local gemData = findGemData(wanted.name, i > 1)
+			local support = gemData.grantedEffect.support and true or false
+			if support ~= (i > 1) then
+				fail(support and "%s is a support: name the skill gem first." or "%s is a skill of its own, not a support.", gemData.name)
+			end
+			group.gemList[i] = newGem(tab, gemData, wanted.level, wanted.quality)
+		end
+		tab:ProcessSocketGroup(group)
+		local index, names, supports = #tab.socketGroupList + 1, { }, { }
+		for i, gem in ipairs(group.gemList) do
+			checkLevel(gem, gems[i].level)
+			names[i] = ("%s (level %s, quality %s)"):format(gemName(gem), tostring(gem.level), tostring(gem.quality))
+			if i > 1 then supports[gemName(gem)] = true end
+		end
+		tab.socketGroupList[index] = group
+		watched[index] = supports
+		local types = group.gemList[1].gemData.grantedEffect.skillTypes or { }
+		if types[SkillType.Attack] or types[SkillType.Damage] then unmeasured[index] = gemName(group.gemList[1]) end
+		log[#log + 1] = "New skill: " .. table.concat(names, " + ")
+		warnings[#warnings + 1] = ("%s needs a free skill slot."):format(gemName(group.gemList[1]))
+		recalculate(build)
+	end
+
+	-- entry = { skill, minion, using }: which monster the skill summons, and which of its attacks PoB2 measures
+	local function chooseMinion(build, entry, log, unmeasured)
+		local index, group, chosen = findGroup(build, entry.skill)
+		local label = gemName(group.gemList[1])
+		local function summoner()
+			for i in ipairs(group.displaySkillList or { }) do
+				local skill, effect = displayedSkill(group, i)
+				if skill and (not chosen or i == chosen) and (effect.grantedEffect.minionList or skill.minionList and skill.minionList[1]) then
+					return skill, effect
+				end
+			end
+		end
+		local skill, effect = summoner()
+		if not skill then fail("'%s' summons no minion.", label) end
+		if effect.grantedEffect.minionHasItemSet then fail("'%s' wears one of PoB2's item sets: that cannot be chosen here.", label) end
+		local source, kind = effect.srcInstance, isTamed(effect.grantedEffect.name)
+		local own = kind == "Spectre" and build.spectreList or kind == "Companion" and build.beastList or skill.minionList
+		local choices, found, names = { }, { }, { }
+		for _, id in ipairs(own) do choices[id] = true end
+		for id in pairs(kind and data.spectres or { }) do
+			if kind == "Spectre" or data.minions[id].monsterCategory == "Beast" then choices[id] = true end
+		end
+		for id in pairs(choices) do
+			local name = data.minions[id] and data.minions[id].name or id
+			names[#names + 1] = name
+			if id == entry.minion then found = { id } break end
+			if same(name, entry.minion) then found[#found + 1] = id end
+		end
+		if #found > 1 then
+			local inBuild = { }
+			for _, id in ipairs(found) do
+				if isValueInArray(own, id) then inBuild[#inBuild + 1] = id end
+			end
+			table.sort(found)
+			if #inBuild ~= 1 then fail("%d monsters are called '%s': use the id (%s).", #found, entry.minion, table.concat(found, ", ")) end
+			found = inBuild
+		end
+		if not found[1] then
+			table.sort(names)
+			fail("'%s' cannot summon '%s'.%s", label, entry.minion, kind and similar(entry.minion, names) or " It can: " .. table.concat(names, "; ") .. ".")
+		end
+		local function now()
+			local minion = skill.minion
+			local attack = minion and minion.mainSkill and minion.mainSkill.activeEffect.grantedEffect.name
+			return minion and minion.minionData and minion.minionData.name .. (attack and " using " .. attack or "") or "none"
+		end
+		local before, id = now(), found[1]
+		if kind then
+			if not isValueInArray(own, id) then table.insert(own, id) end
+			source.nameSpec = kind .. ": " .. data.minions[id].name
+		end
+		source.skillMinion, source.skillMinionCalcs = id, id
+		recalculate(build)
+		skill, effect = summoner()
+		if not skill or not skill.minion or skill.minion.type ~= id then fail("PoB2 did not keep the minion '%s'.", entry.minion) end
+		if entry.using then
+			local attacks, wanted = { }, nil
+			for i, attack in ipairs(skill.minion.activeSkillList or { }) do
+				attacks[i] = attack.activeEffect.grantedEffect.name
+				if not wanted and same(attacks[i], entry.using) then wanted = i end
+			end
+			if not wanted then fail("%s has no attack '%s'. It has: %s.", data.minions[id].name, entry.using, table.concat(attacks, "; ")) end
+			effect.srcInstance.skillMinionSkill = wanted
+			recalculate(build)
+			skill = summoner()
+		end
+		unmeasured[index] = gemName(group.gemList[1])
+		if now() ~= before then log[#log + 1] = ("%s: minion %s -> %s"):format(label, before, now()) end
 	end
 
 	-- entry = { skill, remove, add, level, quality }: swap, add or remove a gem, or set the level of `add`
@@ -1533,10 +1660,7 @@ do
 				if old and wasActive == (gemData.grantedEffect.support and true or false) then
 					fail("%s and %s cannot replace each other: one is a support.", gemName(old), gemData.name)
 				end
-				gem = {
-					nameSpec = gemData.name, gemId = gemData.id, count = 1, enableGlobal1 = true, enableGlobal2 = true,
-					level = wasActive and old.level or tab:ProcessGemLevel(gemData), quality = old and old.quality or 0,
-				}
+				gem = newGem(tab, gemData, wasActive and old.level, old and old.quality)
 				if old then
 					gems[index] = gem
 				else
@@ -1550,9 +1674,7 @@ do
 			gem.level = entry.level or gem.level
 			gem.quality = entry.quality or gem.quality
 			tab:ProcessSocketGroup(group)
-			if entry.level and gem.level ~= entry.level then
-				fail("PoB2 has no level %d of %s.", entry.level, gemName(gem))
-			end
+			checkLevel(gem, entry.level)
 			local now = ("level %s, quality %s"):format(tostring(gem.level), tostring(gem.quality))
 			log[#log + 1] = present and ("%s: %s %s -> %s"):format(label, gemName(gem), before, now)
 				or old and ("%s: %s -> %s (%s)"):format(label, gemName(old), gemName(gem), now)
@@ -1604,7 +1726,8 @@ do
 		fail(allocated and "The build has not taken a passive '%s'.%s" or "There is no passive '%s' left to take.%s", name, similar(name, names))
 	end
 
-	local function changePassives(build, passives, log)
+	-- "set 2: <name>" takes a passive for one weapon set only, like the weapon set mode of PoB2's tree
+	local function changePassives(build, passives, log, warnings, touchedSets)
 		local spec = build.spec
 		local function difference(before)
 			local names = { }
@@ -1629,7 +1752,8 @@ do
 			local names = difference(before)
 			log[#log + 1] = ("Refund %s (%d points: %s)"):format(before[node.id], #names, table.concat(names, ", "))
 		end
-		spec.allocMode = 0
+		local function weaponSetPoints() return math.max(select(5, spec:CountAllocNodes())) end
+		local pointsBefore = weaponSetPoints()
 		if passives.attribute then
 			spec.attributeIndex = nil
 			for id, node in pairs(spec.nodes) do
@@ -1640,15 +1764,31 @@ do
 			end
 			if not spec.attributeIndex then fail("Travel passives give Strength, Dexterity or Intelligence, not '%s'.", passives.attribute) end
 		end
-		for _, name in ipairs(passives.add or { }) do
+		for _, wanted in ipairs(passives.add or { }) do
+			local set, name = tostring(wanted):match("^%s*[Ss][Ee][Tt]%s*(%d)%s*:%s*(.+)$")
+			set, name = tonumber(set) or 0, name or wanted
 			local node, before = findPassive(spec, name, false), taken()
 			local label = node.dn or node.name
+			if set > build.itemsTab:GetWeaponSetCount() then fail("This build has no weapon set %d.", set) end
+			if set > 0 and not node.isOnlyWeaponSet and (node.ascendancyName or isGlobalOnly(node)) then
+				fail("%s always counts for every weapon set: take it without 'set %d:'.", label, set)
+			elseif set == 0 and node.isOnlyWeaponSet then
+				fail("%s counts for one weapon set only: write 'set 1: %s'.", label, label)
+			end
+			spec.allocMode = set
 			spec:AllocNode(node)
+			spec.allocMode = 0
 			local names = difference(before)
 			if not spec.allocNodes[node.id] then fail("PoB2 cannot connect the passive '%s' to this tree.", label) end
-			log[#log + 1] = ("Take %s (%d points: %s)"):format(label, #names, table.concat(names, ", "))
+			if set > 0 then touchedSets[set] = true end
+			log[#log + 1] = ("Take %s%s (%d points: %s)"):format(label, set > 0 and " for weapon set " .. set or "", #names, table.concat(names, ", "))
 		end
 		recalculate(build)
+		local points = weaponSetPoints()
+		local most = build.maxWeaponSets and build.maxWeaponSets + (build.calcsTab.mainOutput.PassivePointsToWeaponSetPoints or 0)
+		if most and points > most and points > pointsBefore then
+			warnings[#warnings + 1] = ("Needs %d weapon set points, the character has %d."):format(points, most)
+		end
 	end
 
 	local function putOn(build, entry, log, warnings)
@@ -1701,9 +1841,15 @@ do
 		local mainSkill = build.calcsTab.mainEnv and build.calcsTab.mainEnv.player.mainSkill
 		local effect = mainSkill and mainSkill.activeEffect
 		local parts, part = skillParts(build)
+		local minion, attacks = mainSkill and mainSkill.minion, { }
+		for i, attack in ipairs(minion and minion.activeSkillList or { }) do attacks[i] = attack.activeEffect.grantedEffect.name end
 		return {
 			stats = stats, dps_stat = stat, rows = sideBarRows(build, output),
-			main_skill = effect and effect.grantedEffect and effect.grantedEffect.name or nil,
+			main_skill = effect and effect.grantedEffect and skillName(effect) or nil,
+			minion = minion and minion.minionData and {
+				name = minion.minionData.name, attacks = attacks,
+				measured = minion.mainSkill and minion.mainSkill.activeEffect.grantedEffect.name or nil,
+			} or nil,
 			parts = #parts > 1 and parts or nil, part = #parts > 1 and parts[part] or nil,
 		}
 	end
@@ -1719,10 +1865,12 @@ do
 
 	-- argText is JSON: { xml = "<the loaded build>",
 	--   setup = { main_skill, skill_part, skill_stages, config = { { name, value } } },
-	--   changes = { gems = { { skill, remove, add, level, quality } }, passives = { add, remove, attribute },
+	--   changes = { gems = { { skill, remove, add, level, quality } or { new = { { name, level, quality }, ... } } },
+	--               passives = { add, remove, attribute }, minions = { { skill, minion, using } },
 	--               items = { { item, slot } }, mods = { "<mod line>" } } }.
 	-- Only the last kind given is tested: the changes, else the Config, else the main skill. What comes before it is
 	-- how the build is measured and applies to both sides, so a skill is never compared with another one by accident.
+	-- The one exception: a main skill the changes add. The other side cannot have it.
 	-- Nothing is written to disk, and the original build is loaded again before this returns.
 	function poa_what_if(argText)
 		local args = json.decode(argText)
@@ -1730,7 +1878,13 @@ do
 		local ok, result = pcall(function()
 			local build = assert(currentBuild(), "No build loaded.")
 			assert(build.spec and build.calcsTab and build.skillsTab and build.configTab, "No build loaded.")
-			local warnings, watched = { }, { }
+			local warnings, watched, unmeasured, touchedSets = { }, { }, { }, { }
+			local addsMainSkill = false
+			for _, entry in ipairs(changes.gems or { }) do
+				if entry.new and setup.main_skill and same(entry.new[1].name, setup.main_skill) then
+					addsMainSkill = not pcall(findGroup, build, setup.main_skill)
+				end
+			end
 			local saved = whatIfResult(build)
 			local steps = { { log = { }, result = saved } }
 			local function step(change)
@@ -1741,17 +1895,36 @@ do
 					steps[#steps + 1] = { log = log, result = whatIfResult(build) }
 				end
 			end
-			step(function(log) selectSkill(build, setup, log) end)
+			if not addsMainSkill then step(function(log) selectSkill(build, setup, log) end) end
 			step(function(log)
 				for _, entry in ipairs(setup.config or { }) do setConfig(build, entry, log, warnings) end
 			end)
 			step(function(log)
-				if changes.passives then changePassives(build, changes.passives, log) end
+				if changes.passives then changePassives(build, changes.passives, log, warnings, touchedSets) end
 				for _, entry in ipairs(changes.items or { }) do putOn(build, entry, log, warnings) end
-				for _, entry in ipairs(changes.gems or { }) do changeGem(build, entry, log, warnings, watched) end
+				for _, entry in ipairs(changes.gems or { }) do
+					if entry.new then
+						addGroup(build, entry.new, log, warnings, watched, unmeasured)
+					else
+						changeGem(build, entry, log, warnings, watched)
+					end
+				end
+				for _, entry in ipairs(changes.minions or { }) do chooseMinion(build, entry, log, unmeasured) end
+				if addsMainSkill then selectSkill(build, setup, log) end
 				if changes.mods and #changes.mods > 0 then addMods(build, changes.mods, log) end
 			end)
 			idleSupports(build, watched, warnings)
+			for index, name in pairs(unmeasured) do
+				if index ~= build.mainSocketGroup then
+					warnings[#warnings + 1] = ("The damage of %s is not in these numbers: name it as the main skill to see it."):format(name)
+				end
+			end
+			local activeSet = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet
+			for set in pairs(touchedSets) do
+				if activeSet and set ~= activeSet then
+					warnings[#warnings + 1] = ("The passives of weapon set %d do not count here: the main skill uses weapon set %d."):format(set, activeSet)
+				end
+			end
 			local measured = { }
 			for i = 2, #steps - 1 do
 				for _, line in ipairs(steps[i].log) do measured[#measured + 1] = line end
