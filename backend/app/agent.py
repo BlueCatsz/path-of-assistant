@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from app.config import get_settings
-from app.item_compare import apply_english_metrics, character_unavailable
+from app.item_compare import apply_english_metrics, character_unavailable, infer_candidate_slots
 from app.item_parser import (
     ITEM_CLASS_PREFIXES,
     RARITY_PREFIXES,
@@ -111,7 +111,7 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
 - NEVER modify, create, or delete any files. Only read/query data using `poe2_tool.py`, `{search_tool}`, and `{fetch_tool}`.
 - Never confuse PoE 1 with PoE 2 mechanics.
 - When a `LOADED BUILD CONTEXT` is present it already holds the character's complete allocated passive tree (every node, small ones counted and summed), the runes in each item and each gem's level. Use them and never say you cannot see the allocated passives, runes or skills; only for a node's neighbours, pathing or point costs use the `tree-*` tools, always with `--allocated` set to its `Allocated node ids` so the cost counts from what the character already has, and list the nodes of the returned `path` in order when the user asks what to take next.
-- Trust deterministic DPS numbers and passive path point totals from `poe2_tool.py` / the Item Parser — never redo weapon DPS math mentally.
+- Trust deterministic DPS numbers and passive path point totals from `poe2_tool.py` / the Item Parser — never redo weapon DPS math mentally, and never call an item better or worse "on paper" when PoB2 has no result for it: say it was not calculated.
 - Always respond in the **same language as the user's latest message** (Spanish if they write in Spanish, Turkish if they write in Turkish, English if in English), even when earlier turns of the conversation were in another language, keeping official PoE 2 item, skill, ascendancy, passive node, and league names in English.
 - Include clickable Markdown links to the sources you used.
 - {no_working_notes}
@@ -3171,6 +3171,23 @@ _CHARACTER_RESULT_NOTE = (
 )
 
 
+def _format_not_calculated_block(item_texts: list[str]) -> str:
+    """Names pasted gear without a comparison, so the model does not judge it by its mod lines ("" for gems etc.)."""
+    names = [
+        str(item.get("name") or item.get("base_type") or "unknown item")
+        for text in item_texts
+        for item in parse_poe2_items(text)[:1]
+        if infer_candidate_slots(item)
+    ]
+    if not names:
+        return ""
+    return (
+        "### PASTED BUT NOT CALCULATED IN PoB2\n"
+        f"PoB2 has no result for: {', '.join(names)}. Give no verdict on these from their mods. Say in one sentence that "
+        "they were not calculated and that the user can paste them again on their own."
+    )
+
+
 def _format_swap_block(results: list[dict[str, Any]]) -> str:
     return (
         "### PASTED ITEM SWAPPED INTO THE BUILD (deterministic, calculated just now)\n"
@@ -3469,6 +3486,11 @@ async def _answer_chat_turn(
                     ]
                 )
             )
+
+        compared = {card["raw_text"] for card in comparison_cards}
+        not_calculated = _format_not_calculated_block([text for text in item_texts if text not in compared])
+        if not_calculated:
+            precomputed_blocks.append(not_calculated)
 
     parsed_items: list[dict[str, Any]] = []
     if is_poe_item_text(latest_user_text):

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 import app.agent as agent
 import app.main as main_mod
+from app.item_compare import character_impact_from_pob
 from app.config import Settings
 from app.sessions import SessionStore, _title_from_text
 
@@ -620,6 +621,29 @@ def test_several_pasted_items_each_get_a_card_but_none_is_the_last_compared(stor
     _, _, cards = _post_with_item(store, monkeypatch, TWO_RING_RESULT, content=RING + "\n" + other)
     assert [c["comparison"]["candidate"]["name"] for c in cards] == ["Test Loop", "Second Loop"]
     assert main_mod.overlay_hub.latest_comparison is None
+
+
+def test_every_pasted_item_is_compared_and_the_rest_is_named(store, monkeypatch):
+    rings = [RING.replace("Test Loop", f"Loop {n}") for n in range(6)]
+    _, prompt, cards = _post_with_item(store, monkeypatch, TWO_RING_RESULT, content="\n".join(rings))
+    assert [c["comparison"]["candidate"]["name"] for c in cards] == [f"Loop {n}" for n in range(6)]
+    assert "NOT CALCULATED" not in prompt
+
+    monkeypatch.setattr(main_mod, "MAX_CHAT_COMPARISONS", 4)
+    _, prompt, cards = _post_with_item(store, monkeypatch, TWO_RING_RESULT, content="\n".join(rings))
+    assert len(cards) == 4
+    assert "PASTED BUT NOT CALCULATED" in prompt and "Loop 4, Loop 5" in prompt
+
+
+def test_a_pasted_gem_is_not_called_uncalculated():
+    gem = "Item Class: Skill Gems\nRarity: Gem\nSpark\n--------\nLevel: 12\n"
+    assert agent._format_not_calculated_block([gem]) == ""
+    assert "Test Loop" in agent._format_not_calculated_block([gem, RING])
+
+
+def test_requirement_lines_are_not_reported_as_unread_mods():
+    result = {**TWO_RING_RESULT, "unsupported": ["Dex: 80", "Grants a new thing"]}
+    assert character_impact_from_pob(result, "leftRing")["unsupported"] == ["Grants a new thing"]
 
 
 def test_missing_pob2_result_comes_with_its_reason(store, monkeypatch):

@@ -5,6 +5,7 @@ import base64
 import ctypes
 import hashlib
 import functools
+import itertools
 import json
 import logging
 import re
@@ -1285,8 +1286,11 @@ async def _translate_for_chat(item_text: str) -> dict[str, Any] | None:
         return None
 
 
-# PoB2 runs once per pasted item, so a chat message with many of them does not hold up the answer
-MAX_CHAT_COMPARISONS = 4
+# Every pasted item goes through PoB2 (about 10 ms each). The cap only stops a pasted stash tab;
+# the prompt names the items beyond it as not calculated.
+MAX_CHAT_COMPARISONS = 20
+# An item the game text table cannot translate costs an AI CLI run
+MAX_CHAT_TRANSLATIONS = 4
 
 
 async def _compare_items_for_chat(session_id: str, item_texts: list[str]) -> list[dict]:
@@ -1297,8 +1301,8 @@ async def _compare_items_for_chat(session_id: str, item_texts: list[str]) -> lis
     """
     cards = []
     texts = item_texts[:MAX_CHAT_COMPARISONS]
-    translations = await asyncio.gather(*(_translate_for_chat(text) for text in texts))
-    for text, translated in zip(texts, translations):
+    translations = await asyncio.gather(*(_translate_for_chat(text) for text in texts[:MAX_CHAT_TRANSLATIONS]))
+    for text, translated in itertools.zip_longest(texts, translations):
         try:
             first = await _compare_item(
                 OverlayCompareRequest(raw_text=text, session_id=session_id),
