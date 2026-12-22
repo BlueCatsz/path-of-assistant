@@ -8,12 +8,14 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
-from app import agent, local_llm
+import app.main as main_mod
+from app import agent, local_llm, local_llm_tools
 from app.config import Settings
 from app.pob_engine import PobEngine, find_pob2_install, pob_engine
 from app.tools import pob_try
-from app.tools.pob_try import parse_gem_change, what_if
+from app.tools.pob_try import parse_gem_change, parse_minion, what_if
 
 SPARK_BUILD = (
     '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding2>'
@@ -53,15 +55,27 @@ def asked(monkeypatch):
     ("#8: + New", {"skill": "#8", "add": "New"}),
     ("Spark: - Old", {"skill": "Spark", "remove": "Old"}),
     ("Spark: Spark level 21", {"skill": "Spark", "add": "Spark", "level": 21}),
+    ("Companion: Wolf: - Old", {"skill": "Companion: Wolf", "remove": "Old"}),
+    ("new: Fireball level 18 quality 20 + Fire Attunement", {
+        "new": [{"name": "Fireball", "level": 18, "quality": 20}, {"name": "Fire Attunement"}],
+    }),
 ])
 def test_gem_changes_are_read(text, change):
     assert parse_gem_change(text) == change
 
 
-@pytest.mark.parametrize("text", ["", "Spark", "Spark: Elemental Focus", "Spark: ->", "Spark: Old ->", ": + New", "Spark: - Old level 3"])
+@pytest.mark.parametrize("text", ["", "Spark", "Spark: Elemental Focus", "Spark: ->", "Spark: Old ->", ": + New", "Spark: - Old level 3", "new: ", "new: A -> B", "new: A + "])
 def test_an_unclear_gem_change_is_refused_with_the_format(text):
     with pytest.raises(ValueError, match="<old gem> -> <new gem>"):
         parse_gem_change(text)
+
+
+def test_minions_are_read_and_an_unclear_one_is_refused():
+    assert parse_minion("Companion: Wolf -> Bear") == {"skill": "Companion: Wolf", "minion": "Bear"}
+    assert parse_minion("Sniper -> Sniper using Gas Arrow") == {"skill": "Sniper", "minion": "Sniper", "using": "Gas Arrow"}
+    for text in ("Bear", "Companion ->", "-> Bear"):
+        with pytest.raises(ValueError, match="<skill> -> <minion>"):
+            parse_minion(text)
 
 
 def test_skill_and_config_count_for_both_sides(asked):
@@ -74,7 +88,7 @@ def test_skill_and_config_count_for_both_sides(asked):
     assert (result["dps_before"], result["dps_after"], result["dps_pct"]) == (400, 440, 10.0)
     assert result["tested"] == ["Spark: X -> Y"] and result["measured_with"] == ["Config a: true -> false"]
     assert result["as_saved"]["dps"] == 500 and "b = 3" not in str(result)
-    assert result["breaks"] == ["Fire Resistance falls from 75% to 60%.", "Needs 50 Str, the character has 40."]
+    assert result["breaks"] == ["Fire Resistance falls from 75% to 60%.", "Needs 50 Strength, the character has 40."]
 
 
 def test_without_a_setup_nothing_is_said_about_one(asked):
@@ -157,7 +171,7 @@ def test_command_line_needs_a_change(monkeypatch, capsys):
 @pytest.mark.anyio
 async def test_the_local_model_has_the_same_tool(monkeypatch):
     seen = {}
-    monkeypatch.setattr(local_llm, "what_if", lambda build, **options: seen.update(options, build=build) or {"ok": True})
+    monkeypatch.setattr(local_llm_tools, "what_if", lambda build, **options: seen.update(options, build=build) or {"ok": True})
     assert "poe2_pob_try" in {t["function"]["name"] for t in local_llm.get_local_llm_tools()}
     arguments = {"build_id": "b", "main_skill": "Spark", "config": ["a=1"], "gems": "not a list"}
     assert await local_llm.dispatch_local_tool("poe2_pob_try", arguments) == {"ok": True}
@@ -275,14 +289,139 @@ class TestRealPob2:
         ({}, {"gems": [{"skill": "Spark", "remove": "Fireball"}]}, "has no gem 'Fireball'"),
         ({}, {"passives": {"remove": ["Deep Freeze"]}}, "has not taken"),
         ({}, {"mods": ["makes tea"]}, "cannot read the mod"),
+        ({}, {"gems": [{"new": [{"name": "Fire Attunement"}]}]}, "is a support: name the skill gem first"),
+        ({}, {"gems": [{"new": [{"name": "Arc"}, {"name": "Fireball"}]}]}, "not a support"),
+        ({}, {"minions": [{"skill": "Spark", "minion": "Bear"}]}, "'Spark' summons no minion"),
+        ({}, {"passives": {"add": ["set 5: Splinters"]}}, "no weapon set 5"),
+        ({}, {"passives": {"add": ["set 1: Chaos Inoculation"]}}, "always counts for every weapon set"),
         ({}, {"items": [{"item": "Rarity: RARE\nTest Loop\nAmethyst Ring"}]}, "Ring 1 or Ring 2"),
     ])
     def test_a_wrong_name_is_refused_with_what_exists(self, engine, setup, changes, message):
         assert engine.what_if(SPARK_BUILD, setup, changes) is None
         assert message in engine.last_error
 
+    def _by_hand(self, engine, *edits):
+        """PoB2's numbers for the build with the change written into its file by hand."""
+        xml = SPARK_BUILD
+        for old, new in edits:
+            assert old in xml
+            xml = xml.replace(old, new, 1)
+        return engine.what_if(xml, {}, {})["saved"]["stats"]
+
+    def test_a_new_skill_gives_the_numbers_of_one_added_by_hand(self, engine):
+        gems = [{"new": [{"name": "Arc", "level": 9, "quality": 20}, {"name": "Rapid Casting I"}]}]
+        written = (
+            '<Skill enabled="true"><Gem enabled="true" level="9" quality="20" nameSpec="Arc"/>'
+            '<Gem enabled="true" level="1" quality="0" nameSpec="Rapid Casting I"/></Skill>'
+        )
+        measured = self._run(engine, {"main_skill": "Arc"}, {"gems": gems})
+        by_hand = self._by_hand(engine, ("</SkillSet>", written + "</SkillSet>"), ('mainSocketGroup="1"', 'mainSocketGroup="3"'))
+        assert (measured["before"]["main_skill"], measured["after"]["main_skill"]) == ("Spark", "Arc")
+        assert self._dps(measured["after"]) == pytest.approx(by_hand["CombinedDPS"]) and by_hand["CombinedDPS"] > 0
+        beside = self._run(engine, {}, {"gems": gems})
+        assert self._dps(beside["after"]) == pytest.approx(self._by_hand(engine, ("</SkillSet>", written + "</SkillSet>"))["CombinedDPS"])
+        assert any("damage of Arc is not in these numbers" in w for w in beside["warnings"])
+
+    def test_a_passive_for_the_other_weapon_set_does_not_count(self, engine):
+        evasion = next(
+            n["id"] for n in engine.tree_state(SPARK_BUILD, 6)["nodes"]
+            if n["type"] == "Notable" and not n["alloc"] and any("increased Evasion Rating" in line for line in n["stats"])
+        )
+
+        def after(prefix):
+            result = self._run(engine, changes={"passives": {"add": [f"{prefix}{evasion}"]}, "mods": ["+500 to Evasion Rating"]})
+            return result, result["after"]["stats"]["Evasion"]
+
+        everywhere, first, second = after(""), after("set 1: "), after("set 2: ")
+        assert everywhere[1] == first[1] != second[1]
+        assert "for weapon set 2" in second[0]["changes"][0]
+        assert any("weapon set 2 do not count here" in w for w in second[0]["warnings"])
+
+    def test_the_minion_is_chosen_like_in_the_list_of_pob2(self, engine):
+        beast = {"skill": "Companion", "minion": "Hungry Wolf"}
+        result = self._run(
+            engine, {"main_skill": "Companion"}, {"gems": [{"new": [{"name": "Companion", "level": 10}]}], "minions": [beast]}
+        )
+        wolf = "Metadata/Monsters/Wolves/Wolf1"
+        by_hand = self._by_hand(
+            engine,
+            ('mainSocketGroup="1"/>', f'mainSocketGroup="3"><BeastCompanion id="{wolf}"/></Build>'),
+            ("</SkillSet>", '<Skill enabled="true"><Gem enabled="true" level="10" quality="0" gemId="Metadata/Items/Gems/SkillGemSummonBeast" '
+             f'variantId="SummonBeast" nameSpec="Companion: Hungry Wolf" skillMinion="{wolf}"/></Skill></SkillSet>'),
+        )
+        assert (result["after"]["main_skill"], result["after"]["minion"]["name"]) == ("Companion: Hungry Wolf", "Hungry Wolf")
+        assert result["after"]["stats"]["MinionDPS"] == pytest.approx(by_hand["MinionDPS"]) and by_hand["MinionDPS"] > 0
+
     def test_nothing_is_left_behind(self, engine):
         before = self._run(engine)["saved"]["stats"]
         self._run(engine, {"main_skill": "Fireball"}, {"mods": ["100% increased Spell Damage"]})
         assert engine.what_if(SPARK_BUILD, {}, {"mods": ["100% increased Spell Damage", "makes tea"]}) is None
         assert self._run(engine)["saved"]["stats"] == before
+
+
+# -- one support gem swapped with a button: the same calculation, no AI -------------------------------------
+@pytest.fixture
+def swap(monkeypatch):
+    """Ask the app's endpoint; ``swap.answers`` maps the measured skill (None: as saved) to PoB2's answer."""
+    monkeypatch.setattr(main_mod, "_session_build_xml", lambda _session_id: "<x/>")
+    monkeypatch.setattr(pob_engine, "available", lambda: True)
+    monkeypatch.setattr(pob_engine, "last_error", "PoB2 has no gem 'New'.")
+    monkeypatch.setattr(pob_engine, "what_if", lambda _xml, setup, changes: (
+        ask.changes.append(changes["gems"]), ask.answers.get(setup.get("main_skill")))[1])
+
+    def ask():
+        body = {"session_id": "s", "skill": "Spark", "old": "Old", "new": "New"}
+        return TestClient(main_mod.app).post("/api/what-if/support", json=body)
+
+    ask.answers, ask.changes = {}, []
+    return ask
+
+
+def _answer(before: dict, after: dict, **more) -> dict:
+    return {"saved": before, "before": before, "after": after, "changes": [], "setup": [], "warnings": [], "config": [], **more}
+
+
+def test_the_swap_button_measures_the_skill_of_the_gem(swap):
+    swap.answers["Spark"] = _answer(_side(100, FullDPS=900), _side(150, FullDPS=950, FireResist=60))
+    result = swap().json()
+    assert swap.changes == [[{"skill": "Spark", "remove": "Old", "add": "New"}]]
+    assert (result["dps_of"], result["dps_before"], result["dps_after"], result["dps_pct"]) == ("Spark", 100, 150, 50.0)
+    assert result["breaks"] == ["Fire Resistance falls from 75% to 60%."]
+    assert "how_to_report" not in result
+
+
+def test_the_swap_button_shows_the_main_skill_for_a_skill_without_damage(swap):
+    swap.answers["Spark"] = _answer(_side(0), _side(0))
+    swap.answers[None] = _answer(_side(100, skill="Fireball"), _side(110, skill="Fireball"))
+    result = swap().json()
+    assert (result["dps_of"], result["dps_pct"]) == ("Fireball", 10.0)
+
+
+def test_the_swap_button_gets_no_command_meant_for_the_ai(swap, monkeypatch):
+    row = {"label": "Freeze Buildup", "before": 1.0, "after": 0.0, "percent": False, "better": False}
+    monkeypatch.setattr(pob_try, "_changes", lambda *_args: [row])
+    swap.answers["Spark"] = _answer(_side(100), _side(150), config=["conditionEnemyFrozen = true"])
+    assert swap().json()["warnings"] == [
+        "Freeze Buildup falls to 0, but the Config still counts conditionEnemyFrozen. Unless another skill keeps it up, "
+        "the real number is lower."
+    ]
+
+
+def test_a_refused_swap_says_why(swap):
+    response = swap()
+    assert (response.status_code, response.json()["detail"]) == (422, "PoB2 has no gem 'New'.")
+
+
+def test_the_supports_of_a_skill_are_listed_by_name(monkeypatch):
+    from app import pob_gems
+
+    def search(_name, for_skill, *_rest):
+        if for_skill != "Spark":
+            return {"error": "No skill gem"}
+        return {"gems": [{"name": "Zeal", "effects": ["a"]}, {"name": "Arc Focus"}]}
+
+    monkeypatch.setattr(pob_gems, "search_gems", search)
+    client = TestClient(main_mod.app)
+    found = client.get("/api/gems/supports", params={"skill": "Spark"}).json()["supports"]
+    assert [(gem["name"], gem["effects"]) for gem in found] == [("Arc Focus", []), ("Zeal", ["a"])]
+    assert client.get("/api/gems/supports", params={"skill": "Default Attack"}).status_code == 404

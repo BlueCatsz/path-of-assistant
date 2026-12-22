@@ -22,12 +22,21 @@ _THOUSANDS_COMMA_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _HEADER_LABEL_RE = re.compile(r"^[^\s:：{}\[\]\"'<>=/\\][^:：{}\[\]\"<>=/\\]{0,40}[:：]\s*\S")
 
 
+def _signed_res_pattern(english: str, turkish: str) -> re.Pattern[str]:
+    """A gain anywhere in the mod, or a loss that starts it.
+
+    'Enemies Frozen by you have -8% to Cold Resistance' is a loss too, but not the character's.
+    """
+    return re.compile(
+        rf"(?:(\+\d+|^-\d+)% to {english}|{turkish} %\+?(\d+)|^{turkish} %(-\d+))", re.IGNORECASE
+    )
+
+
 def _res_pattern(english: str, turkish: str) -> re.Pattern[str]:
     """One resistance, alone or as either half of a mod with two: '+17% to Cold and Chaos Resistances'."""
-    return re.compile(
-        rf"(?:\+(\d+)% to (?:\w+ and )?{english}(?: and \w+)? Resistance"
-        rf"|{turkish}(?: ve \w+)? Diren(?:cine|çlerine) %\+?(\d+))",
-        re.IGNORECASE,
+    return _signed_res_pattern(
+        rf"(?:\w+ and )?{english}(?: and \w+)? Resistance",
+        rf"{turkish}(?: ve \w+)? Diren(?:cine|çlerine)",
     )
 
 
@@ -36,11 +45,17 @@ RES_PATTERNS = {
     "cold": _res_pattern("Cold", "Soğuk"),
     "lightning": _res_pattern("Lightning", "Yıldırım"),
     "chaos": _res_pattern("Chaos", "Kaos"),
-    "all_elemental": re.compile(
-        r"(?:\+(\d+)% to all Elemental Resistances|Tüm Elemental Dirençlere %\+?(\d+))",
-        re.IGNORECASE,
-    ),
+    "all_elemental": _signed_res_pattern("all Elemental Resistances", "Tüm Elemental Dirençlere"),
 }
+
+
+def add_mod_resistances(mod: str, totals: dict[str, int]) -> None:
+    """Add what one mod gives or takes to ``totals`` (fire, cold, lightning, chaos)."""
+    for key, pattern in RES_PATTERNS.items():
+        m = pattern.search(mod)
+        if m:
+            for elem in ("fire", "cold", "lightning") if key == "all_elemental" else (key,):
+                totals[elem] += int(m.group(m.lastindex))
 
 ITEM_CLASS_PREFIXES = (
     "Item Class:",
@@ -453,24 +468,14 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
             # 'Bonded: +40 to maximum Life (rune)': a rune's Bonded stat only works with the passive
             # that grants Bonded modifiers, so it is listed but not counted. PoB2 knows the character.
             continue
-        all_ele_match = RES_PATTERNS["all_elemental"].search(mod)
-        if all_ele_match:
-            val = int(all_ele_match.group(1) or all_ele_match.group(2))
-            res_totals["fire"] += val
-            res_totals["cold"] += val
-            res_totals["lightning"] += val
-
-        for elem in ("fire", "cold", "lightning", "chaos"):
-            m = RES_PATTERNS[elem].search(mod)
-            if m:
-                res_totals[elem] += int(m.group(1) or m.group(2))
+        add_mod_resistances(mod, res_totals)
 
         for stat_key, pattern in HIGHLIGHT_PATTERNS.items():
             m = pattern.search(mod)
             if m:
                 highlights[stat_key] = highlights.get(stat_key, 0) + int(m.group(1))
 
-    non_zero_res = {k: v for k, v in res_totals.items() if v > 0}
+    non_zero_res = {k: v for k, v in res_totals.items() if v}
     if non_zero_res:
         non_zero_res["total_elemental_res"] = (
             res_totals["fire"] + res_totals["cold"] + res_totals["lightning"]

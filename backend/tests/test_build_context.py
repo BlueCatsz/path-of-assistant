@@ -281,6 +281,7 @@ def test_second_weapon_set_jewels_and_granted_skills():
     assert [(j["name"], j["node_id"]) for j in variant["passives"]["jewels"]] == [("Storm Ruby", socket)]
     # PoB2's Thorns pseudo-skill is not a skill; a gemless granted skill gets a readable name
     assert [sk["name"] for sk in variant["skills"]] == ["Bow Shot", "Lightning Bolt"]
+    assert [sk["group"] for sk in variant["skills"]] == [1, 3]  # as PoB2 counts them
 
     text = _format_compact_build(build)
     assert "**Weapon Set 2 Main Hand**: Second Bow (Rare) | +7 to Dexterity" in text

@@ -40,7 +40,7 @@ const exactRows = new Map<string, readonly string[]>();
 const patterns: Pattern[] = [];
 const NUMBER_VARS = new Set(["n", "max", "tier", "best", "pct"]);
 /** Placeholders that hold a server text of their own. */
-const NESTED_VARS = new Set(["slot", "element"]);
+const NESTED_VARS = new Set(["slot", "element", "attribute", "reason", "time"]);
 
 for (const row of Object.values(SERVER_MESSAGES) as (readonly string[])[]) {
   const english = row[0];

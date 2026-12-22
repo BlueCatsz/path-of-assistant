@@ -574,7 +574,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
         skill_parent = target_ss if target_ss is not None else skills_el
         main_skill_candidates = skill_parent.findall("Skill")
-        for sk_el in skill_parent.findall("Skill"):
+        for group, sk_el in enumerate(main_skill_candidates, 1):
             if sk_el.attrib.get("enabled", "true").lower() == "false":
                 continue
             source = (sk_el.attrib.get("source") or "").strip()
@@ -628,6 +628,8 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                         "supports": supports,
                         # "Default Attack", "Item:6:Name", ...: where PoB2 says a gemless skill comes from
                         "source": source,
+                        # Its number in PoB2: tells two groups with the same skill apart
+                        "group": group,
                     }
                 )
 

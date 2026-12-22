@@ -28,12 +28,13 @@ from pydantic import BaseModel, Field, field_validator, model_validator, Validat
 from app.agent import active_quota_cooldowns, stream_poe2_chat
 from app.app_settings import apply_saved_cli_choices, router as app_settings_router
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
-from app.build_guardrails import evaluate_build_guardrails
+from app.build_progress import points, progress_key, snapshot
 from app.cache import cache
 from app.cli_models import list_cli_models
 from app.cli_quota import cli_quota
 from app.config import CliProvider, get_settings
 from app.item_compare import (
+    POB_TO_PAPERDOLL_ALL_SETS,
     SLOT_LABELS,
     active_weapon_slot,
     character_unavailable,
@@ -50,6 +51,7 @@ from app.item_translate import (
     translate_item_to_english,
 )
 from app.item_upgrades import find_upgrades
+from app.live_upgrades import find_best_live_upgrades
 from app.passive_respec import MAX_POINTS, passive_respec, remember_for_chat
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build, parse_mobalytics_html
 from app.overlay_state import overlay_hub
@@ -68,7 +70,10 @@ from app.pob_parser import (
     rebuild_build_from_xml,
     reuse_icons,
 )
+from app.pob_trade_query import generate_pob_trade_link, resolve_pob_slot
 from app.sessions import session_store
+from app.setup_status import setup_status
+from app.system_report import build_report, watch_errors
 from app.tools.trade import build_trade_search_link
 from app.updater import (
     apply_update,
@@ -80,7 +85,13 @@ from app.updater import (
 )
 from app.weighted_trade import slot_trade_link
 
+try:
+    from app import overlay_linux_start
+except ImportError:  # Windows has no fcntl
+    overlay_linux_start = None  # type: ignore[assignment]
+
 logging.basicConfig(level=logging.INFO)
+watch_errors()
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
@@ -116,7 +127,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="PoE 2 Live Build & Wiki Assistant API",
-    version="1.9.1",
+    version="1.9.2",
     lifespan=lifespan,
 )
 
@@ -220,13 +231,6 @@ class ItemUpgradeRequest(ItemRatingsRequest):
     slot: str = Field(..., min_length=1, max_length=40)
 
 
-class ItemUpgradesRequest(ItemRatingsRequest):
-    slot: str | None = Field(default=None, max_length=40)
-    max_price: float | None = Field(default=None, ge=0)
-    currency: str | None = Field(default=None, max_length=32)
-    limit: int = Field(default=3, ge=1, le=10)
-
-
 class ItemFindBestRequest(ItemRatingsRequest):
     total_budget: float = Field(..., gt=0)
     currency: str = Field(default="divine", max_length=32)
@@ -306,6 +310,7 @@ class OverlayUndoLocalChangesRequest(BaseModel):
 class OverlayConfigRequest(BaseModel):
     client_txt_path: str | None = None
     auto_compare_clipboard: bool | None = None
+    compare_in_bar: bool | None = None
     auto_hide_outside_poe2: bool | None = None
     opacity: float | None = None
     click_through: bool | None = None
@@ -474,6 +479,54 @@ async def gem_details_endpoint(req: GemDetailsRequest):
     return {"gems": out}
 
 
+@app.get("/api/gems/supports")
+async def fitting_supports_endpoint(
+    skill: str = Query(..., min_length=1, max_length=100), lang: str = Query("en", max_length=10)
+):
+    """The support gems PoB2 allows on a skill, by name, with their effects in the UI language."""
+    from app.item_text_table import load_gem_table
+    from app.pob_gems import search_gems
+
+    found = await asyncio.to_thread(search_gems, None, skill, None, "all", 1000)
+    if "error" in found:
+        raise HTTPException(status_code=404, detail="Path of Building 2 has no list of support gems for this skill.")
+    table = load_gem_table(lang) if lang.lower() != "en" else None
+    return {"supports": sorted(
+        (
+            {
+                "name": gem["name"],
+                "localized_name": (table.localize_name(gem["name"]) if table else None) or gem["name"],
+                "effects": [table.localize_stat(e) if table else e for e in (gem.get("effects") or [])[:4]],
+            }
+            for gem in found["gems"]
+        ),
+        key=lambda gem: gem["localized_name"].lower(),
+    )}
+
+
+class SupportSwapRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=100)
+    # The skill's name, or "#N" for PoB2's skill group N
+    skill: str = Field(..., min_length=1, max_length=100)
+    old: str = Field(..., min_length=1, max_length=100)
+    new: str = Field(..., min_length=1, max_length=100)
+
+
+@app.post("/api/what-if/support")
+async def support_swap_endpoint(req: SupportSwapRequest):
+    """PoB2's before and after for one support gem swapped on a temporary copy of the session's build."""
+    from app.tools.pob_try import try_support_swap
+
+    build_xml = _session_build_xml(req.session_id)
+    if not pob_engine.available():
+        why = getattr(pob_engine, "unavailable_reason", lambda: None)() or {"code": "pob2_not_installed"}
+        raise HTTPException(status_code=503, detail=character_unavailable(why["code"])["message"])
+    result = await asyncio.to_thread(try_support_swap, build_xml, req.skill, req.old, req.new)
+    if not result.pop("ok"):
+        raise HTTPException(status_code=422, detail=result["message"])
+    return result
+
+
 @app.get("/api/passive-tree/layout")
 async def passive_tree_layout_endpoint(
     class_name: str = "", ascendancy: str = "", lang: str = "en"
@@ -593,7 +646,6 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
         return {"upgrade": None}
     upgrade = found[0]
     spec = upgrade.pop("trade_spec")
-    upgrade.pop("weighted_trade_spec", None)  # PoB2 weighs the slot itself below
     link = await slot_trade_link(
         build_xml, upgrade["pob_slot"], {"max_level": spec["max_level"]}, spec, build_trade_search_link
     )
@@ -605,51 +657,21 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
     return {"upgrade": upgrade}
 
 
-@app.post("/api/item-upgrades")
-async def item_upgrades_endpoint(req: ItemUpgradesRequest):
-    """Top PoB2-verified slot upgrades with optional budget-capped official trade2 links."""
-    build_xml = _session_build_xml(req.session_id)
-    audit = await _audit_items(build_xml)
-    found = await asyncio.to_thread(
-        find_upgrades, audit, functools.partial(pob_engine.try_mods, build_xml), req.slot
-    )
-    upgrades = []
-    for up in found[: req.limit]:
-        spec = dict(up.pop("trade_spec"))
-        w_spec = dict(up.pop("weighted_trade_spec"))
-        if req.max_price is not None:
-            spec["max_price"] = req.max_price
-            spec["price_currency"] = req.currency or "exalted"
-            w_spec["max_price"] = req.max_price
-            w_spec["price_currency"] = req.currency or "exalted"
-        link = await build_trade_search_link(spec)
-        w_link = await build_trade_search_link(w_spec)
-        up["trade_url"] = None if link.get("unresolved") else link.get("url")
-        up["weighted_trade_url"] = None if w_link.get("unresolved") else w_link.get("url")
-        if link.get("unresolved"):
-            up["trade_unresolved"] = link.get("unresolved")
-        upgrades.append(up)
-    return {"upgrades": upgrades}
+def _guide_slot(session_id: str, slot: str | None) -> dict[str, Any] | None:
+    """What the session's guide wants in a slot."""
+    session = session_store.get_session(session_id, include_messages=False, include_build=True)
+    guide = session_store.get_guide(session) if session and slot else None
+    if not guide:
+        return None
+    pob_slot = resolve_pob_slot(slot)
+    slots = guide_view(guide, session.get("loaded_build"), 0).get("slots") or {}
+    return slots.get(POB_TO_PAPERDOLL_ALL_SETS.get(pob_slot, slot))
 
 
 @app.post("/api/item-find-best")
 async def item_find_best_endpoint(req: ItemFindBestRequest):
     """Fetch live PoB2-weighted trade2 listings (opt-in), evaluate each in PoB2, return the #1 winner."""
-    from app.live_upgrades import find_best_live_upgrades, resolve_pob_slot
-    from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
-
     build_xml = _session_build_xml(req.session_id)
-    guide_slot_info: dict[str, Any] | None = None
-    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
-    if session:
-        guide = session_store.get_guide(session)
-        if guide:
-            gv = guide_view(guide, session.get("loaded_build"), 0)
-            pob_slot = resolve_pob_slot(req.slot) if req.slot else ""
-            pd_slot = POB_TO_PAPERDOLL_ALL_SETS.get(pob_slot, req.slot or "")
-            if pd_slot and pd_slot in (gv.get("slots") or {}):
-                guide_slot_info = gv["slots"][pd_slot]
-
     return await find_best_live_upgrades(
         build_xml,
         total_budget=req.total_budget,
@@ -662,15 +684,13 @@ async def item_find_best_endpoint(req: ItemFindBestRequest):
         weight_relax_factor=req.weight_relax_factor,
         required_stats=req.required_stats,
         auto_constraints=req.auto_constraints,
-        guide_slot=guide_slot_info,
+        guide_slot=_guide_slot(req.session_id, req.slot),
     )
 
 
 @app.post("/api/pob-trade-query")
 async def pob_trade_query_endpoint(req: PobTradeQueryRequest):
     """Run PoB2's own TradeQueryGenerator headlessly and return the compact H4sI... trade2 URL."""
-    from app.live_upgrades import generate_pob_trade_link
-
     build_xml = _session_build_xml(req.session_id)
     res = await generate_pob_trade_link(
         build_xml,
@@ -720,116 +740,18 @@ def _guide_session(session_id: str) -> dict[str, Any]:
     return session
 
 
+@app.get("/api/system-report")
+async def system_report_endpoint(request: Request):
+    """The text a person can copy into a bug report. It holds nothing personal."""
+    return {"text": await asyncio.to_thread(build_report, app.version, _own_port(request))}
+
+
 @app.get("/api/setup/status")
 async def setup_status_endpoint(session_id: str | None = Query(None, max_length=100)):
-    """Return a live checklist of local PoB2, Client.txt, AI model, and loaded build/guide readiness."""
-    from app.pob_engine import find_pob2_install
-
-    settings = get_settings()
-    pob_install = find_pob2_install()
-    local_builds = find_local_pob2_builds()
-
-    session = (
-        session_store.get_session(session_id, include_messages=False, include_build=True)
-        if session_id
-        else None
-    )
-    loaded = (session or {}).get("loaded_build") or None
+    """Whether Path of Building 2, the game log, the AI and the open session are ready."""
+    session = session_store.get_session(session_id, include_messages=False, include_build=True) if session_id else None
     guide = session_store.get_guide(session) if session else None
-    b_lvl = build_level(loaded) if loaded else 0
-    guardrails = evaluate_build_guardrails(loaded, guide) if loaded else {"warnings": []}
-
-    client_log = overlay_hub.poll_client_log() or {}
-    log_lvl = client_log.get("character_level")
-    stale_vs_build = bool(log_lvl and b_lvl and int(log_lvl) < b_lvl)
-
-    provider = settings.cli_provider
-    tier = "local" if provider == "ollama" else "cloud_cli"
-    active_models = settings.cli_models_for(provider)
-    active_model = active_models.get("auto") or ""
-    available_models = list_cli_models(provider) if provider == "ollama" else []
-    ai_warning = ""
-    if provider == "ollama":
-        model_ids = [m.get("id", "") for m in available_models]
-        if not model_ids:
-            ai_warning = f"Could not reach local LLM server at {settings.ollama_base_url}."
-        elif any(tag in active_model.lower() for tag in (":7b", ":3b", ":4b", ":8b")) and any(
-            tag in m.lower() for m in model_ids for tag in (":14b", ":27b", ":32b", ":70b")
-        ):
-            larger = next(
-                m for m in model_ids if any(tag in m.lower() for tag in (":14b", ":27b", ":32b", ":70b"))
-            )
-            ai_warning = (
-                f"Active local model '{active_model}' is small and may struggle with full PoE 2 build reasoning. "
-                f"Consider switching to '{larger}' in Settings."
-            )
-
-    recommended_local_models = [
-        {
-            "id": "qwen2.5:3b",
-            "vram_gb": 2.5,
-            "tier": "8 GB GPU (alongside PoE 2)",
-            "note": "Fastest, minimal frame impact while playing.",
-        },
-        {
-            "id": "qwen2.5-coder:7b",
-            "vram_gb": 5.3,
-            "tier": "12–16 GB GPU (alongside PoE 2)",
-            "note": "Recommended gaming-safe balance for PoE 2 assistant.",
-        },
-        {
-            "id": "qwen2.5-coder:14b",
-            "vram_gb": 9.0,
-            "tier": "16 GB+ GPU (when PoE 2 isn't VRAM-bound)",
-            "note": "Stronger reasoning for complex build theorycrafting.",
-        },
-    ]
-
-    guide_stages = (guide or {}).get("stages") or []
-    return {
-        "platform": sys.platform,
-        "overlay_supported": sys.platform == "win32",
-        "pob2": {
-            "found": bool(pob_install),
-            "install_dir": str(pob_install) if pob_install else "",
-            "builds_count": len(local_builds),
-            "latest_build": local_builds[0] if local_builds else None,
-            "builds": local_builds[:25],
-        },
-        "client_log": {
-            "found": bool(client_log.get("found")),
-            "log_path": client_log.get("log_path") or "",
-            "zone": client_log.get("zone") or "",
-            "area_level": client_log.get("area_level"),
-            "character_name": client_log.get("character_name") or "",
-            "character_level": log_lvl,
-            "stale_vs_build": stale_vs_build,
-        },
-        "ai": {
-            "provider": provider,
-            "tier": tier,
-            "active_model": active_model,
-            "base_url": settings.ollama_base_url if provider == "ollama" else "",
-            "context_profile": settings.context_profile,
-            "available_models": available_models,
-            "installed_count": len(available_models),
-            "recommended_local_models": recommended_local_models,
-            "warning": ai_warning,
-        },
-        "session": {
-            "session_id": session_id if session else None,
-            "has_build": bool(loaded),
-            "build_title": (loaded or {}).get("title") or "",
-            "build_level": b_lvl or None,
-            "source_url": (loaded or {}).get("url") or "",
-            "has_pob_xml": bool((loaded or {}).get("pob_xml_path")),
-            "has_guide": bool(guide),
-            "guide_name": (guide or {}).get("name") or "",
-            "guide_stages_count": len(guide_stages),
-            "guide_active_stage": (guide or {}).get("stage") if guide else None,
-            "guardrails_count": len(guardrails.get("warnings") or []),
-        },
-    }
+    return await asyncio.to_thread(setup_status, (session or {}).get("loaded_build") or None, guide)
 
 
 @app.get("/api/build-guide")
@@ -838,17 +760,6 @@ async def get_build_guide_endpoint(session_id: str = Query(..., max_length=100),
     session = _guide_session(session_id)
     guide = session_store.get_guide(session)
     return {"guide": guide_view(guide, session.get("loaded_build"), variant) if guide else None}
-
-
-@app.get("/api/build-guide/guardrails")
-async def get_build_guide_guardrails_endpoint(
-    session_id: str = Query(..., max_length=100),
-    variant: int = Query(0, ge=0),
-):
-    """Deterministic resistance, resource, unique, skill, and slot-gap guardrails for this build."""
-    session = _guide_session(session_id)
-    guide = session_store.get_guide(session)
-    return evaluate_build_guardrails(session.get("loaded_build"), guide, variant)
 
 
 @app.post("/api/build-guide")
@@ -905,6 +816,25 @@ async def get_session_endpoint(session_id: str):
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     return session
+
+
+def _session_progress_key(session_id: str) -> str:
+    session = session_store.get_session(session_id, include_messages=False, include_build=True)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return progress_key(session.get("loaded_build") or {})
+
+
+@app.get("/api/sessions/{session_id}/progress")
+async def session_progress_endpoint(session_id: str):
+    """How the session's character has grown: the numbers of each refresh from Path of Building."""
+    return {"points": points(session_store.list_progress(_session_progress_key(session_id)))}
+
+
+@app.delete("/api/sessions/{session_id}/progress")
+async def clear_session_progress_endpoint(session_id: str):
+    session_store.clear_progress(_session_progress_key(session_id))
+    return {"points": []}
 
 
 @app.patch("/api/sessions/{session_id}")
@@ -1065,6 +995,8 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
             loaded_build=build,
         )
 
+    if numbers := snapshot(build):
+        session_store.add_progress(progress_key(build), numbers)
     return {**build, "session": updated_session, "replaced_local_changes": replaced_local_changes}
 
 
@@ -1093,21 +1025,18 @@ async def import_pob_endpoint(req: ImportPoBRequest):
     return {**build, "session": created_session}
 
 
-@app.get("/api/economy/status")
-async def economy_status_endpoint():
-    """Return offline poe.ninja cache status without making network calls."""
-    from app.economy_cache import economy_cache
+def _attach_guide_build(build: dict[str, Any], session_id: str | None) -> dict[str, Any] | None:
+    """The session a Mobalytics build goes to: the open one while it is empty and general, else a new one.
 
-    return economy_cache.status()
-
-
-@app.post("/api/economy/refresh")
-async def economy_refresh_endpoint(league: str | None = None):
-    """Refresh the local poe.ninja PoE 2 price cache."""
-    from app.economy_cache import economy_cache
-
-    ok, message = await economy_cache.refresh(league=league)
-    return {"ok": ok, "message": message, "status": economy_cache.status()}
+    A session with messages or another build never changes, so builds do not mix. A session id that no
+    longer exists stands for an open chat too, and gets a new chat.
+    """
+    env = {"env_key": build["url"], "env_title": build["title"], "loaded_build": build}
+    session = session_store.get_session(session_id, include_messages=True, include_build=False) if session_id else None
+    if session and session["env_key"] == "general" and not session.get("messages"):
+        return session_store.update_session(session_id, title=f"{build['title']} — Chat 1", **env)
+    name = "New Chat" if session_id else "Chat 1"
+    return session_store.create_session(title=f"{build['title']} — {name}", **env)
 
 
 @app.post("/api/mobalytics/parse-html")
@@ -1121,28 +1050,9 @@ async def parse_mobalytics_html_endpoint(req: ParseMobalyticsHtmlRequest):
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not parse saved HTML: {exc}")
 
-    env_key = build.get("url") or source_label
-    env_title = build["title"]
-    created_session = None
-
-    if req.session_id:
-        existing = session_store.get_session(req.session_id, include_messages=True, include_build=False)
-        if existing and existing["env_key"] == "general" and len(existing.get("messages") or []) == 0:
-            created_session = session_store.update_session(
-                req.session_id,
-                title=f"{env_title} — Chat 1",
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-        else:
-            created_session = session_store.create_session(
-                title=f"{env_title} — New Chat",
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-    return {**build, "cached": False, "session": created_session}
+    # A saved page is only an addition to an open session; without one nothing is stored
+    session = _attach_guide_build(build, req.session_id) if req.session_id else None
+    return {**build, "cached": False, "session": session}
 
 
 @app.post("/api/mobalytics/parse")
@@ -1154,39 +1064,7 @@ async def parse_mobalytics_endpoint(req: ParseMobalyticsRequest):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not read the Mobalytics page: {exc}")
 
-    # Create or attach an isolated Environment for this Mobalytics build URL!
-    env_key = build["url"]
-    env_title = build["title"]
-    created_session = None
-
-    if req.session_id:
-        existing = session_store.get_session(req.session_id, include_messages=True, include_build=False)
-        # If current session is empty & general, bind it to this build environment;
-        # otherwise create a brand-new isolated session under this build's environment so builds NEVER mix!
-        if existing and existing["env_key"] == "general" and len(existing.get("messages") or []) == 0:
-            created_session = session_store.update_session(
-                req.session_id,
-                title=f"{env_title} — Chat 1",
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-        else:
-            created_session = session_store.create_session(
-                title=f"{env_title} — New Chat",
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-    else:
-        created_session = session_store.create_session(
-            title=f"{env_title} — Chat 1",
-            env_key=env_key,
-            env_title=env_title,
-            loaded_build=build,
-        )
-
-    return {**build, "session": created_session}
+    return {**build, "session": _attach_guide_build(build, req.session_id)}
 
 
 def _overlay_build_from_session(build: dict, stored: dict) -> dict:
@@ -1378,7 +1256,7 @@ def _resolve_active_overlay_session(session_id: str | None = None) -> dict | Non
 
 
 @app.get("/api/overlay/state")
-async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
+async def overlay_state_endpoint(session_id: str | None = Query(default=None), request: Request = None):
     """Return a lightweight HUD snapshot (active build stats, equipped gear, Client.txt status, last compare)."""
     client_log_state = overlay_hub.poll_client_log()
     active_session = _resolve_active_overlay_session(session_id)
@@ -1425,8 +1303,7 @@ async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
         "latest_comparison": overlay_hub.latest_comparison,
         "latest_comparison_raw": overlay_hub.latest_comparison_raw,
         "latest_comparison_at": overlay_hub.latest_comparison_at,
-        "overlay_running": bool(_find_running_overlay_hwnd()),
-        "drawer_key": _overlay_drawer_key_label(),
+        **_overlay_window_state(request),
     }
 
 
@@ -1588,8 +1465,45 @@ async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
 
     Without a PoB2 character result the comparison carries ``character_unavailable``
     (``{"code", "message", ...}``, see ``item_compare.CHARACTER_UNAVAILABLE_MESSAGES``).
+    ``open_card`` tells the overlay's window whether to grow from the mini bar to the card.
     """
-    return await _compare_item(req)
+    return {**await _compare_item(req), "open_card": not overlay_hub.preferences["compare_in_bar"]}
+
+
+# The order of the slots in the list of recent items
+_RECENT_SLOT_ORDER = list(SLOT_LABELS)
+_VERDICT_ORDER = {"upgrade": 0, "sidegrade": 1, "downgrade": 2}
+
+
+def _recent_item_order(entry: dict[str, Any]) -> tuple:
+    """By slot, and there by verdict, then by what PoB2 says the character gains in damage and defence."""
+    comparison = entry["comparison"]
+    character = comparison["deltas"].get("character") or {}
+    gain = character.get("dps_pct") or 0.0
+    if character.get("ehp_before") and character.get("ehp_after"):
+        gain += (character["ehp_after"] / character["ehp_before"] - 1) * 100
+    slot = comparison["matched_slot"]
+    place = _RECENT_SLOT_ORDER.index(slot) if slot in _RECENT_SLOT_ORDER else len(_RECENT_SLOT_ORDER)
+    return place, slot, _VERDICT_ORDER.get(comparison["verdict"], 3), -gain
+
+
+@app.get("/api/overlay/recent-items")
+async def overlay_recent_items_endpoint(session_id: str | None = Query(None, max_length=100)):
+    """The last compared items, each compared again with the build as it is now. No AI is asked."""
+    items = []
+    for raw_text, pob_text in reversed(list(overlay_hub.recent_items.items())):
+        try:
+            result = await _compare_item(
+                OverlayCompareRequest(raw_text=raw_text, session_id=session_id or None),
+                publish=False,
+                translated={"ok": True, "text": pob_text} if pob_text else None,
+            )
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                raise  # the session is gone, not the item
+            continue
+        items.append({"raw_text": raw_text, "comparison": result["comparison"]})
+    return {"items": sorted(items, key=_recent_item_order)}
 
 
 # How long a chat answer waits for the AI translation of an item the game text table does not cover
@@ -2212,6 +2126,7 @@ async def overlay_config_endpoint(req: OverlayConfigRequest):
         return overlay_hub.update_config(
             client_txt_path=req.client_txt_path,
             auto_compare_clipboard=req.auto_compare_clipboard,
+            compare_in_bar=req.compare_in_bar,
             auto_hide_outside_poe2=req.auto_hide_outside_poe2,
             opacity=req.opacity,
             click_through=req.click_through,
@@ -2246,6 +2161,22 @@ def _overlay_drawer_key_label() -> str:
     return '"'
 
 
+def _overlay_window_state(request: Request | None) -> dict[str, Any]:
+    if sys.platform == "linux":
+        key = overlay_linux_start.running_key(_own_port(request))
+        # The desktop gives out the key there: the app can only open the desktop's own window for it
+        return {"overlay_running": bool(key), "drawer_key": key or overlay_linux_start.DEFAULT_KEY, "desktop_owns_key": True}
+    return {
+        "overlay_running": bool(_find_running_overlay_hwnd()), "drawer_key": _overlay_drawer_key_label(), "desktop_owns_key": False,
+    }
+
+
+def _own_port(request: Request | None) -> int:
+    """The port this server listens on, which can differ from the saved one."""
+    server = request.scope.get("server") if request else None
+    return int(server[1] or 0) if server else 0
+
+
 def _find_running_overlay_hwnd() -> int:
     if sys.platform != "win32":
         return 0
@@ -2271,13 +2202,29 @@ async def open_trade_link_endpoint(req: TradeLinkRequest):
     return {"opened": bool(opened)}
 
 
+async def _launch_linux_overlay(request: Request) -> dict[str, Any]:
+    pob_engine.warm_up()
+    port = _own_port(request)
+    if key := overlay_linux_start.running_key(port):
+        message = f"In-Game Overlay is already running. Press {key} to toggle the drawer."
+        return {"launched": False, "already_running": True, "message": message}
+    error = await asyncio.to_thread(overlay_linux_start.start, port)
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+    key = overlay_linux_start.running_key(port) or overlay_linux_start.DEFAULT_KEY
+    message = f"In-Game Overlay launched! Press {key} to toggle the drawer over PoE 2."
+    return {"launched": True, "already_running": False, "message": message}
+
+
 @app.post("/api/overlay/launch", dependencies=[Depends(_same_site_request)])
-async def overlay_launch_endpoint():
-    """Launch the native Windows WebView2 In-Game Overlay from the main workspace (idempotent)."""
+async def overlay_launch_endpoint(request: Request):
+    """Launch the native In-Game Overlay from the main workspace (idempotent)."""
+    if sys.platform == "linux":
+        return await _launch_linux_overlay(request)
     if sys.platform != "win32":
         raise HTTPException(
             status_code=400,
-            detail="Native In-Game Overlay is currently supported on Windows.",
+            detail="Native In-Game Overlay is currently supported on Windows and Linux.",
         )
 
     global _overlay_proc

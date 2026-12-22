@@ -191,11 +191,13 @@ class PobEngine:
         self._stderr_tail: collections.deque[str] = collections.deque(maxlen=20)
 
     # -- process management -------------------------------------------------
-    def _reader(self, proc: subprocess.Popen[str]) -> None:
+    @staticmethod
+    def _reader(proc: subprocess.Popen[str], lines: queue.Queue[str | None]) -> None:
+        """Each worker has its own queue: the end of an old one must not read as the end of the next."""
         assert proc.stdout is not None
         for line in proc.stdout:
-            self._lines.put(line)
-        self._lines.put(None)
+            lines.put(line)
+        lines.put(None)
 
     def _stderr_reader(self, proc: subprocess.Popen[str]) -> None:
         """Log what the worker (or PoB2's Lua) writes to stderr instead of throwing it away."""
@@ -245,7 +247,7 @@ class PobEngine:
             errors="replace",
             creationflags=creationflags,
         )
-        threading.Thread(target=self._reader, args=(self._proc,), daemon=True).start()
+        threading.Thread(target=self._reader, args=(self._proc, self._lines), daemon=True).start()
         threading.Thread(target=self._stderr_reader, args=(self._proc,), daemon=True).start()
         try:
             ready = self._read_json(BOOT_TIMEOUT_S)
@@ -408,43 +410,6 @@ class PobEngine:
         gems = result.get("gems")
         return gems if isinstance(gems, list) else None
 
-    def trade_query(
-        self,
-        build_xml: str,
-        slot: str,
-        *,
-        stat_weights: list[dict[str, Any]] | None = None,
-        max_price: float | None = None,
-        max_price_type: str = "divine",
-        max_level: int | None = None,
-        include_runes: bool = True,
-        include_corrupted: bool = True,
-        trade_type_index: int = 1,
-        required_mods: list[dict[str, Any]] | None = None,
-        blocked_mods: list[dict[str, Any]] | None = None,
-    ) -> dict[str, Any] | None:
-        """Run PoB2's own TradeQueryGenerator headlessly for ``slot`` and return the exact trade2 query."""
-        if not build_xml or not slot or not self.available():
-            return None
-        params: dict[str, Any] = {
-            "slot": slot,
-            "includeRunes": include_runes,
-            "includeCorrupted": include_corrupted,
-            "tradeTypeIndex": trade_type_index,
-        }
-        if stat_weights:
-            params["statWeights"] = stat_weights
-        if max_price is not None and max_price > 0:
-            params["maxPrice"] = max_price
-            params["maxPriceType"] = max_price_type
-        if max_level is not None and max_level > 0:
-            params["maxLevel"] = max_level
-        if required_mods:
-            params["requiredMods"] = required_mods
-        if blocked_mods:
-            params["blockedMods"] = blocked_mods
-        return self._run_item_op(build_xml, {"op": "trade_query", "params": params}, SKILLS_TIMEOUT_S, "generate trade query with")
-
     def try_mods(self, build_xml: str, slot: str, variants: list[list[str]]) -> list[dict[str, Any] | None] | None:
         """Stats of ``build_xml`` with the item in ``slot`` rebuilt from each list of explicit mod lines.
 
@@ -462,9 +427,14 @@ class PobEngine:
         return [r or None for r in results]
 
     def trade_weights(
-        self, build_xml: str, slot: str, stat_weights: list[dict[str, Any]], max_level: int | None = None
+        self,
+        build_xml: str,
+        slot: str,
+        stat_weights: list[dict[str, Any]],
+        max_level: int | None = None,
+        **options: Any,
     ) -> dict[str, Any] | None:
-        """PoB2's own weighted trade query for ``slot`` (see headless.lua ``poa_trade_weights``).
+        """PoB2's own weighted trade query for ``slot`` (see headless.lua ``poa_trade_weights``, also for ``options``).
 
         ``{"query", "mods"}``, or ``{"unavailable": code}`` when PoB2 cannot weigh this slot; None when
         the engine gave no answer.
@@ -474,6 +444,7 @@ class PobEngine:
         params = {
             "slot": slot, "stat_weights": stat_weights, "budget_ms": int(TRADE_WEIGHTS_BUDGET_S * 1000),
             **({"max_level": max_level} if max_level else {}),
+            **{name: value for name, value in options.items() if value},
         }
         return self._run_item_op(
             build_xml, {"op": "trade_weights", "params": params}, TRADE_WEIGHTS_TIMEOUT_S, "weigh mods for"

@@ -32,7 +32,7 @@ Usage (from backend/):
   python scripts/poe2_tool.py trade-price <same filters as trade-link>   (live price check; refuses near the API rate limit)
   python scripts/poe2_tool.py pob-try --id <PoB2 build id> --item "Rarity: RARE\\nName\\nBase Type\\n+50 to maximum Life" [--slot "Ring 2"]
   python scripts/poe2_tool.py pob-try --id <PoB2 build id> --gem "Spark: Old Support -> New Support" --config conditionEnemyShocked=false
-      Everything on one copy of the build: --main-skill, --skill-part, --config, --gem, --add-passive, --remove-passive, --item, --mod.
+      Everything on one copy of the build: --main-skill, --skill-part, --config, --gem, --add-passive, --remove-passive, --minion, --item, --mod.
   python scripts/poe2_tool.py equip-compared --session <session id> [--slot left|right] [--api http://127.0.0.1:8765]
 
 trade-price is opt-in and off by default: it uses the trade site's undocumented API (api/trade2), which
@@ -56,16 +56,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import pob_parser
-from app.item_upgrades import find_upgrades
+from app.live_upgrades import find_best_live_upgrades
 from app.passive_tree import get_passive_tree
-from app.pob_details import build_section
+from app.pob_details import build_section, stored_build_xml
 from app.pob_engine import pob_engine
 from app.pob_gems import search_gems
+from app.pob_trade_query import generate_pob_trade_link
 from app.passive_respec import GOALS, MAX_POINTS, MODES
 from app.tools.equip_compared import equip_last_compared
 from app.tools.passive_respec_tool import respec_for_build, respec_for_session
-from app.tools.pob_try import GEM_FORMAT, try_items, what_if
+from app.tools.pob_try import GEM_FORMAT, MINION_FORMAT, try_items, what_if
 from app.tools.trade import EQUIPMENT_FILTERS, STAT_TYPE_ALIASES, STAT_TYPES, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -74,7 +74,131 @@ from app.tools.wiki import (
     query_poe2_skills,
     search_poe2_wiki,
 )
+from app.upgrade_links import upgrades_with_links
 from app.weighted_trade import build_trade_link
+
+
+async def run_market_command(args: argparse.Namespace) -> dict:
+    """Upgrades for a stored build: what to look for, the search for it, or the best listing right now."""
+    build_xml, error = stored_build_xml(args.id)
+    if error:
+        return error
+    if args.cmd == "pob-upgrades":
+        return await upgrades_with_links(
+            build_xml, slot=args.slot, limit=args.limit, max_price=args.max_price, currency=args.price_currency
+        )
+    if args.cmd == "pob-find-best":
+        return await find_best_live_upgrades(
+            build_xml,
+            total_budget=args.total_budget,
+            currency=args.currency,
+            slot=args.slot,
+            weights=args.weights,
+            max_per_item=args.max_per_item,
+            max_candidates=args.max_candidates,
+            required_stats=args.require_stats or None,
+            auto_constraints=not args.no_auto_constraints,
+        )
+    link = await generate_pob_trade_link(
+        build_xml,
+        args.slot,
+        weights=args.weights,
+        max_price=args.max_price,
+        currency=args.currency,
+        max_level=args.max_level,
+        instant_buyout_only=not args.include_offline,
+        required_stats=args.require_stats or None,
+        auto_constraints=not args.no_auto_constraints,
+    )
+    link.pop("query", None)  # the link holds the same search; printing its filters only costs tokens
+    return link
+
+
+def add_market_commands(sub: argparse._SubParsersAction) -> None:
+    """The commands ``run_market_command`` answers."""
+    p_pu = sub.add_parser(
+        "pob-upgrades",
+        help="PoB2 what-if item upgrade finder with budget-capped official trade2 search links",
+    )
+    p_pu.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_pu.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, helmet)")
+    p_pu.add_argument("--max-price", type=float, default=None, help="Optional budget cap")
+    p_pu.add_argument("--currency", dest="price_currency", default="exalted", help="exalted (default), divine, chaos")
+    p_pu.add_argument("--limit", type=int, default=3, help="Max slots to return (1-10)")
+
+    p_fb = sub.add_parser(
+        "pob-find-best",
+        help="Fetch live trade2 listings (opt-in Live price check), run each through PoB2, return #1 item",
+    )
+    p_fb.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_fb.add_argument("--total-budget", type=float, required=True, help="Total currency budget (capped ~40%% per slot)")
+    p_fb.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
+    p_fb.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, amulet)")
+    p_fb.add_argument("--weights", default=None, help="PoB2 stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
+    p_fb.add_argument("--max-per-item", type=float, default=None, help="Optional explicit per-slot cap")
+    p_fb.add_argument("--max-candidates", type=int, default=20, help="Max live listings to compare in PoB2 (1-20)")
+
+    p_tq = sub.add_parser(
+        "pob-trade-query",
+        help="Run PoB2's real TradeQueryGenerator headlessly to build an exact weighted trade2 URL with minWeight cutoff",
+    )
+    p_tq.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
+    p_tq.add_argument("--slot", required=True, help="Slot name (e.g. 'Weapon 1', Helmet, 'Body Armour', Amulet, 'Ring 1')")
+    p_tq.add_argument("--weights", default="TotalDPS:1.0", help="Stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
+    p_tq.add_argument("--max-price", type=float, default=None, help="Optional max price filter")
+    p_tq.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
+    p_tq.add_argument("--max-level", type=int, default=None, help="Optional max required character level")
+    p_tq.add_argument("--include-offline", action="store_true", help="Include non-instant-buyout listings")
+    for p_search in (p_fb, p_tq):
+        p_search.add_argument(
+            "--require-stat",
+            dest="require_stats",
+            action="append",
+            default=[],
+            help="Required mod constraint (e.g. '+45 to Spirit' or 'pseudo:+24%% to Lightning Resistance'). Repeatable.",
+        )
+        p_search.add_argument(
+            "--no-auto-constraints",
+            action="store_true",
+            help="Disable automatic Spirit/Resistance floor protection derived from the current build",
+        )
+
+
+def add_try_command(sub: argparse._SubParsersAction) -> None:
+    p_try = sub.add_parser(
+        "pob-try",
+        help="PoB2's before/after of the loaded build with items, gems, passives, mods, Config or another main skill changed",
+        description="Items alone are compared one by one. Any other change puts everything on one copy of the build. "
+        "--main-skill applies to both sides, and so does --config unless only --config changes.",
+    )
+    p_try.add_argument("--id", required=True, help="PoB2 build id (40 characters)")
+    p_try.add_argument("--item", dest="items", action="append", help="Item text; \\n between lines. Repeat for more items")
+    p_try.add_argument("--slot", dest="slots", action="append", help="Only this slot, e.g. 'Ring 2'. Worn together: one per --item, in order")
+    p_try.add_argument("--together", action="store_true", help="Wear every --item at the same time")
+    p_try.add_argument("--main-skill", default=None, help="Measure this skill of the build (name or #group)")
+    p_try.add_argument("--skill-part", default=None, help="Part of that skill, e.g. its explosion (name or number)")
+    p_try.add_argument("--skill-stages", type=int, default=None)
+    p_try.add_argument("--config", action="append", metavar="NAME=VALUE", help="PoB2 Config option, e.g. conditionEnemyFrozen=false")
+    p_try.add_argument("--gem", dest="gems", action="append", help=GEM_FORMAT)
+    p_try.add_argument("--add-passive", dest="add_passives", action="append", help="Name or id; the way to it is taken too. 'set 2: <name>': for weapon set 2 only")
+    p_try.add_argument("--remove-passive", dest="remove_passives", action="append", help="Name or id; passives behind it go too")
+    p_try.add_argument("--attribute", default=None, help="Strength, Dexterity or Intelligence for travel passives on the way")
+    p_try.add_argument("--minion", dest="minions", action="append", help=MINION_FORMAT)
+    p_try.add_argument("--mod", dest="mods", action="append", help="Extra mod line on the character, e.g. '20%% increased Cold Damage'")
+
+
+def run_try_command(args: argparse.Namespace) -> dict:
+    """Items alone are compared one by one; any other change goes on one copy of the build."""
+    names = ("main_skill", "skill_part", "skill_stages", "config", "gems", "add_passives", "remove_passives", "minions", "mods")
+    options = {name: getattr(args, name) for name in names}
+    if args.together or any(options.values()):
+        try:
+            return what_if(args.id, items=args.items, slots=args.slots, attribute=args.attribute, **options)
+        finally:
+            pob_engine.shutdown()
+    if args.items:
+        return try_items(args.id, args.items, slot=args.slots[0] if args.slots else None)
+    return {"ok": False, "error": "bad_request", "message": "Name at least one change, e.g. --gem, --config or --item."}
 
 
 def split_stat_type(raw: str) -> dict[str, str] | str:
@@ -129,63 +253,7 @@ def main() -> None:
     p_pb.add_argument("--id", required=True)
     p_pb.add_argument("--section", default=None)
 
-    p_pu = sub.add_parser(
-        "pob-upgrades",
-        help="PoB2 what-if item upgrade finder with budget-capped official trade2 search links",
-    )
-    p_pu.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
-    p_pu.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, helmet)")
-    p_pu.add_argument("--max-price", type=float, default=None, help="Optional budget cap")
-    p_pu.add_argument("--currency", dest="price_currency", default="exalted", help="exalted (default), divine, chaos")
-    p_pu.add_argument("--limit", type=int, default=3, help="Max slots to return (1-10)")
-
-    p_fb = sub.add_parser(
-        "pob-find-best",
-        help="Fetch live trade2 listings (opt-in Live price check), run each through PoB2, return #1 item",
-    )
-    p_fb.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
-    p_fb.add_argument("--total-budget", type=float, required=True, help="Total currency budget (capped ~40%% per slot)")
-    p_fb.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
-    p_fb.add_argument("--slot", default=None, help="Optional paperdoll slot (e.g. leftRing, amulet)")
-    p_fb.add_argument("--weights", default=None, help="PoB2 stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
-    p_fb.add_argument("--max-per-item", type=float, default=None, help="Optional explicit per-slot cap")
-    p_fb.add_argument("--max-candidates", type=int, default=20, help="Max live listings to compare in PoB2 (1-20)")
-    p_fb.add_argument(
-        "--require-stat",
-        dest="require_stats",
-        action="append",
-        default=[],
-        help="Required mod constraint (e.g. '+45 to Spirit' or 'pseudo:+24%% to Lightning Resistance'). Repeatable.",
-    )
-    p_fb.add_argument(
-        "--no-auto-constraints",
-        action="store_true",
-        help="Disable automatic Spirit/Resistance floor protection derived from the current build",
-    )
-
-    p_tq = sub.add_parser(
-        "pob-trade-query",
-        help="Run PoB2's real TradeQueryGenerator headlessly to build an exact weighted trade2 URL with minWeight cutoff",
-    )
-    p_tq.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
-    p_tq.add_argument("--slot", required=True, help="Slot name (e.g. 'Weapon 1', Helmet, 'Body Armour', Amulet, 'Ring 1')")
-    p_tq.add_argument("--weights", default="TotalDPS:1.0", help="Stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
-    p_tq.add_argument("--max-price", type=float, default=None, help="Optional max price filter")
-    p_tq.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
-    p_tq.add_argument("--max-level", type=int, default=None, help="Optional max required character level")
-    p_tq.add_argument("--include-offline", action="store_true", help="Include non-instant-buyout listings")
-    p_tq.add_argument(
-        "--require-stat",
-        dest="require_stats",
-        action="append",
-        default=[],
-        help="Required mod constraint (e.g. '+45 to Spirit' or 'pseudo:+24%% to Lightning Resistance'). Repeatable.",
-    )
-    p_tq.add_argument(
-        "--no-auto-constraints",
-        action="store_true",
-        help="Disable automatic Spirit/Resistance floor protection derived from the current build",
-    )
+    add_market_commands(sub)
 
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)
@@ -228,25 +296,7 @@ def main() -> None:
     p_pr.add_argument("--weapon-set", type=int, default=None, choices=range(4), help="0: shared passives only, 1-3: that set only")
     p_pr.add_argument("--api", default=None, help="Path of Assistant server address (default http://127.0.0.1:8765)")
 
-    p_try = sub.add_parser(
-        "pob-try",
-        help="PoB2's before/after of the loaded build with items, gems, passives, mods, Config or another main skill changed",
-        description="Items alone are compared one by one. Any other change puts everything on one copy of the build. "
-        "--main-skill applies to both sides, and so does --config unless only --config changes.",
-    )
-    p_try.add_argument("--id", required=True, help="PoB2 build id (40 characters)")
-    p_try.add_argument("--item", dest="items", action="append", help="Item text; \\n between lines. Repeat for more items")
-    p_try.add_argument("--slot", dest="slots", action="append", help="Only this slot, e.g. 'Ring 2'. Worn together: one per --item, in order")
-    p_try.add_argument("--together", action="store_true", help="Wear every --item at the same time")
-    p_try.add_argument("--main-skill", default=None, help="Measure this skill of the build (name or #group)")
-    p_try.add_argument("--skill-part", default=None, help="Part of that skill, e.g. its explosion (name or number)")
-    p_try.add_argument("--skill-stages", type=int, default=None)
-    p_try.add_argument("--config", action="append", metavar="NAME=VALUE", help="PoB2 Config option, e.g. conditionEnemyFrozen=false")
-    p_try.add_argument("--gem", dest="gems", action="append", help=GEM_FORMAT)
-    p_try.add_argument("--add-passive", dest="add_passives", action="append", help="Name or id; the way to it is taken too")
-    p_try.add_argument("--remove-passive", dest="remove_passives", action="append", help="Name or id; passives behind it go too")
-    p_try.add_argument("--attribute", default=None, help="Strength, Dexterity or Intelligence for travel passives on the way")
-    p_try.add_argument("--mod", dest="mods", action="append", help="Extra mod line on the character, e.g. '20%% increased Cold Damage'")
+    add_try_command(sub)
 
     p_tr = sub.add_parser("trade-link", help="Build a pathofexile.com/trade2 search URL with filters applied")
     p_tp = sub.add_parser("trade-price", help="Live price check (opt-in: TRADE_PRICE_CHECK_ENABLED=true; uses the trade site's undocumented API, "
@@ -325,97 +375,11 @@ def main() -> None:
             pob_engine.shutdown()
     elif args.cmd == "pob-build":
         out = build_section(args.id, args.section)
-    elif args.cmd == "pob-upgrades":
-        import functools
-
-        bid = (args.id or "").strip().lower()
-        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
-        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
-            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
-        else:
-            try:
-                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-                audit = pob_engine.audit_items(build_xml)
-                if not audit:
-                    out = {"error": "PoB2 could not audit the items of this build."}
-                else:
-                    found = find_upgrades(
-                        audit,
-                        functools.partial(pob_engine.try_mods, build_xml),
-                        args.slot,
-                    )
-                    upgrades = []
-                    for up in found[: max(1, min(args.limit, 10))]:
-                        spec = dict(up.pop("trade_spec"))
-                        w_spec = dict(up.pop("weighted_trade_spec"))
-                        if args.max_price is not None:
-                            spec["max_price"] = args.max_price
-                            spec["price_currency"] = args.price_currency or "exalted"
-                            w_spec["max_price"] = args.max_price
-                            w_spec["price_currency"] = args.price_currency or "exalted"
-                        link = asyncio.run(build_trade_search_link(spec))
-                        w_link = asyncio.run(build_trade_search_link(w_spec))
-                        up["trade_url"] = None if link.get("unresolved") else link.get("url")
-                        up["weighted_trade_url"] = None if w_link.get("unresolved") else w_link.get("url")
-                        if link.get("unresolved"):
-                            up["trade_unresolved"] = link.get("unresolved")
-                        upgrades.append(up)
-                    out = {"count": len(upgrades), "upgrades": upgrades}
-            finally:
-                pob_engine.shutdown()
-    elif args.cmd == "pob-find-best":
-        from app.live_upgrades import find_best_live_upgrades
-
-        bid = (args.id or "").strip().lower()
-        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
-        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
-            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
-        else:
-            try:
-                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-                out = asyncio.run(
-                    find_best_live_upgrades(
-                        build_xml,
-                        total_budget=args.total_budget,
-                        currency=args.currency,
-                        slot=args.slot,
-                        weights=args.weights,
-                        max_per_item=args.max_per_item,
-                        max_candidates=args.max_candidates,
-                        required_stats=args.require_stats or None,
-                        auto_constraints=not args.no_auto_constraints,
-                    )
-                )
-            finally:
-                pob_engine.shutdown()
-    elif args.cmd == "pob-trade-query":
-        from app.live_upgrades import generate_pob_trade_link
-
-        bid = (args.id or "").strip().lower()
-        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
-        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
-            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
-        else:
-            try:
-                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-                res = asyncio.run(
-                    generate_pob_trade_link(
-                        build_xml,
-                        args.slot,
-                        weights=args.weights,
-                        max_price=args.max_price,
-                        currency=args.currency,
-                        max_level=args.max_level,
-                        instant_buyout_only=not args.include_offline,
-                        required_stats=args.require_stats or None,
-                        auto_constraints=not args.no_auto_constraints,
-                    )
-                )
-                # Omit raw 33-filter query blob from CLI stdout to save LLM tokens
-                res.pop("query", None)
-                out = res
-            finally:
-                pob_engine.shutdown()
+    elif args.cmd in ("pob-upgrades", "pob-find-best", "pob-trade-query"):
+        try:
+            out = asyncio.run(run_market_command(args))
+        finally:
+            pob_engine.shutdown()
     elif args.cmd == "tree-search":
         tree = get_passive_tree()
         if args.class_origin and args.class_origin.strip() and not tree.resolve_start_id(args.class_origin)[0]:
@@ -495,17 +459,7 @@ def main() -> None:
             respec_for_session(args.session, options, args.api) if args.session else respec_for_build(args.build or "", options)
         )
     elif args.cmd == "pob-try":
-        names = ("main_skill", "skill_part", "skill_stages", "config", "gems", "add_passives", "remove_passives", "mods")
-        options = {name: getattr(args, name) for name in names}
-        if args.together or any(options.values()):
-            try:
-                out = what_if(args.id, items=args.items, slots=args.slots, attribute=args.attribute, **options)
-            finally:
-                pob_engine.shutdown()
-        elif args.items:
-            out = try_items(args.id, args.items, slot=args.slots[0] if args.slots else None)
-        else:
-            out = {"ok": False, "error": "bad_request", "message": "Name at least one change, e.g. --gem, --config or --item."}
+        out = run_try_command(args)
     elif args.cmd == "equip-compared":
         out = equip_last_compared(args.session, slot=args.slot, api_base=args.api)
     else:

@@ -50,6 +50,7 @@ from app.pob_parser import (
 from app.passive_respec import MAX_POINTS
 from app.tools.equip_compared import equip_last_compared
 from app.tools.passive_respec_tool import respec_for_build
+from app.tools.pob_try import GEM_FORMAT, MINION_FORMAT, what_if
 from app.tools.trade import EQUIPMENT_FILTERS, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -168,6 +169,7 @@ mcp = _MCPServer(
         "`poe2_import_pob` (PoB2 share codes or pobb.in/pastebin URLs), "
         "`poe2_list_local_pob_builds` + `poe2_import_local_pob` (local desktop PoB2 XMLs, local stdio only), "
         "`poe2_pob_build_section` (raw PoB2 XML of an imported build, part by part), "
+        "`poe2_pob_try` (what a change to an imported build does, calculated by the installed PoB2), "
         "`poe2_search_gems` (every skill and support gem, and the supports that fit a skill, from the installed PoB2) "
         "and `poe2_parse_mobalytics` (mobalytics.gg PoE 2 build guides). "
         "(4) Trade: `poe2_trade_search_link` builds a pathofexile.com/trade2 search URL with filters applied "
@@ -790,6 +792,59 @@ async def poe2_passive_respec(
 ) -> dict[str, Any]:
     options = {"goal": goal, "points": points, "mode": mode, "weapon_set": weapon_set}
     return await asyncio.to_thread(respec_for_build, build, options)
+
+
+@mcp.tool(
+    title="Try Changes on a PoB2 Build",
+    description=(
+        "What a change does to an imported build: the installed Path of Building 2 calculates it before and after, with every given "
+        "change together on a temporary copy.\n"
+        "Use when: the user asks 'what if', or before recommending a gem, passive, item or minion. Never estimate such numbers. "
+        "Call `poe2_import_pob` or `poe2_import_local_pob` first and pass its `pob_xml_path`.\n"
+        "Behavior: Read-only, offline; needs Path of Building 2 on this PC. Returns DPS and EHP `before`/`after`, `tested`, `breaks` "
+        "(resistances, attributes, Spirit) and `warnings`: pass those two on in plain words. `ok: false` has a `message`, with similar "
+        "names for a wrong one. `main_skill` applies to both sides, and so does `config` unless nothing else changes. Never switch on "
+        "a Config condition only for a bigger number."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
+@_reports_errors
+async def poe2_pob_try(
+    build: Annotated[
+        str, Field(min_length=1, description="The `pob_xml_path` an import tool returned, or just its 40-character file name.")
+    ],
+    main_skill: Annotated[str | None, Field(description="Skill to measure, by name or '#<group>'. May be one that `gems` adds.")] = None,
+    skill_part: Annotated[str | None, Field(description="Part of that skill, e.g. its explosion.")] = None,
+    skill_stages: Annotated[int | None, Field(ge=1, description="Stages of that skill.")] = None,
+    config: Annotated[list[str] | None, Field(description="PoB2 Config options, e.g. 'conditionEnemyFrozen=false'.")] = None,
+    gems: Annotated[list[str] | None, Field(description=GEM_FORMAT)] = None,
+    add_passives: Annotated[
+        list[str] | None,
+        Field(description="Names or ids; the way to each is taken too. 'set 2: <name>' takes it for weapon set 2 only."),
+    ] = None,
+    remove_passives: Annotated[list[str] | None, Field(description="Names or ids; passives behind them go too.")] = None,
+    attribute: Annotated[
+        Literal["Strength", "Dexterity", "Intelligence"] | None, Field(description="For travel passives on the way.")
+    ] = None,
+    minions: Annotated[list[str] | None, Field(description=MINION_FORMAT)] = None,
+    items: Annotated[list[str] | None, Field(description="English item texts as copied in the game, worn together.")] = None,
+    slots: Annotated[list[str] | None, Field(description="The slot of each item, in the same order, e.g. 'Ring 2'.")] = None,
+    mods: Annotated[list[str] | None, Field(description="Extra mod lines on the character, e.g. '+50 to maximum Life'.")] = None,
+) -> dict[str, Any]:
+    changes = {
+        "main_skill": main_skill, "skill_part": skill_part, "skill_stages": skill_stages, "config": config, "gems": gems,
+        "add_passives": add_passives, "remove_passives": remove_passives, "minions": minions, "items": items, "mods": mods,
+    }
+    if not any(changes.values()):
+        raise ValueError("Name at least one change, e.g. `gems`, `items` or `config`.")
+
+    def run() -> dict[str, Any]:
+        try:
+            return what_if(build, attribute=attribute, slots=slots, **changes)
+        finally:
+            pob_engine.shutdown()
+
+    return await asyncio.to_thread(run)
 
 
 @mcp.tool(

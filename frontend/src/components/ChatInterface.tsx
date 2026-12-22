@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
 import {
   BookOpen,
   BookmarkCheck,
@@ -72,7 +80,8 @@ import CliQuotaAlert from "./CliQuotaAlert";
 import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
 import SettingsModal from "./SettingsModal";
-import SetupWizardModal, { ONBOARDING_STORAGE_KEY } from "./SetupWizardModal";
+import ModelBadge from "./ModelBadge";
+import SetupWizardModal, { setupNeverSeen } from "./SetupWizardModal";
 import { CliSetting, SUPPORT_URL, checkForUpdates, getAppSettings, registerAutoUpdateOnClose } from "@/lib/settings";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
@@ -355,19 +364,12 @@ export default function ChatInterface() {
   const [overlayLaunching, setOverlayLaunching] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"ai" | "price" | "general">("general");
-  const [returnToSetup, setReturnToSetup] = useState(false);
+  // Closing the settings goes back to the Setup window that opened them
+  const [settingsFromSetup, setSettingsFromSetup] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
-
-  useEffect(() => {
-    try {
-      if (!window.localStorage.getItem(ONBOARDING_STORAGE_KEY)) {
-        setSetupOpen(true);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
+  useEffect(() => setSetupOpen(setupNeverSeen()), []);
+  // Bumped when the Setup window adds a guide, so the build panel reads it
+  const [guideVersion, setGuideVersion] = useState(0);
   const [settingsAtUsage, setSettingsAtUsage] = useState(false);
   const [updateBadge, setUpdateBadge] = useState<"update" | "restart" | null>(null);
   const [activeCli, setActiveCli] = useState<CliSetting | null>(null);
@@ -426,6 +428,8 @@ export default function ChatInterface() {
   const turnIdRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const followChatRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pendingScrollRestoreRef = useRef<{
     scrollHeight: number;
@@ -499,19 +503,16 @@ export default function ChatInterface() {
     })();
   }, []);
 
+  // Follow new messages until the user scrolls up. Measuring the distance here would be too late:
+  // one long message or a comparison card already moves the bottom far away
   useEffect(() => {
-    const container = messagesContainerRef.current;
-    if (!container) return;
-    const distanceFromBottom =
-      container.scrollHeight - container.scrollTop - container.clientHeight;
-    if (distanceFromBottom < 120) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
+    if (followChatRef.current) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   // A chat opens at its latest message
   useLayoutEffect(() => {
     const container = messagesContainerRef.current;
+    followChatRef.current = true;
     if (container) container.scrollTop = container.scrollHeight;
   }, [activeSessionId]);
 
@@ -520,9 +521,19 @@ export default function ChatInterface() {
     [messages, visibleCount]
   );
 
+  // Before the scroll event: the next piece of a streaming answer must not pull the user back down
+  const handleMessagesWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
+    if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) followChatRef.current = false;
+  };
+
   const handleMessagesScroll = () => {
     const container = messagesContainerRef.current;
     if (!container) return;
+    const { scrollTop, scrollHeight, clientHeight } = container;
+    const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+    if (scrollTop < lastScrollTopRef.current && distanceFromBottom > 4) followChatRef.current = false;
+    else if (distanceFromBottom < 120) followChatRef.current = true;
+    lastScrollTopRef.current = scrollTop;
     if (container.scrollTop < 80 && visibleCount < messages.length) {
       pendingScrollRestoreRef.current = {
         scrollHeight: container.scrollHeight,
@@ -771,6 +782,24 @@ export default function ChatInterface() {
     }
   };
 
+  /** Shows a build that was just loaded, and the chat the server made for it. */
+  const showImportedBuild = (parsed: MobalyticsBuild) => {
+    setLoadedBuild(parsed);
+    setBuildStageOpen(true);
+    setActiveVariantIdx(0);
+    setWorkspaceTab("equipment");
+    setAttachedElements([]);
+    if (!parsed.session) return;
+    const s = parsed.session;
+    setActiveSessionId(s.id);
+    setActiveEnvKey(s.env_key || parsed.url);
+    setActiveEnvTitle(s.env_title || parsed.title);
+    setActiveTitle(s.title);
+    setActiveMemory(s.character_memory || EMPTY_MEMORY);
+    setMessages((s.messages || []).map(toUIMessage));
+    setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
+  };
+
   const handleSyncLocalPoB = async () => {
     if (mobaLoading) return;
     const localChanges = loadedBuild?.local_changes?.length ?? 0;
@@ -783,25 +812,7 @@ export default function ChatInterface() {
     setMobaLoading(true);
     setMobaError(null);
     try {
-      const parsed = await syncLocalPoB2Build(activeSessionId);
-      setLoadedBuild(parsed);
-      setBuildStageOpen(true);
-      setActiveVariantIdx(0);
-      setWorkspaceTab("equipment");
-      setAttachedElements([]);
-
-      if (parsed.session) {
-        const s = parsed.session;
-        setActiveSessionId(s.id);
-        setActiveEnvKey(s.env_key || parsed.url);
-        setActiveEnvTitle(s.env_title || parsed.title);
-        setActiveTitle(s.title);
-        setActiveMemory(s.character_memory || EMPTY_MEMORY);
-        setMessages(
-          (s.messages || []).map(toUIMessage)
-        );
-        setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
-      }
+      showImportedBuild(await syncLocalPoB2Build(activeSessionId));
     } catch (err) {
       setMobaError(errorText("err.refresh", err));
     } finally {
@@ -814,47 +825,33 @@ export default function ChatInterface() {
     await importBuild(mobaUrl);
   };
 
-  const importBuildWithError = async (source: string): Promise<{ ok: boolean; error?: string }> => {
-    const clean = source.trim();
-    if (!clean || mobaLoading) return { ok: false, error: "Paste a valid build URL or share code." };
+  /** Loads a build from a link or share code and shows it. Throws when that fails. */
+  const loadBuildFrom = async (source: string): Promise<MobalyticsBuild> => {
+    if (mobaLoading) throw new Error(t("setup.busy"));
     setMobaLoading(true);
     setMobaError(null);
     try {
+      const clean = source.trim();
       const isMobalytics = clean.toLowerCase().includes("mobalytics.gg");
       const parsed = isMobalytics
         ? await parseMobalyticsBuild(clean, activeSessionId)
         : await importPoB2Build(clean, activeSessionId);
-      setLoadedBuild(parsed);
-      setBuildStageOpen(true);
-      setActiveVariantIdx(0);
-      setWorkspaceTab("equipment");
-      setAttachedElements([]);
-
-      // Switch immediately to the new/isolated Environment session returned by backend
-      if (parsed.session) {
-        const s = parsed.session;
-        setActiveSessionId(s.id);
-        setActiveEnvKey(s.env_key || parsed.url);
-        setActiveEnvTitle(s.env_title || parsed.title);
-        setActiveTitle(s.title);
-        setActiveMemory(s.character_memory || EMPTY_MEMORY);
-        setMessages(
-          (s.messages || []).map(toUIMessage)
-        );
-        setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
-      }
-      return { ok: true };
-    } catch (err) {
-      const msg = errorText("err.import", err);
-      setMobaError(msg);
-      return { ok: false, error: msg };
+      showImportedBuild(parsed);
+      return parsed;
     } finally {
       setMobaLoading(false);
     }
   };
 
   const importBuild = async (source: string): Promise<boolean> => {
-    return (await importBuildWithError(source)).ok;
+    if (!source.trim() || mobaLoading) return false;
+    try {
+      await loadBuildFrom(source);
+      return true;
+    } catch (err) {
+      setMobaError(errorText("err.import", err));
+      return false;
+    }
   };
 
   const attachElement = (el: AttachedBuildElement) => {
@@ -1027,6 +1024,7 @@ export default function ChatInterface() {
     };
 
     const nextHistory = [...messages, userMsg];
+    followChatRef.current = true; // show the answer even when the chat was scrolled up
     setMessages([...nextHistory, assistantPlaceholder]);
     if (!onlyElement) {
       setInput("");
@@ -1158,8 +1156,6 @@ export default function ChatInterface() {
   const handleAskAboutItem = (comparison: OverlayComparisonResult) => {
     const { prompt, element } = askAboutComparison(comparison);
     sendMessage(prompt, element);
-    // Show the answer even when the chat was scrolled up
-    window.setTimeout(() => bottomRef.current?.scrollIntoView(), 50);
   };
 
   // Put the start of a question before whatever is already typed
@@ -1282,7 +1278,7 @@ export default function ChatInterface() {
         t("zone.tip") +
         (clientLog.character_name ? `\n${t("common.character")}: ${clientLog.character_name}` : "") +
         (clientLevelIsStale
-          ? `\nClient.txt last logged lvl ${clientLog.character_level} (older than loaded PoB2 build Lv ${loadedBuildLevel}; ignored)`
+          ? `\n${t("setup.log_stale", { log: clientLog.character_level ?? "?", build: loadedBuildLevel })}`
           : "")
       }
     >
@@ -1299,65 +1295,7 @@ export default function ChatInterface() {
 
   const treeClass = loadedBuild?.class_name || activeMemory.class_name || "";
   const treeAscendancy = loadedBuild?.ascendancy || activeMemory.ascendancy || "";
-  const isLocalModel = activeCli?.tier === "local" || activeCli?.provider === "ollama";
-  const activeProviderLabel =
-    activeCli?.options.find((o) => o.id === activeCli.provider)?.label ||
-    activeCli?.provider ||
-    "";
-  const activeModelName = activeCli
-    ? activeCli.models?.[activeCli.provider] ||
-      activeCli.active_models?.[mode] ||
-      activeCli.active_models?.auto ||
-      "default"
-    : "";
-  const activeFallbackLabel = activeCli?.fallback
-    ? activeCli.options.find((o) => o.id === activeCli.fallback)?.label || activeCli.fallback
-    : "None";
-  const localVramLoaded =
-    activeCli?.local_llm && activeCli.local_llm.loaded_count > 0 ? activeCli.local_llm : null;
-  const modelPill = activeCli ? (
-    <button
-      type="button"
-      onClick={() => setSettingsOpen(true)}
-      className={`inline-flex min-w-[62px] max-w-[290px] items-center [@container(max-width:1199px)]:max-w-[170px] gap-1.5 overflow-hidden whitespace-nowrap rounded border px-2 py-1 text-[11px] font-medium transition ${
-        isLocalModel
-          ? "border-emerald-700/60 bg-emerald-950/50 text-emerald-200 hover:border-emerald-500"
-          : "border-[#7a5a1e]/70 bg-[#1c1508] text-[#f3dca4] hover:border-[#dfba78]"
-      }`}
-      title={[
-        `Provider: ${activeProviderLabel} (${isLocalModel ? "Local / free" : "External CLI / subscription or API"})`,
-        `Model: ${activeModelName}`,
-        localVramLoaded
-          ? `Local GPU VRAM loaded: ${localVramLoaded.loaded_models.map((m) => m.name).join(", ")} (${localVramLoaded.vram_gb.toFixed(1)} GB) — open Settings to unload`
-          : activeCli.local_llm?.reachable
-          ? "Local GPU VRAM: unloaded (0 GB)"
-          : "",
-        activeCli.base_url ? `Endpoint: ${activeCli.base_url}` : "",
-        activeCli.context_profile ? `Context profile: ${activeCli.context_profile}` : "",
-        `Fallback: ${activeFallbackLabel}`,
-        "Click to open Settings.",
-      ]
-        .filter(Boolean)
-        .join("\n")}
-      aria-label="Active AI model"
-    >
-      <span
-        className={`h-2 w-2 shrink-0 rounded-full ${
-          isLocalModel ? "bg-emerald-400" : "bg-[#e8c682]"
-        }`}
-      />
-      <span className="shrink-0 font-semibold uppercase tracking-wide">
-        {isLocalModel ? "LOCAL" : "CLI"}
-      </span>
-      <span className="truncate font-mono opacity-90">{activeModelName}</span>
-      {!isLocalModel && localVramLoaded && (
-        <span className="shrink-0 rounded bg-amber-900/70 px-1 text-[10px] font-semibold text-amber-200">
-          VRAM {localVramLoaded.vram_gb.toFixed(1)}G
-        </span>
-      )}
-    </button>
-  ) : null;
-
+  const modelBadge = activeCli && <ModelBadge cli={activeCli} mode={mode} onClick={() => setSettingsOpen(true)} />;
   const shownKeystones =
     (loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0])?.passives?.keystones ?? [];
   const pastedElements = [...attachedElements, ...visibleMessages.flatMap((m) => m.attachedElements ?? [])];
@@ -1708,14 +1646,14 @@ export default function ChatInterface() {
               <button
                 onClick={() => setSetupOpen(true)}
                 className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
-                title="Setup Checklist (PoB2 sync, Client.txt, full build guide, AI model)"
-                aria-label="Setup"
+                title={t("nav.setup_tip")}
+                aria-label={t("nav.setup")}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:1060px)]:inline">Setup</span>
+                <span className="hidden [@container(min-width:1060px)]:inline">{t("nav.setup")}</span>
               </button>
 
-              {modelPill}
+              {modelBadge}
 
               <button
                 onClick={() => setSettingsOpen(true)}
@@ -2103,20 +2041,25 @@ export default function ChatInterface() {
 
                 {workspaceTab === "equipment" ? (
                   <EquipmentPaperdoll
+                    key={`equipment-${guideVersion}`}
                     items={activeVariant.items}
                     swapItems={activeVariant.swap_items}
                     activeWeaponSet={activeVariant.weapon_set}
                     sessionId={activeSessionId}
                     variantIdx={activeVariantIdx}
                     onSelectElement={attachElement}
+                    hasProgress={loadedBuild.url?.startsWith("pob2-local://")}
                   />
                 ) : (
                   <SkillsGrid
+                    key={`skills-${guideVersion}`}
                     sessionId={activeSessionId}
                     variantIdx={activeVariantIdx}
                     skills={activeVariant.skills}
                     gemRequirements={activeVariant.gem_requirements}
                     onSelectElement={attachElement}
+                    canTrySupports={Boolean(loadedBuildId)}
+                    onAskAI={prefillInput}
                   />
                 )}
 
@@ -2273,13 +2216,13 @@ export default function ChatInterface() {
                   <button
                     onClick={() => setSetupOpen(true)}
                     className="inline-flex items-center gap-1 rounded border border-[#5c4527]/70 bg-[#18110a] px-2 py-1 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
-                    title="Setup Checklist (PoB2 sync, Client.txt, full build guide, AI model)"
-                    aria-label="Setup"
+                    title={t("nav.setup_tip")}
+                    aria-label={t("nav.setup")}
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    <span className="hidden lg:inline">Setup</span>
+                    <span className="hidden lg:inline">{t("nav.setup")}</span>
                   </button>
-                  {modelPill}
+                  {modelBadge}
                   <button
                     onClick={() => setSettingsOpen(true)}
                     className="relative inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2 py-1 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
@@ -2329,6 +2272,7 @@ export default function ChatInterface() {
         <div
           ref={messagesContainerRef}
           onScroll={handleMessagesScroll}
+          onWheel={handleMessagesWheel}
           className="flex-1 overflow-y-auto px-4 py-4"
         >
           <div className={`${buildStageOpen ? "" : "mx-auto max-w-3xl"} space-y-5`}>
@@ -2601,23 +2545,10 @@ export default function ChatInterface() {
               onCompareItem={() => setItemModalOpen(true)}
               onUndo={handleUndoLocalChanges}
               onPrefill={prefillInput}
+              onAsk={(question) => void sendMessage(question)}
               onRespec={() => {
                 setBuildStageOpen(true);
                 setWorkspaceTab("tree");
-              }}
-              onSuggestUpgrades={({ amount: rawAmount, currency }) => {
-                // Only a positive number is a budget; "0", "-5" or "abc" used to reach the tools as-is.
-                const total = Number(rawAmount);
-                const amount = Number.isFinite(total) && total > 0 ? String(total) : "";
-                // 40% per-slot cap, same as the backend. It used to be floored at 1, which gave a
-                // 0.5 div budget a 1 div per-slot cap (more than the whole budget).
-                const cap = amount ? Math.max(0.01, Math.round(total * 0.4 * 100) / 100) : null;
-                const budgetLine = amount
-                  ? `Total budget: ${amount} ${currency} (~${cap} ${currency}/slot cap so you don't splurge on 1 item). Step 1: call \`pob-upgrades --id <id> --limit 3\` ONCE. Step 2: pick the top 1-2 weakest slots (prioritizing guide drift / Spirit / Res issues) and call \`pob-find-best --id <id> --total-budget ${amount} --currency ${currency} --slot "<slot>" --weights "..."\` (automatic Spirit/Res floor protection is ON; add \`--require-stat\` only if needed). If Live price check is OFF, call \`pob-trade-query --id <id> --slot "<slot>" --weights "..." --max-price ${cap} --currency ${currency}\` instead.`
-                  : "Total budget: not set. Call `pob-upgrades --id <id> --limit 3` ONCE, then call `pob-trade-query` for the top 1-2 slots (automatic Spirit/Res protection is ON).";
-                void sendMessage(
-                  `Suggest the highest-impact upgrades using context already loaded. ${budgetLine} Keep tool calls tight (2-3 max — do NOT call read_file or passive searches unless needed). Reply with a concise ranked plan + direct buy links + 1-line Spirit/Res fix.`
-                );
               }}
             >
               <CliQuotaAlert
@@ -2871,50 +2802,31 @@ export default function ChatInterface() {
 
       <SettingsModal
         isOpen={settingsOpen}
-        initialSection={settingsSection}
-        returnLabel={returnToSetup ? "Back to Setup" : undefined}
         showUsage={settingsAtUsage}
+        fromSetup={settingsFromSetup}
         onClose={() => {
           setSettingsOpen(false);
           setSettingsAtUsage(false);
-          setSettingsSection("general");
-          if (returnToSetup) {
-            setReturnToSetup(false);
-            setSetupOpen(true);
-          }
+          setSettingsFromSetup(false);
+          if (settingsFromSetup) setSetupOpen(true);
         }}
       />
 
-      <SetupWizardModal
-        isOpen={setupOpen}
-        sessionId={activeSessionId}
-        onClose={() => setSetupOpen(false)}
-        onBuildSynced={(parsed) => {
-          setLoadedBuild(parsed);
-          setBuildStageOpen(true);
-          setActiveVariantIdx(0);
-          setWorkspaceTab("equipment");
-          setAttachedElements([]);
-          if (parsed.session) {
-            const s = parsed.session;
-            setActiveSessionId(s.id);
-            setActiveEnvKey(s.env_key || parsed.url);
-            setActiveEnvTitle(s.env_title || parsed.title);
-            setActiveTitle(s.title);
-            setActiveMemory(s.character_memory || EMPTY_MEMORY);
-            setMessages((s.messages || []).map(toUIMessage));
-            setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
-          }
-        }}
-        onImportUrlOrCode={(source) => importBuildWithError(source)}
-        onOpenSettings={(section) => {
-          setSetupOpen(false);
-          setSettingsSection(section || "ai");
-          setReturnToSetup(true);
-          setSettingsOpen(true);
-        }}
-        onStartFreshChat={() => handleNewSessionInEnv(activeEnvKey, activeEnvTitle)}
-      />
+      {setupOpen && (
+        <SetupWizardModal
+          sessionId={activeSessionId}
+          onClose={() => setSetupOpen(false)}
+          onBuildLoaded={showImportedBuild}
+          onGuideAdded={() => setGuideVersion((n) => n + 1)}
+          onImport={loadBuildFrom}
+          onOpenSettings={() => {
+            setSetupOpen(false);
+            setSettingsFromSetup(true);
+            setSettingsOpen(true);
+          }}
+          onStartFreshChat={() => handleNewSessionInEnv(activeEnvKey, activeEnvTitle)}
+        />
+      )}
 
       <BuildMemoryModal
         isOpen={memoryModalOpen}

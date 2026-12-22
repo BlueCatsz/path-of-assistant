@@ -15,6 +15,7 @@ from app.item_ratings import RANGE, SKIP_TYPES, best_first, mod_families, requir
 TryMods = Callable[[str, list[list[str]]], "list[dict[str, Any] | None] | None"]
 
 RESIST_CAP = 75
+ELEMENTAL_RESISTANCES = (("FireResist", "Fire"), ("ColdResist", "Cold"), ("LightningResist", "Lightning"))
 _RESISTS = (("FireResist", 0.3), ("ColdResist", 0.3), ("LightningResist", 0.3), ("ChaosResist", 0.15))
 _MOVE_SPEED_WEIGHT = 1.0
 # A target a player can really find: four good mods, one tier below the best they can wear
@@ -158,36 +159,14 @@ def trade_spec(item_type: str, mods: list[dict[str, Any]], level: int) -> dict[s
     return {"category": item_type, "rarity": "nonunique", "max_level": level, "stats": stats}
 
 
-def weighted_trade_spec(item_type: str, mods: list[dict[str, Any]], level: int) -> dict[str, Any]:
-    """PoB2-style Weighted Sum trade search: any strong combination of high-gain mods ranks first."""
-    stats: list[dict[str, Any]] = []
-    seen_texts: set[str] = set()
-    for mod in mods[:_TARGET_MODS]:
-        weight = max(1.0, round(float(mod.get("gain") or 1.0), 2))
-        for line in mod["lines"]:
-            template = RANGE.sub(lambda m: m[1] + str(min((m[2], m[3]), key=lambda v: abs(float(v)))), line)
-            if template in seen_texts:
-                continue
-            seen_texts.add(template)
-            stats.append({"text": template, "weight": weight})
-    return {
-        "category": item_type,
-        "rarity": "nonunique",
-        "max_level": level,
-        "stat_mode": "weight",
-        "sort_by_weight": True,
-        "stats": stats,
-    }
-
-
-def _res_cap_warnings(base: dict[str, Any], stats: dict[str, Any]) -> list[str]:
+def res_cap_warnings(base: dict[str, Any], stats: dict[str, Any]) -> list[str]:
     """Flag elemental resistances that drop below the 75% cap after swapping this slot."""
     warnings: list[str] = []
-    for key, label in (("FireResist", "Fire"), ("ColdResist", "Cold"), ("LightningResist", "Lightning")):
+    for key, label in ELEMENTAL_RESISTANCES:
         now = round(float(base.get(key) or 0))
         then = round(float(stats.get(key) or 0))
         if then < RESIST_CAP and then < now and not res_ignored(stats, key):
-            warnings.append(f"{label} Res drops below cap: {now}% -> {then}% (needs +{RESIST_CAP - then}%)")
+            warnings.append(f"{label} Res drops below cap ({now}% -> {then}%)")
     return warnings
 
 
@@ -227,9 +206,8 @@ def find_upgrades(audit: dict[str, Any], try_mods: TryMods, only: str | None = N
             "gain": round(gain, 1),
             "mods": [{"type": m["type"], "lines": m["lines"], "gain": m["gain"]} for m in mods],
             "compare": _compare(base, stats, dps_stat),
-            "res_warnings": _res_cap_warnings(base, stats),
+            "res_warnings": res_cap_warnings(base, stats),
             "advice": _advice(level, best_now, later),
             "trade_spec": trade_spec(item_type, mods, level),
-            "weighted_trade_spec": weighted_trade_spec(item_type, mods, level),
         })
     return sorted(out, key=lambda u: -u["gain"])

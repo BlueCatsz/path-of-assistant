@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 
 from app.config import CliProvider, get_settings
-from app.local_llm import get_local_llm_status, unload_local_llm_models
+from app.local_llm import get_local_llm_status, is_local_llm_reachable, unload_local_llm_models
 from app.tools import trade_price
 
 router = APIRouter()
@@ -102,8 +102,6 @@ def _cli_installed(provider: str) -> bool:
     if shutil.which(settings.cli_bin_for(provider)):
         return True
     if provider == "ollama":
-        from app.local_llm import is_local_llm_reachable
-
         return is_local_llm_reachable(settings.ollama_base_url)
     return False
 

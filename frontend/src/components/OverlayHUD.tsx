@@ -22,7 +22,6 @@ import {
   Swords,
   Undo2,
   Unlock,
-  X,
 } from "lucide-react";
 import {
   AttachedBuildElement,
@@ -52,6 +51,8 @@ import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
 import { errorText, serverText, translate } from "@/lib/translate";
 import { useKeptScroll } from "@/lib/useKeptScroll";
 import MarkdownRenderer from "./MarkdownRenderer";
+import MiniVerdict from "./MiniVerdict";
+import RecentItems from "./RecentItems";
 
 type OverlayMode = "mini" | "compare" | "drawer";
 type DrawerTab = "compare" | "chat" | "build";
@@ -78,6 +79,8 @@ interface PyWebViewBridge {
   pause_hotkey?: (paused: boolean) => Promise<unknown>;
   hide_overlay?: () => Promise<unknown>;
   close_overlay?: () => Promise<unknown>;
+  // Only where the desktop owns the key (Linux): opens its own shortcut window
+  change_hotkey?: () => Promise<unknown>;
 }
 
 interface HotkeyResult {
@@ -105,6 +108,8 @@ function fmtCompact(val: number | null | undefined): string {
   return Math.round(val).toLocaleString();
 }
 
+const MINI_VERDICT_MS = 30_000;
+
 export default function OverlayHUD() {
   const { t, ts } = useI18n();
   const [isNative, setIsNative] = useState(false);
@@ -118,6 +123,7 @@ export default function OverlayHUD() {
   const [clientLog, setClientLog] = useState<ClientLogState | null>(null);
   const [prefs, setPrefs] = useState<OverlayPreferences>({
     auto_compare_clipboard: true,
+    compare_in_bar: false,
     auto_hide_outside_poe2: false,
     opacity: 0.94,
     click_through: false,
@@ -133,6 +139,7 @@ export default function OverlayHUD() {
   const [pendingTimedOut, setPendingTimedOut] = useState<boolean>(false);
   // Counts fresh comparisons, so copying the same item again restarts the pending wait
   const [compareSeq, setCompareSeq] = useState<number>(0);
+  const [showVerdict, setShowVerdict] = useState<boolean>(false);
 
   // "Equipped": the compared item goes into the session build as a local change
   const [isEquipping, setIsEquipping] = useState<boolean>(false);
@@ -227,6 +234,11 @@ export default function OverlayHUD() {
   }, [isNative]);
 
   const startKeyCapture = useCallback(() => {
+    const desktopOwnsKey = getBridge()?.change_hotkey;
+    if (desktopOwnsKey) {
+      desktopOwnsKey().catch(() => {});
+      return;
+    }
     setIsCapturingKey(true);
     getBridge()?.pause_hotkey?.(true).catch(() => {});
   }, []);
@@ -386,6 +398,14 @@ export default function OverlayHUD() {
     };
   }, [comparisonRaw, compareSeq, pendingTimeoutS, resyncComparison]);
 
+  // The mini bar shows a fresh result for a while, then the zone again
+  useEffect(() => {
+    if (!compareSeq) return;
+    setShowVerdict(true);
+    const timer = window.setTimeout(() => setShowVerdict(false), MINI_VERDICT_MS);
+    return () => window.clearTimeout(timer);
+  }, [compareSeq]);
+
   // Live SSE subscription for clipboard item compares, Client.txt zone/level updates, and global hotkeys
   useEffect(() => {
     const es = new EventSource(getOverlayEventsUrl());
@@ -431,7 +451,9 @@ export default function OverlayHUD() {
           setEquipError("");
           setAttachCompared(true);
           setDrawerTab("compare");
-          setModeState((prev) => (prev === "drawer" ? "drawer" : "compare"));
+          setModeState((prev) =>
+            prev === "drawer" || prefsRef.current.compare_in_bar ? prev : "compare"
+          );
         } else if (msg.type === "overlay_command" && msg.payload?.command) {
           applyOverlayCommand(msg.payload.command as string, msg.payload.payload);
         }
@@ -658,6 +680,7 @@ export default function OverlayHUD() {
         ...(patch.auto_compare_clipboard !== undefined
           ? { auto_compare_clipboard: patch.auto_compare_clipboard }
           : {}),
+        ...(patch.compare_in_bar !== undefined ? { compare_in_bar: patch.compare_in_bar } : {}),
         ...(patch.auto_hide_outside_poe2 !== undefined
           ? { auto_hide_outside_poe2: patch.auto_hide_outside_poe2 }
           : {}),
@@ -830,6 +853,9 @@ export default function OverlayHUD() {
     sendOverlayPrompt(askAboutComparison(comparison).prompt, true);
   }, [comparison, sendOverlayPrompt, setMode]);
 
+  const compareTabRef = useRef<HTMLDivElement | null>(null);
+  const recentVersion = useMemo(() => ({ build: state?.build, compareSeq }), [state?.build, compareSeq]);
+
   const pobOff = state?.build?.pob_stats?.offence;
   const pobDef = state?.build?.pob_stats?.defence;
   const pobRes = state?.build?.pob_stats?.resistances;
@@ -913,6 +939,7 @@ export default function OverlayHUD() {
   // RENDER MODE 1: ULTRA-COMPACT MINI FLOATING HUD PILL (340 x 38)
   // =========================================================================
   if (mode === "mini") {
+    const verdict = showVerdict && prefs.compare_in_bar ? comparison : null;
     return (
       <div
         className={`flex h-screen w-screen items-center justify-between gap-1.5 overflow-hidden border px-2 select-none ${
@@ -921,10 +948,14 @@ export default function OverlayHUD() {
             : "border-[#543427] bg-[#0b0607]/95"
         }`}
       >
-        {/* Draggable handle + Zone / DPS */}
-        <div className="pywebview-drag-region flex min-w-0 flex-1 cursor-grab items-center gap-1.5 active:cursor-grabbing">
+        {/* Draggable handle + Zone / DPS, or the item compared just now */}
+        <div
+          className={`pywebview-drag-region flex min-w-0 cursor-grab items-center gap-1.5 active:cursor-grabbing ${
+            verdict ? "shrink-0" : "flex-1"
+          }`}
+        >
           <GripVertical className="h-3 w-3 shrink-0 text-[#8a7066]" />
-          {clientLog?.zone ? (
+          {verdict ? null : clientLog?.zone ? (
             <span className="flex min-w-0 items-center gap-1 truncate text-[11px] font-medium text-[#f2e8dc]">
               <MapPin className="h-2.5 w-2.5 shrink-0 text-[#dfba78]" />
               <span className="truncate">{clientLog.zone}</span>
@@ -939,12 +970,13 @@ export default function OverlayHUD() {
               PoA HUD
             </span>
           )}
-          {pobOff?.dps ? (
+          {pobOff?.dps && !verdict ? (
             <span className="shrink-0 font-mono text-[10.5px] font-semibold text-[#f3cf88]">
               · {fmtCompact(pobOff.dps)}
             </span>
           ) : null}
         </div>
+        {verdict && <MiniVerdict comparison={verdict} onOpen={() => setMode("compare")} />}
 
         {/* Compact Controls */}
         <div className="flex shrink-0 items-center gap-1">
@@ -958,14 +990,16 @@ export default function OverlayHUD() {
             </span>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={handleClipboardButton}
-                title={t("overlay.compare_clip")}
-                className="flex items-center gap-1 rounded border border-[#3a2224] bg-[#160c0d] px-1.5 py-0.5 text-[10.5px] font-medium text-[#dfba78] transition hover:border-[#dfba78]/70 hover:bg-[#221214]"
-              >
-                <Swords className="h-2.5 w-2.5" />
-              </button>
+              {!verdict && (
+                <button
+                  type="button"
+                  onClick={handleClipboardButton}
+                  title={t("overlay.compare_clip")}
+                  className="flex items-center gap-1 rounded border border-[#3a2224] bg-[#160c0d] px-1.5 py-0.5 text-[10.5px] font-medium text-[#dfba78] transition hover:border-[#dfba78]/70 hover:bg-[#221214]"
+                >
+                  <Swords className="h-2.5 w-2.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setMode("drawer")}
@@ -973,7 +1007,7 @@ export default function OverlayHUD() {
                 className="flex items-center gap-1 rounded border border-[#a83234] bg-[#8e2527] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#fff7ef] transition hover:bg-[#a92e30]"
               >
                 <PanelRightOpen className="h-2.5 w-2.5" />
-                <span className="font-mono text-[10px]">{drawerKey}</span>
+                {!verdict && <span className="font-mono text-[10px]">{drawerKey}</span>}
               </button>
               <button
                 type="button"
@@ -983,16 +1017,6 @@ export default function OverlayHUD() {
               >
                 <Unlock className="h-3 w-3" />
               </button>
-              {isNative && (
-                <button
-                  type="button"
-                  onClick={() => getBridge()?.close_overlay?.()}
-                  title={t("overlay.quit")}
-                  className="rounded p-0.5 text-[#998680] hover:text-rose-300"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
             </>
           )}
         </div>
@@ -1074,16 +1098,6 @@ export default function OverlayHUD() {
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
-            {isNative && (
-              <button
-                type="button"
-                onClick={() => getBridge()?.close_overlay?.()}
-                title={t("overlay.quit")}
-                className="rounded p-1 text-[#9a8680] hover:bg-rose-500/20 hover:text-rose-300"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
           </div>
         </div>
 
@@ -1136,16 +1150,6 @@ export default function OverlayHUD() {
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
-          {isNative && (
-            <button
-              type="button"
-              onClick={() => getBridge()?.close_overlay?.()}
-              title={t("overlay.quit")}
-              className="rounded p-1 text-[#9a8680] hover:bg-rose-500/20 hover:text-rose-300"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -1217,7 +1221,7 @@ export default function OverlayHUD() {
 
       {/* TAB 1: ITEM COMPARE */}
       {drawerTab === "compare" && (
-        <div className="flex-1 space-y-3 overflow-y-auto p-3">
+        <div ref={compareTabRef} className="flex-1 space-y-3 overflow-y-auto p-3">
           {renderComparisonCard()}
 
           {compareError && (
@@ -1225,6 +1229,20 @@ export default function OverlayHUD() {
               {compareError}
             </div>
           )}
+
+          <RecentItems
+            sessionId={selectedSessionId}
+            version={recentVersion}
+            onPick={(raw) => {
+              handleManualCompare(raw);
+              compareTabRef.current?.scrollTo({ top: 0 }); // the card is above the list
+            }}
+            onAskAI={(question) => {
+              setDrawerTab("chat");
+              sendOverlayPrompt(question, false);
+            }}
+            askAIDisabled={isStreaming}
+          />
 
           <div className="rounded-lg border border-[#2c191b] bg-[#100809] p-2.5">
             <div className="mb-1.5 flex items-center justify-between">
@@ -1565,6 +1583,16 @@ export default function OverlayHUD() {
             </label>
 
             <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span className="text-[#d6c9bf]">{t("overlay.bar_only")}</span>
+              <input
+                type="checkbox"
+                checked={prefs.compare_in_bar}
+                onChange={(e) => updatePref({ compare_in_bar: e.target.checked })}
+                className="accent-[#dfba78]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center justify-between gap-2">
               <span className="text-[#d6c9bf]">{t("overlay.auto_hide")}</span>
               <input
                 type="checkbox"
@@ -1608,7 +1636,7 @@ export default function OverlayHUD() {
                   >
                     {isCapturingKey ? t("overlay.press_key") : drawerKey}
                   </button>
-                  {drawerKey !== '"' && !isCapturingKey && (
+                  {drawerKey !== '"' && !isCapturingKey && !getBridge()?.change_hotkey && (
                     <button
                       type="button"
                       onClick={resetDrawerKey}
@@ -1631,9 +1659,6 @@ export default function OverlayHUD() {
               </div>
               <div className="rounded border border-[#291719] bg-[#0b0607] px-2 py-1">
                 <strong className="text-[#dfba78]">Esc</strong> {t("overlay.mini_hud")}
-              </div>
-              <div className="rounded border border-[#291719] bg-[#0b0607] px-2 py-1">
-                <strong className="text-[#dfba78]">×</strong> {t("overlay.quit")}
               </div>
             </div>
 

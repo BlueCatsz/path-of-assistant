@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 from unittest.mock import patch
 
 import httpx
@@ -11,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app import agent, app_settings, cli_models, local_llm, passive_respec
+from app import agent, app_settings, cli_models, local_llm, local_llm_tools, passive_respec
 from app.config import Settings
 from app.tools import trade_price
 
@@ -313,7 +314,7 @@ def test_app_settings_allows_ollama_when_reachable_without_binary(monkeypatch, t
     cli = Settings(_env_file=None, cli_provider="agy", ollama_base_url="http://127.0.0.1:8080/v1")
     monkeypatch.setattr(app_settings, "get_settings", lambda: cli)
     monkeypatch.setattr(app_settings.shutil, "which", lambda name: None if name == "ollama" else name)
-    monkeypatch.setattr(local_llm, "is_local_llm_reachable", lambda url: url == "http://127.0.0.1:8080/v1")
+    monkeypatch.setattr(app_settings, "is_local_llm_reachable", lambda url: url == "http://127.0.0.1:8080/v1")
 
     app = FastAPI()
     app.include_router(app_settings.router)
@@ -492,8 +493,8 @@ async def test_local_respec_tool_measures_and_hands_the_plan_to_the_chat(monkeyp
         asked.update(options, xml=xml)
         return {"ok": True, "remove": [], "add": [{"id": "1"}]}
 
-    monkeypatch.setattr("app.pob_details.stored_build_xml", lambda bid: ("<x/>", None) if bid == build_id else ("", {"error": "no"}))
-    monkeypatch.setattr(local_llm, "passive_respec", fake_respec)
+    monkeypatch.setattr(local_llm_tools, "stored_build_xml", lambda bid: ("<x/>", None) if bid == build_id else ("", {"error": "no"}))
+    monkeypatch.setattr(local_llm_tools, "passive_respec", fake_respec)
     assert "poe2_passive_respec" in {t["function"]["name"] for t in local_llm.get_local_llm_tools()}
     result = await local_llm.dispatch_local_tool(
         "poe2_passive_respec", {"build_id": build_id, "mode": "next", "goal": "bogus", "points": 99}
@@ -527,8 +528,293 @@ def test_local_provider_shows_its_respec_plan_and_never_sees_the_shell_command(m
 
     monkeypatch.setattr(agent, "session_store", store)
     monkeypatch.setattr(agent, "get_settings", lambda: Settings(_env_file=None, cli_provider="ollama"))
-    monkeypatch.setattr(local_llm, "is_local_llm_reachable", lambda *a, **k: True)
+    monkeypatch.setattr(agent, "is_local_llm_reachable", lambda *a, **k: True)
     monkeypatch.setattr(agent, "_run_cli_turn", cli_turn)
     events = asyncio.run(run())
     assert [e["plan"] for e in events if e["type"] == "passive_plan"] == [plan]
     assert "poe2_passive_respec" in seen[0] and "passive-respec --session" not in seen[0]
+
+
+def test_native_ollama_keeps_every_tool_call_across_chunks(monkeypatch):
+    """Native Ollama may split calls across chunks; a later chunk must not overwrite an earlier call."""
+    recorded: list[dict] = []
+    responses = [
+        _FakeStreamResponse(
+            200,
+            [
+                json.dumps({"message": {"content": "", "tool_calls": [
+                    {"function": {"name": "poe2_tree_search", "arguments": {"query": "A"}}},
+                    {"function": {"name": "poe2_tree_search", "arguments": {"query": "B"}}},
+                ]}, "done": False}),
+                json.dumps({"message": {"content": "", "tool_calls": [
+                    {"function": {"name": "poe2_tree_search", "arguments": {"query": "C"}}},
+                ]}, "done": False}),
+                json.dumps({"done": True}),
+            ],
+        ),
+        _FakeStreamResponse(200, [json.dumps({"message": {"content": "Done."}, "done": False}), json.dumps({"done": True})]),
+    ]
+    monkeypatch.setattr(local_llm.httpx, "AsyncClient", lambda **kw: _FakeAsyncClient(responses, recorded, **kw))
+    queries: list[str] = []
+
+    async def fake_dispatch(name, args):
+        queries.append(args.get("query"))
+        return {"ok": True}
+
+    monkeypatch.setattr(local_llm, "dispatch_local_tool", fake_dispatch)
+
+    async def _run():
+        return [
+            ev
+            async for ev in local_llm.run_ollama_turn(
+                "http://127.0.0.1:11434/v1",
+                model="qwen2.5-coder:14b",
+                messages=[{"role": "user", "content": "hi"}],
+                use_native_ollama=True,
+            )
+        ]
+
+    events = asyncio.run(_run())
+    assert sorted(queries) == ["A", "B", "C"]
+    # The assistant turn echoed back to Ollama carries the calls (arguments as objects).
+    history = recorded[1]["messages"]
+    assistant = next(m for m in history if m["role"] == "assistant")
+    assert [c["function"]["arguments"]["query"] for c in assistant["tool_calls"]] == ["A", "B", "C"]
+    assert all(m.get("tool_name") == "poe2_tree_search" for m in history if m["role"] == "tool")
+    assert events[-1]["type"] == "_turn_result"
+
+
+def test_extract_text_tool_calls_accepts_string_args_parameters_and_function_wrapper():
+    allowed = {"poe2_tree_search"}
+    as_string = local_llm._extract_text_tool_calls(
+        '{"name": "poe2_tree_search", "arguments": "{\\"query\\": \\"Acrobatics\\"}"}', allowed
+    )
+    assert json.loads(as_string[0]["function"]["arguments"]) == {"query": "Acrobatics"}
+
+    as_parameters = local_llm._extract_text_tool_calls(
+        '{"name": "poe2_tree_search", "parameters": {"query": "Iron Reflexes"}}', allowed
+    )
+    assert json.loads(as_parameters[0]["function"]["arguments"]) == {"query": "Iron Reflexes"}
+
+    wrapped = local_llm._extract_text_tool_calls(
+        '{"function": {"name": "poe2_tree_search", "arguments": {"query": "X"}}}', allowed
+    )
+    assert wrapped and wrapped[0]["function"]["name"] == "poe2_tree_search"
+
+    assert local_llm._extract_text_tool_calls('{"name": "poe2_tree_search", "arguments": "not json"}', allowed) == []
+
+
+def test_inline_code_reply_is_not_buffered_like_a_tool_call():
+    assert local_llm._could_be_text_tool_call("`") is True
+    assert local_llm._could_be_text_tool_call("``") is True
+    assert local_llm._could_be_text_tool_call("```json\n{") is True
+    assert local_llm._could_be_text_tool_call("`Frost Bomb` is your best") is False
+
+
+def test_local_llm_status_tolerates_malformed_sizes(monkeypatch):
+    class _Resp:
+        status_code = 200
+
+        def json(self):
+            return {"models": [{"name": "qwen", "size_vram": "n/a", "size": 4.5e9}]}
+
+    class _Client:
+        def __init__(self, **_kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *_a): return False
+        def get(self, _url): return _Resp()
+
+    monkeypatch.setattr(local_llm.httpx, "Client", _Client)
+    status = local_llm.get_local_llm_status("http://127.0.0.1:11434/v1")
+    assert status["reachable"] is True
+    assert status["loaded_models"][0]["size_vram_bytes"] == 0
+    assert status["loaded_models"][0]["size_bytes"] == 4_500_000_000
+
+
+def _feed(deltas: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """Accumulate deltas the same way run_ollama_turn does."""
+    acc_all: dict[int, dict[str, Any]] = {}
+    for tc in deltas:
+        idx = local_llm._tool_call_index(tc, acc_all)
+        acc = acc_all.setdefault(idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+        if tc.get("id"):
+            acc["id"] = tc["id"]
+        fn = tc.get("function") or {}
+        if fn.get("name") and acc["function"]["name"] != fn["name"]:
+            acc["function"]["name"] += fn["name"]
+        if fn.get("arguments"):
+            acc["function"]["arguments"] += fn["arguments"]
+    return acc_all
+
+
+def test_repeated_name_on_every_fragment_stays_one_call():
+    acc = _feed(
+        [
+            {"function": {"name": "poe2_wiki_search", "arguments": '{"query": '}},
+            {"function": {"name": "poe2_wiki_search", "arguments": '"Spirit"}'}},
+        ]
+    )
+    assert len(acc) == 1
+    assert acc[0]["function"]["name"] == "poe2_wiki_search"
+    assert json.loads(acc[0]["function"]["arguments"]) == {"query": "Spirit"}
+
+
+def test_same_tool_twice_as_whole_calls_stays_two_calls():
+    acc = _feed(
+        [
+            {"function": {"name": "poe2_wiki_search", "arguments": '{"query": "Spirit"}'}},
+            {"function": {"name": "poe2_wiki_search", "arguments": '{"query": "Armour"}'}},
+        ]
+    )
+    assert [json.loads(c["function"]["arguments"])["query"] for c in acc.values()] == ["Spirit", "Armour"]
+
+
+def test_same_id_on_fragments_stays_one_call():
+    acc = _feed(
+        [
+            {"id": "c1", "function": {"name": "poe2_tree_search", "arguments": '{"q'}},
+            {"id": "c1", "function": {"name": "poe2_tree_search", "arguments": 'uery": "Hub"}'}},
+        ]
+    )
+    assert len(acc) == 1
+    assert acc[0]["function"]["name"] == "poe2_tree_search"
+
+
+def test_settings_endpoint_reports_local_and_cloud_tiers(monkeypatch):
+    app = FastAPI()
+    app.include_router(app_settings.router)
+    client = TestClient(app)
+
+    local_cfg = Settings(
+        _env_file=None,
+        cli_provider="ollama",
+        ollama_base_url="http://127.0.0.1:11434/v1",
+        ollama_auto_model="qwen2.5-coder:14b",
+        context_profile="compact",
+    )
+    monkeypatch.setattr(app_settings, "get_settings", lambda: local_cfg)
+    monkeypatch.setattr(app_settings.shutil, "which", lambda name: name)
+    cli_local = client.get("/api/settings").json()["cli"]
+    assert cli_local["tier"] == "local"
+    assert cli_local["active_models"]["auto"] == "qwen2.5-coder:14b"
+    assert cli_local["base_url"] == "http://127.0.0.1:11434/v1"
+    assert cli_local["context_profile"] == "compact"
+
+    cloud_cfg = Settings(_env_file=None, cli_provider="agy")
+    monkeypatch.setattr(app_settings, "get_settings", lambda: cloud_cfg)
+    cli_cloud = client.get("/api/settings").json()["cli"]
+    assert cli_cloud["tier"] == "cloud_cli"
+    assert cli_cloud["base_url"] == ""
+    assert cli_cloud["active_models"]["auto"] == cloud_cfg.agy_auto_model
+
+
+def test_ollama_drops_poisoned_json_prior_turns_and_compacts_skill_prose():
+    from app import pob_details
+
+    history = [
+        {"role": "user", "content": "rate my build"},
+        {"role": "assistant", "content": '{"name": "poe2_wiki_search", "arguments": {"query": "test"}}'},
+        {"role": "assistant", "content": '```json\n{"name": "poe2_tree_search", "arguments": {}}\n```'},
+        {"role": "assistant", "content": "Your Fire Resistance is 72%."},
+        {"role": "user", "content": "What next?"},
+    ]
+    msgs = agent._build_ollama_messages(history, sources_mode="wiki_only")
+    assistant_msgs = [m["content"] for m in msgs if m["role"] == "assistant"]
+    assert assistant_msgs == ["Your Fire Resistance is 72%."]
+
+    skill_details = [
+        {
+            "main": True,
+            "enabled": True,
+            "stats": {"CombinedDPS": 12701.7, "ManaCost": 24},
+            "gems": [
+                {
+                    "name": "Crossbow Shot",
+                    "level": 20,
+                    "quality": 20,
+                    "description": "Fires a bolt from your crossbow dealing massive physical damage. " * 20,
+                    "effects": ["Deals 180% Attack Damage"],
+                }
+            ],
+        }
+    ]
+    on_demand: list[str] = []
+    compact_lines = "\n".join(pob_details._skills(skill_details, on_demand))
+    full_lines = "\n".join(pob_details._skills(skill_details))
+    assert "Crossbow Shot" in compact_lines
+    assert "CombinedDPS=12701.7" in compact_lines
+    assert "Deals 180% Attack Damage" in compact_lines
+    assert "Fires a bolt" not in compact_lines
+    assert any("prose descriptions" in entry for entry in on_demand)
+    assert len(compact_lines) < len(full_lines) // 2
+
+
+def test_local_llm_vram_status_unload_and_auto_unload_on_switch(monkeypatch):
+    from app import local_llm
+
+    calls: list[tuple[str, str, dict | None]] = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def get(self, url: str):
+            calls.append(("GET", url, None))
+            return FakeResp(
+                200,
+                {
+                    "models": [
+                        {
+                            "name": "qwen2.5-coder:14b",
+                            "size": 9 * 1024**3,
+                            "size_vram": int(9.0 * 1024**3),
+                            "expires_at": "2026-12-20T20:00:00Z",
+                        }
+                    ]
+                },
+            )
+
+        def post(self, url: str, json: dict | None = None):
+            calls.append(("POST", url, json))
+            return FakeResp(200, {"done": True})
+
+    monkeypatch.setattr(local_llm.httpx, "Client", FakeClient)
+    status = local_llm.get_local_llm_status("http://127.0.0.1:11434/v1")
+    assert status["reachable"] is True
+    assert status["loaded_count"] == 1
+    assert status["vram_gb"] == 9.0
+    assert status["loaded_models"][0]["name"] == "qwen2.5-coder:14b"
+
+    unloaded = local_llm.unload_local_llm_models("http://127.0.0.1:11434/v1")
+    assert unloaded["unloaded"] == ["qwen2.5-coder:14b"]
+    assert ("POST", "http://127.0.0.1:11434/api/generate", {"model": "qwen2.5-coder:14b", "keep_alive": 0}) in calls
+
+    # Switching away from ollama in PUT /api/settings auto-unloads VRAM
+    app = FastAPI()
+    app.include_router(app_settings.router)
+    client = TestClient(app)
+    cfg = Settings(_env_file=None, cli_provider="ollama", ollama_base_url="http://127.0.0.1:11434/v1")
+    unload_calls: list[str] = []
+    monkeypatch.setattr(app_settings, "get_settings", lambda: cfg)
+    monkeypatch.setattr(app_settings, "save_setting", lambda k, v: setattr(cfg, k, v) if k == "cli_provider" else None)
+    monkeypatch.setattr(app_settings, "apply_saved_cli_choices", lambda: None)
+    monkeypatch.setattr(app_settings, "_cli_installed", lambda _c: True)
+    monkeypatch.setattr(app_settings, "get_local_llm_status", lambda *_a, **_k: {"reachable": True, "loaded_count": 0, "vram_bytes": 0, "vram_gb": 0.0, "loaded_models": []})
+    monkeypatch.setattr(app_settings, "unload_local_llm_models", lambda url, **_k: unload_calls.append(url) or {"unloaded": []})
+    resp = client.put("/api/settings", json={"cli_provider": "agy"})
+    assert resp.status_code == 200
+    assert unload_calls == ["http://127.0.0.1:11434/v1"]

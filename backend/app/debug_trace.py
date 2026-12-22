@@ -83,9 +83,22 @@ def make_tool_record(name: str, arguments: Any, result: Any) -> dict[str, Any]:
     }
 
 
-def make_timer() -> float:
-    return time.monotonic()
+class TurnTrace:
+    """What one chat turn sent and got back. Collects nothing while the log is off (``on``)."""
 
+    def __init__(self, **facts: Any) -> None:
+        self.on = is_enabled()
+        self._entry = facts
+        self._started = time.monotonic()
 
-def elapsed_ms(start: float) -> int:
-    return max(0, int((time.monotonic() - start) * 1000))
+    def note(self, **facts: Any) -> None:
+        self._entry.update(facts)
+
+    def write(self, **facts: Any) -> None:
+        """Append the turn to the log."""
+        if not self.on:
+            return
+        entry = {**self._entry, **facts}
+        entry["est_tokens_chars_div_4"] = round(entry.get("prompt_chars", 0) / 4)
+        entry["duration_ms"] = int((time.monotonic() - self._started) * 1000)
+        record_turn(entry)

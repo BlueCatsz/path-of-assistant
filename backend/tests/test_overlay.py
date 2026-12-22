@@ -245,6 +245,27 @@ def test_compare_counts_a_mod_with_two_resistances_on_both_items():
     assert any("Cold Res drops below cap" in w for w in res["warnings"])
 
 
+def test_compare_counts_a_negative_resistance_on_both_items():
+    build = _mock_loaded_build()
+    header = "Item Class: Rings\nRarity: Rare\nPain Loop\nRuby Ring\n--------\nItem Level: 79\n--------\n"
+    own = "+60 to maximum Life\n+42% to Cold Resistance\n+10% to Fire Resistance\n"
+
+    # The Left Ring's own mods again, and one that takes Cold Res away
+    res = compare_item_against_build(header + own + "-20% to Cold Resistance\n", loaded_build=build)
+    assert res["matched_slot"] == "leftRing"
+    assert res["deltas"]["resistances"] == {"cold": -20, "total_elemental_res": -20}
+
+    # The same mod on the equipped ring goes away with it
+    build["variants"][0]["items"][1]["modifiers"].append("-20% to Cold Resistance")
+    res = compare_item_against_build(header + own, loaded_build=build)
+    assert res["deltas"]["resistances"] == {"cold": 20, "total_elemental_res": 20}
+
+    # An item with nothing but a negative resistance
+    build["variants"][0]["items"][1]["modifiers"] = ["-10% to Fire Resistance"]
+    res = compare_item_against_build(header + "+5% to Fire Resistance\n", loaded_build=build)
+    assert res["deltas"]["resistances"] == {"fire": 15, "total_elemental_res": 15}
+
+
 def test_compare_leaves_out_what_a_mod_gives_to_minions():
     build = _mock_loaded_build()
     minion_mods = [
@@ -410,6 +431,10 @@ def test_overlay_api_endpoints(monkeypatch, tmp_path: Path):
     assert r_cmp.status_code == 200
     cmp_body = r_cmp.json()
     assert cmp_body["comparison"]["candidate"]["name"] == "Storm Song"
+    assert cmp_body["open_card"] is True
+    client.post("/api/overlay/config", json={"compare_in_bar": True})
+    in_bar = client.post("/api/overlay/compare-item", json={"raw_text": SAMPLE_BOW_NEW, "source": "clipboard"})
+    assert in_bar.json()["open_card"] is False
 
     r_cfg = client.post(
         "/api/overlay/config",
@@ -488,10 +513,13 @@ def test_overlay_preferences_persist_without_click_through(tmp_path: Path):
     path = tmp_path / "overlay_prefs.json"
     hub = OverlayHub(prefs_path=path)
     assert hub.preferences["auto_compare_clipboard"] is True  # defaults without a file
+    assert hub.preferences["compare_in_bar"] is False
     hub.update_config(auto_compare_clipboard=False, opacity=0.6, click_through=True)
+    hub.update_config(compare_in_bar=True)
 
     reloaded = load_preferences(path)
     assert reloaded["auto_compare_clipboard"] is False
+    assert reloaded["compare_in_bar"] is True
     assert reloaded["opacity"] == 0.6
     assert reloaded["click_through"] is False  # never restored locked
     assert OverlayHub(prefs_path=path).preferences["opacity"] == 0.6
@@ -526,6 +554,7 @@ def test_main_app_can_reach_the_overlay_window(monkeypatch):
 
     import app.main as main_mod
 
+    monkeypatch.setattr(main_mod.sys, "platform", "win32")
     monkeypatch.setattr(main_mod, "_find_running_overlay_hwnd", lambda: 42)
     monkeypatch.setattr(main_mod, "_overlay_drawer_key_label", lambda: "F8")
     client = TestClient(main_mod.app)

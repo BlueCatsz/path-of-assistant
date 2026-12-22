@@ -27,6 +27,16 @@ body:
     validations:
       required: true
   - type: textarea
+    id: system
+    attributes:
+      label: System report
+      description: >-
+        In the app: Settings, at the bottom, "Show report", then "Copy report". It holds versions, your desktop, what the
+        app found and the last errors; no chats, keys, names, builds or folder paths. If the app does not start, run
+        `.venv/bin/python -m app.system_report` in the `backend` folder (Windows: `.venv\Scripts\python -m app.system_report`).
+        The usual fixes are in KNOWN-PROBLEMS.md.
+      render: text
+  - type: textarea
     id: repro
     attributes:
       label: Steps to Reproduce

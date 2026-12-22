@@ -24,7 +24,7 @@ def _no_real_pob2_engine(monkeypatch):
     monkeypatch.setattr(pob_engine, "all_gems", lambda: None)
     monkeypatch.setattr(pob_engine, "audit_items", lambda build_xml: None)
     monkeypatch.setattr(pob_engine, "try_mods", lambda build_xml, slot, variants: None)
-    monkeypatch.setattr(pob_engine, "trade_weights", lambda build_xml, slot, stat_weights, max_level=None: None)
+    monkeypatch.setattr(pob_engine, "trade_weights", lambda build_xml, slot, stat_weights, max_level=None, **options: None)
     monkeypatch.setattr(pob_engine, "tree_state", lambda build_xml, depth: None)
     monkeypatch.setattr(pob_engine, "try_tree", lambda build_xml, variants, budget_s, weapon_set=None: None)
     monkeypatch.setattr(pob_engine, "apply_tree", lambda build_xml, add, remove, other_sets: None)
@@ -42,12 +42,10 @@ def _isolate_debug_trace_log(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def _no_real_exchange_rates(monkeypatch):
-    """Live lookups refresh the app's exchange rates: never from the real price site in a test."""
-    from app import live_upgrades
-    from app.economy_cache import economy_cache
+    """Live lookups load the app's exchange rates: never from the real price site in a test."""
+    from app.exchange_rates import exchange_rates
 
-    async def offline(*_args, **_kwargs):
-        return False, "offline in tests"
+    async def offline(_league):
+        return False
 
-    monkeypatch.setattr(economy_cache, "refresh", offline)
-    monkeypatch.setattr(live_upgrades, "_rates_failed_at", float("-inf"))
+    monkeypatch.setattr(exchange_rates, "load", offline)

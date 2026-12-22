@@ -10,6 +10,7 @@ from typing import Any
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "sessions.db"
 CLI_USAGE_WINDOW_S = 7 * 24 * 3600
+MAX_PROGRESS_POINTS = 500  # for each character
 
 
 def default_character_memory() -> dict[str, Any]:
@@ -126,12 +127,45 @@ class SessionStore:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS build_guides (owner TEXT PRIMARY KEY, guide_json TEXT NOT NULL)"
             )
+            # A few numbers of each refreshed build, see build_progress.py
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS build_progress "
+                "(build_key TEXT NOT NULL, created_at REAL NOT NULL, numbers_json TEXT NOT NULL)"
+            )
             # One row per answered AI request. No token counts: the CLIs report them in ways that
             # cannot be added up (agy per conversation, some without cached input, some not at all).
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS cli_requests "
                 "(created_at REAL NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL)"
             )
+
+    def add_progress(self, build_key: str, numbers: dict[str, Any]) -> bool:
+        """Keep the numbers of a refreshed build, unless they are the same as the last ones."""
+        saved = json.dumps(numbers, ensure_ascii=False, sort_keys=True)
+        with self._connect() as conn:
+            last = conn.execute(
+                "SELECT numbers_json FROM build_progress WHERE build_key = ? ORDER BY rowid DESC LIMIT 1", (build_key,)
+            ).fetchone()
+            if last and last["numbers_json"] == saved:
+                return False
+            conn.execute("INSERT INTO build_progress VALUES (?, ?, ?)", (build_key, time.time(), saved))
+            conn.execute(
+                "DELETE FROM build_progress WHERE build_key = ? AND rowid NOT IN "
+                "(SELECT rowid FROM build_progress WHERE build_key = ? ORDER BY rowid DESC LIMIT ?)",
+                (build_key, build_key, MAX_PROGRESS_POINTS),
+            )
+        return True
+
+    def list_progress(self, build_key: str) -> list[tuple[float, dict[str, Any]]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT created_at, numbers_json FROM build_progress WHERE build_key = ? ORDER BY rowid", (build_key,)
+            ).fetchall()
+        return [(row["created_at"], json.loads(row["numbers_json"])) for row in rows]
+
+    def clear_progress(self, build_key: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM build_progress WHERE build_key = ?", (build_key,))
 
     def record_cli_request(self, provider: str, model: str) -> None:
         now = time.time()

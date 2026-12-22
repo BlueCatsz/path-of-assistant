@@ -8,7 +8,10 @@ import gzip
 import json
 from typing import Any
 
-from app import live_upgrades
+import pytest
+
+from app import live_listings, live_upgrades, pob_trade_query
+from app.build_limits import attribute_breaks
 from app.tools import trade, trade_price
 
 
@@ -81,7 +84,7 @@ def test_compute_slot_constraints_enforces_spirit_and_res_floors():
         ],
     }
 
-    amulet_c = live_upgrades.compute_slot_constraints(audit, "Amulet")
+    amulet_c = pob_trade_query.compute_slot_constraints(audit, "Amulet")
     assert amulet_c == [
         {
             "text": "+45 to Spirit",
@@ -91,7 +94,7 @@ def test_compute_slot_constraints_enforces_spirit_and_res_floors():
         }
     ]
 
-    body_c = live_upgrades.compute_slot_constraints(audit, "Body Armour")
+    body_c = pob_trade_query.compute_slot_constraints(audit, "Body Armour")
     assert len(body_c) == 2
     assert body_c[0]["text"] == "+45 to Spirit"
     assert body_c[1] == {
@@ -104,7 +107,7 @@ def test_compute_slot_constraints_enforces_spirit_and_res_floors():
 
 def test_resolve_required_stats_groups_twin_ids_as_count_not_and():
     stats_data = _fake_stats_data()
-    req_mods, count_groups, applied = live_upgrades._resolve_required_stats(
+    req_mods, count_groups, applied = pob_trade_query._resolve_required_stats(
         [
             {"text": "+45 to Spirit", "stat_type": None, "min": 45, "reason": "Keep current Spirit (+45)"},
             {
@@ -154,7 +157,7 @@ def test_direct_item_url_pins_the_one_listing_without_a_weighted_sum():
             "weight": 172.3,
         },
     }
-    url = live_upgrades._direct_item_url("Conquerors of Wraeclast", entry, "accessory.amulet", query_table=base_query)
+    url = live_listings.direct_item_url("Conquerors of Wraeclast", entry, base_query)
     assert "/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sI" in url
     decoded = _decode_pob_url(url)
     # Only mods whose searched value is plainly the number shown
@@ -255,7 +258,7 @@ def test_find_best_live_upgrades_uses_shared_lock_fetches_20_and_ranks_safely(mo
     async def fake_request(_guard, policy, _send, _link):
         if policy == "search":
             return {"id": "qid", "result": [f"id_{i}" for i in range(20)]}, None
-        url = _send.__defaults__[0]  # capture f_url batch count
+        url = _send.args[0]  # capture f_url batch count
         batch_part = url.split("/fetch/", 1)[1].split("?", 1)[0]
         ids = [x for x in batch_part.split(",") if x]
         fetched_batches.append(len(ids))
@@ -443,7 +446,7 @@ def test_find_best_filters_downgrades_and_flags_marginal_overpriced(monkeypatch)
     assert res["winner"]["name"] == "TinyExpensive Gold Amulet"
     assert res["runner_ups"] == []  # downgrade excluded
     assert res["winner"]["marginal_warning"] is not None
-    assert "likely overpriced" in res["winner"]["marginal_warning"]
+    assert "too expensive" in res["winner"]["marginal_warning"]
 
 
 def test_trim_query_complexity_preserves_constraints_and_top_weights():
@@ -467,7 +470,7 @@ def test_trim_query_complexity_preserves_constraints_and_top_weights():
             },
         ],
     }
-    trimmed = live_upgrades._trim_query_complexity(qt, max_total_filters=16)
+    trimmed = pob_trade_query._trim_query_complexity(qt, max_total_filters=16)
     types = [g["type"] for g in trimmed["stats"]]
     assert "not" not in types  # empty group removed
     assert "and" in types and "count" in types  # Spirit & Res preserved
@@ -545,14 +548,14 @@ def test_listing_mods_sent_as_objects_become_plain_item_text():
             ],
         }
     }
-    text = live_upgrades.listing_to_item_text(entry)
+    text = live_listings.listing_to_item_text(entry)
     assert text.splitlines()[:3] == ["Rarity: RARE", "Horror Twine", "Rawhide Belt"]
     assert "Quality: +20%" in text
     assert "Has 2 Charm Slots (implicit)" in text
     assert "+30% to Fire Resistance" in text
     assert "+93 to maximum Life" in text
     assert "[" not in text and "{" not in text
-    assert live_upgrades._extract_listing_mods(entry) == [
+    assert live_listings._listing_mods(entry["item"]) == [
         "Has 2 Charm Slots", "+30% to Fire Resistance", "+93 to maximum Life",
     ]
 
@@ -599,11 +602,11 @@ def test_live_lookup_mixes_cheap_and_dear_listings_and_reads_only_its_own_slot(m
 
     async def request(_guard, policy, send, _link):
         if policy == "search":
-            body = send.__defaults__[0]
+            body = send.keywords["json"]
             sent.append((body["query"]["stats"][0]["value"]["min"], body["sort"]["price"]))
             ids = [f"{body['sort']['price']}{i}" for i in range(100)]
             return {"id": f"q{len(sent)}", "result": ids}, None
-        fetched.append(send.__defaults__[0].split("/fetch/", 1)[1])
+        fetched.append(send.args[0].split("/fetch/", 1)[1])
         ids = fetched[-1].split("?", 1)[0].split(",")
         return {"result": [
             {"item": {"baseType": "Gold Ring", "typeLine": "Gold Ring"},
@@ -625,7 +628,7 @@ def test_live_lookup_asks_for_less_when_the_site_says_too_complex(monkeypatch):
     async def request(_guard, policy, send, _link):
         if policy != "search":
             return {"result": []}, None
-        sizes.append(len(send.__defaults__[0]["query"]["stats"][0]["filters"]))
+        sizes.append(len(send.keywords["json"]["query"]["stats"][0]["filters"]))
         if sizes[-1] > 6:
             return None, {"error": "trade_http_error", "status": 400, "detail": "Query is too complex.", "message": "no"}
         return {"id": "q", "result": []}, None
@@ -657,11 +660,11 @@ def test_slot_floors_keep_skill_levels_and_skip_ignored_resistance():
              "without": {"MinionDPS": 100, "LightningResist": 75}},
         ],
     }
-    assert [(c["text"], c["min"]) for c in live_upgrades.compute_slot_constraints(audit, "Amulet")] == [
+    assert [(c["text"], c["min"]) for c in pob_trade_query.compute_slot_constraints(audit, "Amulet")] == [
         ("+3 to Level of all Minion Skills", 3)
     ]
     # Levels that do nothing for this build are not worth protecting
-    assert live_upgrades.compute_slot_constraints(audit, "Gloves") == []
+    assert pob_trade_query.compute_slot_constraints(audit, "Gloves") == []
 
 
 def test_typical_rolls_come_from_tiers_the_character_can_wear(monkeypatch):
@@ -689,7 +692,7 @@ def test_live_lookup_widens_the_search_and_never_calls_a_paused_one_empty(monkey
     async def request(_guard, policy, send, _link):
         if policy != "search":
             return {"result": []}, None
-        sent.append(send.__defaults__[0]["query"]["stats"][0]["value"]["min"])
+        sent.append(send.keywords["json"]["query"]["stats"][0]["value"]["min"])
         return {"id": f"q{len(sent)}", "result": []}, None
 
     res = _live_lookup(monkeypatch, request)
@@ -772,7 +775,7 @@ def test_nearly_free_trifles_never_hide_the_real_upgrade(monkeypatch):
 def test_only_trifles_found_are_still_shown_as_small(monkeypatch):
     res = _belt_lookup(monkeypatch, {"Trifle": (0.1, "divine", {"CombinedDPS": 10080})})
     assert res["winner"]["name"].startswith("Trifle")
-    assert "Small upgrade only" in res["winner"]["marginal_warning"]
+    assert res["winner"]["marginal_warning"] == "Only a small upgrade."
 
 
 def test_an_item_that_breaks_something_is_never_the_winner(monkeypatch):
@@ -783,7 +786,7 @@ def test_an_item_that_breaks_something_is_never_the_winner(monkeypatch):
     res = _belt_lookup(monkeypatch, broken)
     assert res["winner"] is None and "no winner" in res["message"]
     assert [bool(r["res_cap_breaks"]) for r in res["runner_ups"]] == [True, False]
-    assert res["runner_ups"][1]["attr_breaks"] == ["Short on Str: 30 / 50 required"]
+    assert res["runner_ups"][1]["attr_breaks"] == ["Needs 50 Strength, the character has 30."]
 
     res = _belt_lookup(monkeypatch, {**broken, "Clean": (1, "divine", {"CombinedDPS": 10500})})
     assert res["winner"]["name"].startswith("Clean")
@@ -792,49 +795,33 @@ def test_an_item_that_breaks_something_is_never_the_winner(monkeypatch):
 
 def test_a_shortage_the_build_already_has_does_not_rule_out_every_item():
     short = {"Dex": 40, "ReqDex": 60}
-    assert live_upgrades._extract_attr_breaks(short, short) == []
-    assert live_upgrades._extract_attr_breaks(short, {"Dex": 45, "ReqDex": 60}) == []
-    assert live_upgrades._extract_attr_breaks(short, {"Dex": 35, "ReqDex": 60}) == ["Short on Dex: 35 / 60 required"]
+    assert attribute_breaks(short, short) == []
+    assert attribute_breaks(short, {"Dex": 45, "ReqDex": 60}) == []
+    assert attribute_breaks(short, {"Dex": 35, "ReqDex": 60}) == ["Needs 60 Dexterity, the character has 35."]
 
 
-def test_exchange_rates_are_refreshed_and_a_missing_rate_does_not_sink_an_item(monkeypatch):
-    from app.economy_cache import EconomyCache, economy_cache
-
+def test_a_price_without_an_exchange_rate_still_competes_by_its_gain(monkeypatch):
     listings = {
         "ExPriced": (30, "exalted", {"CombinedDPS": 10800}),
         "DivPriced": (3, "divine", {"CombinedDPS": 10400}),
     }
-    monkeypatch.setattr(economy_cache, "exalted_per_div", 0.0)
-    monkeypatch.setattr(EconomyCache, "is_stale", property(lambda _self: True))
+    rates = live_upgrades.exchange_rates
+    monkeypatch.setattr(rates, "_per_divine", {"divine": 1.0, "exalted": 300.0})
     leagues = []
 
-    async def failing(league=None, **_k):
+    async def load(league):
         leagues.append(league)
-        raise OSError("offline")
+        return len(leagues) > 1
 
-    monkeypatch.setattr(economy_cache, "refresh", failing)
-    res = _belt_lookup(monkeypatch, listings)
-    assert res["winner"]["name"].startswith("ExPriced") and res["winner"]["gain_per_unit"] is None
-    _belt_lookup(monkeypatch, listings)
-    assert leagues == ["L"]  # a dead price site is not asked again for every lookup
-
-    # Rates of another league are not used when this league's cannot be read
-    economy_cache.exalted_per_div = 14.0
-    assert _belt_lookup(monkeypatch, listings)["winner"]["price_in_budget_currency"] is None
-
-    async def working(league=None, **_k):
-        economy_cache.exalted_per_div = 300.0
-        return True, "ok"
-
-    monkeypatch.setattr(live_upgrades, "_rates_failed_at", float("-inf"))
-    monkeypatch.setattr(economy_cache, "refresh", working)
+    monkeypatch.setattr(rates, "load", load)
+    # Another league's rates are still in memory, but this league's could not be read
+    winner = _belt_lookup(monkeypatch, listings)["winner"]
+    assert winner["name"].startswith("ExPriced") and winner["gain_per_unit"] is None
+    assert winner["price_in_budget_currency"] is None
     assert _belt_lookup(monkeypatch, listings)["winner"]["price_in_budget_currency"] == 0.1
-
-    async def unwanted(**_k):
-        raise AssertionError("every price is in the budget currency")
-
-    monkeypatch.setattr(economy_cache, "refresh", unwanted)
+    assert leagues == ["L", "L"]
     _belt_lookup(monkeypatch, {"DivPriced": listings["DivPriced"]})
+    assert len(leagues) == 2  # every price is in the budget currency: no rates needed
 
 
 def test_listings_pob2_cannot_compare_are_an_error_not_an_empty_market(monkeypatch):
@@ -876,7 +863,7 @@ def test_weapon_lookups_use_the_weapon_set_the_build_is_calculated_with(monkeypa
     def audit(*slots):
         return {"dps_stat": "CombinedDPS", "base": BELT_BASE, "slots": [{"slot": s} for s in slots]}
 
-    name = live_upgrades.active_weapon_slot
+    name = pob_trade_query.slot_in_active_set
     assert name(audit("Belt", "Weapon 1 Swap"), "Weapon 1") == "Weapon 1 Swap"
     assert name(audit("Weapon 1 Swap"), "Weapon 2") == "Weapon 2 Swap"  # the empty off hand of the same set
     assert name(audit("Weapon 2 Set 3"), "Weapon 1") == "Weapon 1 Set 3"
@@ -908,10 +895,191 @@ def test_skill_levels_that_add_no_damage_are_not_required(monkeypatch):
         return [{"CombinedDPS": 100 if any("Spell" in ln for ln in lines) else 80} for lines in variants]
 
     monkeypatch.setattr(live_upgrades.pob_engine, "try_mods", try_mods)
-    idle = live_upgrades._idle_skill_levels("<x/>", audit, "Amulet")
+    idle = pob_trade_query._idle_skill_levels("<x/>", audit, "Amulet")
     assert idle == {"+3 to Level of all Minion Skills"}
-    floors = live_upgrades.compute_slot_constraints(audit, "Amulet", idle_levels=idle)
+    floors = pob_trade_query.compute_slot_constraints(audit, "Amulet", idle_levels=idle)
     assert [c["text"] for c in floors] == ["+2 to Level of all Spell Skills"]
     # PoB2 cannot tell: keep both
     monkeypatch.setattr(live_upgrades.pob_engine, "try_mods", lambda *_a: None)
-    assert live_upgrades._idle_skill_levels("<x/>", audit, "Amulet") == set()
+    assert pob_trade_query._idle_skill_levels("<x/>", audit, "Amulet") == set()
+
+
+def _patch_find_best(monkeypatch, listings: list[dict[str, Any]], compare):
+    class FakeGuard:
+        state_path = None
+        def load(self): pass
+        def save(self): return True
+        def wait_needed(self, _p, _c=1): return 0.0
+        def record_check(self): pass
+
+    base_stats = {"CombinedDPS": 10000, "TotalEHP": 20000, "FireResist": 75, "ColdResist": 75, "LightningResist": 75}
+    monkeypatch.setattr(trade_price, "GUARD", FakeGuard())
+    monkeypatch.setattr(trade_price, "price_check_enabled", lambda: True)
+    monkeypatch.setattr(live_upgrades.pob_engine, "audit_items", lambda _x: {"dps_stat": "CombinedDPS", "base": base_stats, "slots": []})
+    monkeypatch.setattr(live_upgrades, "find_upgrades", lambda *_a, **_k: [])
+
+    async def fake_generate(*_a, **_k):
+        return {
+            "ok": True,
+            "league": "Standard",
+            "min_weight": 40.0,
+            "applied_constraints": [],
+            "url": trade.encode_pob_trade_url("Standard", {"stats": []}),
+            "query": {"query": {"status": {"option": "securable"}, "stats": [{"type": "weight", "value": {"min": 40.0}, "filters": []}]}},
+        }
+
+    async def fake_request(_guard, policy, _send, _link):
+        if policy == "search":
+            return {"id": "q1", "result": [f"id{i}" for i in range(len(listings))]}, None
+        return {"result": listings}, None
+
+    monkeypatch.setattr(live_upgrades, "generate_pob_trade_link", fake_generate)
+    monkeypatch.setattr(trade_price, "_request", fake_request)
+    monkeypatch.setattr(live_upgrades.pob_engine, "compare_item", lambda _x, text: compare(text, base_stats))
+
+
+def test_find_best_ranks_listings_priced_in_other_currencies(monkeypatch):
+    listings = [
+        {"item": {"frameType": 2, "name": "ExPriced", "typeLine": "Gold Ring"}, "listing": {"account": {"name": "a"}, "price": {"amount": 100, "currency": "exalted"}}},
+        {"item": {"frameType": 2, "name": "DivPriced", "typeLine": "Gold Ring"}, "listing": {"account": {"name": "b"}, "price": {"amount": 4, "currency": "divine"}}},
+    ]
+
+    def compare(_text, base):
+        return {"base": base, "slots": [{"slot": "Ring 1", "stats": {**base, "CombinedDPS": 11000}}]}
+
+    _patch_find_best(monkeypatch, listings, compare)
+
+    async def loaded(_league):
+        return True
+
+    monkeypatch.setattr(live_upgrades.exchange_rates, "load", loaded)
+    monkeypatch.setattr(live_upgrades.exchange_rates, "_per_divine", {"divine": 1.0, "exalted": 400.0})
+    res = asyncio.run(live_upgrades.find_best_live_upgrades("<x/>", total_budget=20, slot="Ring 1"))
+    # 100 ex == 0.25 div for the same gain beats 4 div; before, the ex listing had no value score at all.
+    assert res["winner"]["name"] == "ExPriced Gold Ring"
+    assert res["winner"]["price_in_budget_currency"] == 0.25
+    assert res["winner"]["gain_per_unit"] is not None
+
+
+def test_find_best_custom_cap_is_bounded_and_described(monkeypatch):
+    listing = {"item": {"frameType": 2, "name": "B", "typeLine": "Belt"}, "listing": {"price": {"amount": 1, "currency": "divine"}}}
+    _patch_find_best(
+        monkeypatch,
+        [listing],
+        lambda _t, base: {"base": base, "slots": [{"slot": "Belt", "stats": {**base, "CombinedDPS": 10500}}]},
+    )
+    res = asyncio.run(live_upgrades.find_best_live_upgrades("<x/>", total_budget=10, max_per_item=50, slot="Belt"))
+    assert res["budget_plan"]["per_slot_cap"] == 10
+    res2 = asyncio.run(live_upgrades.find_best_live_upgrades("<x/>", total_budget=10, max_per_item=3, slot="Belt"))
+    assert res2["budget_plan"]["per_slot_cap"] == 3
+    assert "your max per item" in res2["budget_plan"]["note"]
+
+
+@pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf")])
+def test_find_best_rejects_invalid_budget(monkeypatch, bad):
+    monkeypatch.setattr(trade_price, "price_check_enabled", lambda: True)
+    res = asyncio.run(live_upgrades.find_best_live_upgrades("<x/>", total_budget=bad))
+    assert res["error"] == "invalid_budget"
+
+
+def test_upgrade_list_applies_the_budget_and_drops_unresolved_links(monkeypatch):
+    from app import upgrade_links
+
+    asked: list[dict] = []
+
+    async def fake_link(spec: dict):
+        asked.append(spec)
+        broken = spec["category"] == "boots"
+        return {"url": "https://www.pathofexile.com/trade2/search/poe2/x?q=1", "unresolved": ["bad stat"] if broken else []}
+
+    found = [{"slot": slot, "trade_spec": {"category": slot, "stats": []}} for slot in ("helmet", "boots", "belt")]
+    monkeypatch.setattr(upgrade_links.pob_engine, "audit_items", lambda _xml: {"slots": []})
+    monkeypatch.setattr(upgrade_links, "find_upgrades", lambda *_a: [dict(up) for up in found])
+    monkeypatch.setattr(upgrade_links, "build_trade_search_link", fake_link)
+
+    out = asyncio.run(upgrade_links.upgrades_with_links("<x/>", max_price=50, limit=2))
+    assert out == {
+        "count": 2,
+        "upgrades": [
+            {"slot": "helmet", "trade_url": "https://www.pathofexile.com/trade2/search/poe2/x?q=1"},
+            {"slot": "boots", "trade_url": None, "trade_unresolved": ["bad stat"]},
+        ],
+    }
+    assert all(spec["max_price"] == 50 and spec["price_currency"] == "exalted" for spec in asked)
+
+    asked.clear()
+    asyncio.run(upgrade_links.upgrades_with_links("<x/>", limit=1))
+    assert asked == [{"category": "helmet", "stats": []}]
+    monkeypatch.setattr(upgrade_links.pob_engine, "audit_items", lambda _xml: None)
+    assert "error" in asyncio.run(upgrade_links.upgrades_with_links("<x/>"))
+
+
+def test_res_warnings_listing_text_and_the_live_search_switch(monkeypatch):
+    from app import item_upgrades, live_listings, live_upgrades
+    from app.tools import trade_price
+
+    # 1. Resistance cap break warning flags Lightning dropping below 75%
+    res_warns = item_upgrades.res_cap_warnings(
+        {"FireResist": 80, "ColdResist": 75, "LightningResist": 75},
+        {"FireResist": 75, "ColdResist": 75, "LightningResist": 69},
+    )
+    assert res_warns == ["Lightning Res drops below cap (75% -> 69%)"]
+
+    # 2. Listing -> PoE 2 clipboard text
+    text = live_listings.listing_to_item_text(
+        {
+            "item": {
+                "frameType": 2,
+                "name": "Storm Band",
+                "typeLine": "Prismatic Ring",
+                "ilvl": 82,
+                "implicitMods": ["+10% to all Elemental Resistances"],
+                "explicitMods": ["+78 to maximum Life", "+32% to Lightning Resistance"],
+            }
+        }
+    )
+    assert "Rarity: RARE" in text
+    assert "Storm Band" in text
+    assert "+78 to maximum Life" in text
+
+    # 3. Opt-in gate blocks live search when Live price check is OFF
+    monkeypatch.setattr(trade_price, "price_check_enabled", lambda: False)
+    gated = asyncio.run(
+        live_upgrades.find_best_live_upgrades("<PathOfBuilding2/>", total_budget=22, currency="divine")
+    )
+    assert gated["error"] == "price_check_disabled"
+
+
+@pytest.mark.parametrize("command, function, expected", [
+    (["pob-upgrades", "--limit", "2", "--max-price", "5", "--currency", "divine"], "upgrades_with_links",
+     {"slot": None, "limit": 2, "max_price": 5.0, "currency": "divine"}),
+    (["pob-find-best", "--total-budget", "22", "--slot", "leftRing", "--require-stat", "+45 to Spirit"], "find_best_live_upgrades",
+     {"total_budget": 22.0, "currency": "divine", "slot": "leftRing", "required_stats": ["+45 to Spirit"], "auto_constraints": True}),
+    (["pob-trade-query", "--slot", "Belt", "--include-offline", "--no-auto-constraints"], "generate_pob_trade_link",
+     {"instant_buyout_only": False, "required_stats": None, "auto_constraints": False}),
+])
+def test_the_command_line_passes_its_options_on(monkeypatch, capsys, command, function, expected):
+    from scripts import poe2_tool
+
+    asked = {}
+
+    async def answer(xml, *_slot, **options):
+        asked.update(options, xml=xml)
+        return {"ok": True, "query": {"many": "filters"}} if function == "generate_pob_trade_link" else {"ok": True}
+
+    monkeypatch.setattr(poe2_tool, "stored_build_xml", lambda _id: ("<x/>", None))
+    monkeypatch.setattr(poe2_tool, function, answer)
+    monkeypatch.setattr(poe2_tool.pob_engine, "shutdown", lambda: None)
+    monkeypatch.setattr("sys.argv", ["poe2_tool.py", command[0], "--id", "b", *command[1:]])
+    poe2_tool.main()
+    assert json.loads(capsys.readouterr().out) == {"ok": True}
+    assert asked["xml"] == "<x/>" and {key: asked[key] for key in expected} == expected
+
+
+def test_the_command_line_names_an_unknown_build(monkeypatch, capsys):
+    from scripts import poe2_tool
+
+    monkeypatch.setattr(poe2_tool.pob_engine, "shutdown", lambda: None)
+    monkeypatch.setattr("sys.argv", ["poe2_tool.py", "pob-trade-query", "--id", "0" * 40, "--slot", "Belt"])
+    poe2_tool.main()
+    assert json.loads(capsys.readouterr().out).get("error")

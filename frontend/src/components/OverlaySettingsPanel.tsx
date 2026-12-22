@@ -24,6 +24,7 @@ export default function OverlaySettingsPanel() {
   const [clientLog, setClientLog] = useState<ClientLogState | null>(null);
   const [running, setRunning] = useState(false);
   const [drawerKey, setDrawerKey] = useState('"');
+  const [desktopOwnsKey, setDesktopOwnsKey] = useState(false);
   const [logPath, setLogPath] = useState("");
   const [capturing, setCapturing] = useState(false);
   const [notice, setNotice] = useState("");
@@ -35,6 +36,7 @@ export default function OverlaySettingsPanel() {
     setClientLog(s.client_log);
     setRunning(s.overlay_running);
     setDrawerKey(s.drawer_key);
+    setDesktopOwnsKey(s.desktop_owns_key);
     return s;
   }, []);
 
@@ -146,10 +148,7 @@ export default function OverlaySettingsPanel() {
             {t(clientLog?.found ? "overlay.connected" : "overlay.not_found")}
           </span>
         </div>
-        <p
-          className="mt-1 text-[#9c8985]"
-          title="PoE 2 only writes your level to Client.txt when you level up on this install. If you leveled up on another OS/PC, your PoB2 build level is used instead."
-        >
+        <p className="mt-1 text-[#9c8985]" title={t("overlay.level_tip")}>
           {zoneText}
         </p>
         <div className="mt-2 flex gap-1.5">
@@ -230,11 +229,14 @@ export default function OverlaySettingsPanel() {
                 className={`${BUTTON} font-mono`}
                 disabled={!running}
                 title={t("overlay.key_tip")}
-                onClick={() => setCapturing((v) => !v)}
+                onClick={() => {
+                  if (desktopOwnsKey) sendOverlayCommand("set_drawer_key", {}).catch(() => {});
+                  else setCapturing((v) => !v);
+                }}
               >
                 {capturing ? t("overlay.press_key") : drawerKey}
               </button>
-              {drawerKey !== '"' && (
+              {drawerKey !== '"' && !desktopOwnsKey && (
                 <button
                   type="button"
                   className={BUTTON}

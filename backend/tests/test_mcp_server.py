@@ -23,6 +23,7 @@ EXPECTED_TOOLS = {
     "poe2_search_gems",
     "poe2_pob_build_section",
     "poe2_passive_respec",
+    "poe2_pob_try",
     "poe2_equip_compared",
 }
 # The only tool that changes anything (the app's own session build, never PoB2's files)
@@ -274,3 +275,14 @@ def test_mcp_equip_compared_needs_no_session_id(monkeypatch):
     )
     assert asyncio.run(mcp_server.poe2_equip_compared(slot="left")) == {"ok": True}
     assert calls == [(None, "left")]
+
+
+def test_mcp_pob_try_passes_everything_on_and_needs_a_change(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(mcp_server, "what_if", lambda build, **options: seen.update(options, build=build) or {"ok": True})
+    monkeypatch.setattr(mcp_server.pob_engine, "shutdown", lambda: seen.update(closed=True))
+    out = asyncio.run(mcp_server.poe2_pob_try(build="x.xml", gems=["new: Arc"], minions=["A -> B"], slots=["Belt"]))
+    assert out == {"ok": True} and seen["closed"]
+    assert (seen["build"], seen["gems"], seen["minions"], seen["slots"]) == ("x.xml", ["new: Arc"], ["A -> B"], ["Belt"])
+    refused = asyncio.run(mcp_server.poe2_pob_try(build="x.xml", attribute="Strength"))
+    assert refused["error"] == "invalid_input" and "at least one change" in refused["message"]

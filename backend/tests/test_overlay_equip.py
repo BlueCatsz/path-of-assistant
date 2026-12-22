@@ -632,3 +632,28 @@ def test_a_weapon_is_compared_with_and_equipped_into_the_active_weapon_set(env, 
     assert "Storm Song" in worn and "First Bow" not in worn
     state = env.client.get(f"/api/overlay/state?session_id={sid}").json()
     assert [it["name"] for it in state["build"]["swap_items"]] == ["Storm Song"]
+
+
+def test_each_refresh_from_pob2_adds_a_point_to_the_progress(env, monkeypatch):
+    sid = env.new_session()["id"]
+    save_file = env.tmp / "okcu.xml"
+    monkeypatch.setattr(pp, "find_local_pob2_builds", lambda: [{"name": "Build", "path": str(save_file)}])
+
+    def refresh(dps):
+        gear = {"Weapon 1": "Saved Bow", "Ring 1": "Old Ring A", "Ring 2": "Old Ring B"}
+        save_file.write_text(_build_xml(gear, dps=dps), encoding="utf-8")
+        assert env.client.post("/api/pob/sync-local", json={"session_id": sid}).status_code == 200
+
+    def shown():
+        return [p["dps"] for p in env.client.get(f"/api/sessions/{sid}/progress").json()["points"]]
+
+    assert shown() == []
+    for dps in (500.0, 500.0, 750.0):
+        refresh(dps)
+    assert shown() == [500, 750]
+    # An item only tried on in the app is no progress
+    _compare(env, sid)
+    assert _equip(env, sid, SAMPLE_BOW_NEW, "mainHand").status_code == 200
+    assert shown() == [500, 750]
+    assert env.client.delete(f"/api/sessions/{sid}/progress").json() == {"points": []} and shown() == []
+    assert env.client.get("/api/sessions/none/progress").status_code == 404
