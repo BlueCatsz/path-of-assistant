@@ -13,6 +13,7 @@ import {
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { openTradeLink } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import {
   type PassiveNodeAction,
   type PassiveNodeHighlight,
@@ -59,6 +60,7 @@ interface LinkifyContext {
   onHover?: (highlight: PassiveNodeHighlight | null) => void;
   onClick?: (highlight: PassiveNodeHighlight) => void;
   beforeText: string;
+  t: ReturnType<typeof useI18n>["t"];
 }
 
 function actionStyles(action: PassiveNodeAction, isPinned: boolean): string {
@@ -72,6 +74,11 @@ function actionStyles(action: PassiveNodeAction, isPinned: boolean): string {
       ? "bg-emerald-500/20 text-emerald-200 decoration-emerald-400"
       : "text-emerald-200/95 decoration-emerald-400/70 hover:bg-emerald-500/15 hover:text-emerald-100";
   }
+  if (action === "neutral") {
+    return isPinned
+      ? "bg-slate-400/20 text-slate-100 decoration-slate-300"
+      : "text-slate-200 decoration-slate-400/70 hover:bg-slate-400/15 hover:text-white";
+  }
   return isPinned
     ? "bg-[#dfba78]/20 text-[#f8e3b0] decoration-[#dfba78]"
     : "text-[#f0d290] decoration-[#dfba78]/65 hover:bg-[#dfba78]/15 hover:text-[#fae6b6]";
@@ -80,6 +87,7 @@ function actionStyles(action: PassiveNodeAction, isPinned: boolean): string {
 function actionDot(action: PassiveNodeAction): string {
   if (action === "remove") return "bg-rose-400";
   if (action === "add") return "bg-emerald-400";
+  if (action === "neutral") return "bg-slate-400";
   return "bg-[#f0c665]";
 }
 
@@ -119,7 +127,7 @@ function linkifyTextSegment(
     const prefix = text.slice(lastIdx, start);
     const contextBefore = (ctx.beforeText + prefix).slice(-140);
     const afterInSegment = text.slice(start + matchedStr.length);
-    const contextAfter = (afterInSegment + followingText).slice(0, 32);
+    const contextAfter = (afterInSegment + followingText).slice(0, 60);
 
     const resolvedMatch = resolveMatchedNodeWithAction(
       ctx.lookup,
@@ -152,20 +160,23 @@ function linkifyTextSegment(
         : "Small Passive";
     const countSuffix =
       resolvedNodes.length > 1 ? ` × ${resolvedNodes.length}` : "";
+    const { t } = ctx;
     const statusLabel =
       action === "remove"
-        ? `Allocated${countSuffix} — remove`
+        ? t("tree.suggested_remove")
         : action === "add"
-        ? "Unallocated — add"
-        : `Allocated${countSuffix}`;
+        ? t("tree.suggested_add")
+        : action === "neutral"
+        ? t("tree.not_allocated")
+        : t("tree.allocated");
     const tooltipLines = [
-      `${resolved.n} (${typeLabel} • ${statusLabel})`,
+      `${resolved.ln || resolved.n} (${typeLabel} • ${statusLabel}${countSuffix})`,
       ...resolved.s.slice(0, 4).map((s) => `• ${s}`),
       isPinned
-        ? "Click again to unpin"
+        ? t("tree.link_unpin")
         : ctx.isTreeTabOpen
-        ? "Hover to highlight • Click to pin"
-        : "Click to highlight on Passive Tree",
+        ? t("tree.link_pin")
+        : t("tree.link_show"),
     ];
 
     const highlight: PassiveNodeHighlight = {
@@ -223,6 +234,8 @@ function linkifyTextSegment(
 }
 
 const SKIP_TAGS = new Set(["a", "pre", "code", "button", "script", "style"]);
+// These have a component of their own below, which links the names inside them
+const BLOCK_TAGS = new Set(["p", "li", "td", "th", "blockquote", "h2", "h3"]);
 const EMPHASIS_TAGS = new Set(["strong", "b", "em", "i"]);
 
 function linkifyChildren(
@@ -236,7 +249,7 @@ function linkifyChildren(
   return arr.map((child, idx) => {
     const nextSiblingText =
       idx + 1 < arr.length
-        ? extractPlainText(arr[idx + 1]).slice(0, 32)
+        ? arr.slice(idx + 1).map(extractPlainText).join("").slice(0, 60)
         : trailingFromParent;
 
     if (typeof child === "string") {
@@ -252,9 +265,10 @@ function linkifyChildren(
       return child;
     }
     if (isValidElement(child)) {
-      const el = child as ReactElement<{ children?: ReactNode }>;
-      const tag = typeof el.type === "string" ? el.type.toLowerCase() : "";
-      if (SKIP_TAGS.has(tag)) {
+      const el = child as ReactElement<{ children?: ReactNode; node?: { tagName?: string } }>;
+      // Elements with an own component (links!) have a function as type: react-markdown gives their tag in `node`
+      const tag = typeof el.type === "string" ? el.type.toLowerCase() : el.props.node?.tagName ?? "";
+      if (SKIP_TAGS.has(tag) || BLOCK_TAGS.has(tag)) {
         return el;
       }
       if (el.props && el.props.children !== undefined) {
@@ -283,6 +297,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
   onHoverPassiveNode,
   onClickPassiveNode,
 }: MarkdownRendererProps) {
+  const { t } = useI18n();
   const headingSections = useMemo(
     () => (passiveLookup?.regex ? parseHeadingSections(content) : []),
     [content, passiveLookup]
@@ -299,6 +314,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
     isTreeTabOpen,
     onHoverPassiveNode,
     onClickPassiveNode,
+    t,
   });
   stateRef.current = {
     passiveLookup,
@@ -309,6 +325,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
     isTreeTabOpen,
     onHoverPassiveNode,
     onClickPassiveNode,
+    t,
   };
 
   const hasLookup = Boolean(passiveLookup?.regex);
@@ -338,6 +355,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
           onHover: s.onHoverPassiveNode,
           onClick: s.onClickPassiveNode,
           beforeText: "",
+          t: s.t,
         };
         return <Tag>{linkifyChildren(children, ctx)}</Tag>;
       };

@@ -8,12 +8,20 @@ import {
   TreeLayoutNode,
 } from "@/lib/api";
 import {
+  type PassiveNodeAction,
   type PassiveNodeHighlight,
   findShortestPathToNode,
   getCachedPassiveTreeLayout,
   loadPassiveTreeLayout,
 } from "@/lib/passiveTreeLookup";
 import { useI18n } from "@/lib/i18n";
+
+const HIGHLIGHT_COLORS: Record<PassiveNodeAction, { ring: string; fill: string; glow: string; haloRgb: string }> = {
+  remove: { ring: "#f87171", fill: "#fecaca", glow: "rgba(248, 113, 113, 0.85)", haloRgb: "248, 113, 113" },
+  add: { ring: "#34d399", fill: "#a7f3d0", glow: "rgba(52, 211, 153, 0.85)", haloRgb: "52, 211, 153" },
+  allocated: { ring: "#fbbf24", fill: "#fef08a", glow: "rgba(251, 191, 36, 0.85)", haloRgb: "251, 191, 36" },
+  neutral: { ring: "#cbd5e1", fill: "#e2e8f0", glow: "rgba(203, 213, 225, 0.7)", haloRgb: "203, 213, 225" },
+};
 
 interface PassiveTreeCanvasProps {
   characterClass: string;
@@ -96,7 +104,7 @@ export default function PassiveTreeCanvas({
   }, [layout]);
 
   const previewPath = useMemo(() => {
-    if (!highlightedNode || highlightedNode.action !== "add") return null;
+    if (!highlightedNode || !["add", "neutral"].includes(highlightedNode.action)) return null;
     if (selectedSet.size === 0) return null;
     return findShortestPathToNode(adj, selectedSet, highlightedNode.node.id);
   }, [highlightedNode, adj, selectedSet]);
@@ -186,10 +194,11 @@ export default function PassiveTreeCanvas({
     // 2b. Draw shortest-path preview edges for suggested add node (glowing dashed emerald)
     if (previewPath && previewPath.path.length >= 2) {
       ctx.save();
-      ctx.shadowColor = "rgba(52, 211, 153, 0.85)";
+      const pathColors = HIGHLIGHT_COLORS[highlightedNode?.action ?? "add"];
+      ctx.shadowColor = pathColors.glow;
       ctx.shadowBlur = 10;
       ctx.lineWidth = Math.max(2.2, scale * 36);
-      ctx.strokeStyle = "#34d399";
+      ctx.strokeStyle = pathColors.ring;
       ctx.setLineDash([7, 5]);
       ctx.lineDashOffset = -pulsePhaseRef.current * 24;
       ctx.beginPath();
@@ -244,10 +253,11 @@ export default function PassiveTreeCanvas({
         ctx.strokeStyle = "#ffffff";
         ctx.stroke();
       } else if (isOnPreviewPath) {
-        ctx.fillStyle = "#34d399";
+        const pathColors = HIGHLIGHT_COLORS[highlightedNode?.action ?? "add"];
+        ctx.fillStyle = pathColors.ring;
         ctx.fill();
         ctx.lineWidth = 1.2;
-        ctx.strokeStyle = "#d1fae5";
+        ctx.strokeStyle = pathColors.fill;
         ctx.stroke();
       } else if (n.t === "keystone") {
         ctx.fillStyle = "#4d3519";
@@ -275,27 +285,7 @@ export default function PassiveTreeCanvas({
           : [highlightedNode.node];
       const pulse = pulsePhaseRef.current % 1;
 
-      const palette =
-        highlightedNode.action === "remove"
-          ? {
-              ring: "#f87171",
-              fill: "#fecaca",
-              glow: "rgba(248, 113, 113, 0.85)",
-              haloRgb: "248, 113, 113",
-            }
-          : highlightedNode.action === "add"
-          ? {
-              ring: "#34d399",
-              fill: "#a7f3d0",
-              glow: "rgba(52, 211, 153, 0.85)",
-              haloRgb: "52, 211, 153",
-            }
-          : {
-              ring: "#fbbf24",
-              fill: "#fef08a",
-              glow: "rgba(251, 191, 36, 0.85)",
-              haloRgb: "251, 191, 36",
-            };
+      const palette = HIGHLIGHT_COLORS[highlightedNode.action];
 
       ctx.save();
       for (const rawTarget of targets) {
@@ -662,6 +652,17 @@ export default function PassiveTreeCanvas({
           border: "border-emerald-500/60",
           pill: "bg-emerald-500/20 text-emerald-200 border border-emerald-400/40",
           title: "text-emerald-200",
+        }
+      : highlightedNode.action === "neutral"
+      ? {
+          label: `${t("tree.not_allocated")}${
+            previewPath
+              ? ` (+${previewPath.points} ${previewPath.points === 1 ? t("tree.pt_one") : t("tree.pt_many")})`
+              : ""
+          }`,
+          border: "border-slate-400/50",
+          pill: "bg-slate-400/15 text-slate-200 border border-slate-400/40",
+          title: "text-slate-100",
         }
       : {
           label: `${t("tree.allocated")}${countTag}`,
