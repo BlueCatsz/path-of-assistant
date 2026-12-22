@@ -217,7 +217,8 @@ function Lines({ lines, color }: { lines: string[]; color: string }) {
   );
 }
 
-function RatingDetails({
+/** Why an item got its rating: the reasons, its mods with their tiers, and what the build loses without it. */
+export function RatingDetails({
   item,
   locStat,
 }: {

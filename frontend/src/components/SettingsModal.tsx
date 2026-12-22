@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
-  Check,
   CheckCircle2,
-  Copy,
   Download,
   ExternalLink,
   Github,
@@ -20,6 +18,7 @@ import {
 } from "lucide-react";
 import CliModelPicker from "./CliModelPicker";
 import CliUsagePanel from "./CliUsagePanel";
+import { LocalGpuMemory, LocalModelList } from "./LocalModels";
 import OverlaySettingsPanel from "./OverlaySettingsPanel";
 import SystemReport from "./SystemReport";
 import {
@@ -38,11 +37,9 @@ import {
   setCliProvider,
   setOpenInAppWindow,
   setPriceCheckEnabled,
-  unloadLocalLlm,
   waitForServerRestart,
 } from "@/lib/settings";
 import { UI_LANGUAGES, useI18n } from "@/lib/i18n";
-import { copyText } from "@/lib/clipboard";
 import { errorText } from "@/lib/translate";
 
 const IDLE_UPDATE: UpdateStatus = {
@@ -55,20 +52,14 @@ const IDLE_UPDATE: UpdateStatus = {
 
 interface SettingsModalProps {
   isOpen: boolean;
-  initialSection?: "ai" | "price" | "general";
-  returnLabel?: string;
   onClose: () => void;
   /** Open at the AI usage panel instead of the top */
   showUsage?: boolean;
+  /** Opened by the Setup window: closing goes back there */
+  fromSetup?: boolean;
 }
 
-const GAMING_LOCAL_MODELS = [
-  { id: "qwen2.5:3b", vram: "~2.5 GB", note: "8 GB GPUs — minimal impact alongside PoE 2" },
-  { id: "qwen2.5-coder:7b", vram: "~5.3 GB", note: "12–16 GB GPUs — best gaming-safe balance" },
-  { id: "qwen2.5-coder:14b", vram: "~9.0 GB", note: "16 GB+ GPUs — deeper reasoning (heavier VRAM)" },
-];
-
-export default function SettingsModal({ isOpen, initialSection, returnLabel, onClose, showUsage = false }: SettingsModalProps) {
+export default function SettingsModal({ isOpen, onClose, showUsage = false, fromSetup = false }: SettingsModalProps) {
   const { lang, setLang, t, ts } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -77,9 +68,6 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
   const [updating, setUpdating] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateResult | null>(null);
-  const [unloadingVram, setUnloadingVram] = useState(false);
-  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
-  const aiSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -100,12 +88,6 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
       cancelled = true;
     };
   }, [isOpen]);
-
-  useEffect(() => {
-    if (isOpen && initialSection === "ai" && aiSectionRef.current) {
-      aiSectionRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
-    }
-  }, [isOpen, initialSection, settings]);
 
   const cli = settings?.cli;
   const cliLabel = (id: string) => cli?.options.find((o) => o.id === id)?.label ?? id;
@@ -235,19 +217,19 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-[#4f2428] bg-[#0d0809] shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
         <div className="flex items-center justify-between border-b border-[#2a1618] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            {returnLabel && (
+            {fromSetup && (
               <button
                 type="button"
                 onClick={onClose}
                 className="inline-flex items-center gap-1 rounded border border-[#5c4527] bg-[#1e140c] px-2 py-1 text-[11px] font-medium text-[#dfba78] transition hover:border-[#dfba78]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                {returnLabel}
+                {t("setup.back")}
               </button>
             )}
             <Settings className="h-5 w-5 text-[#dfba78]" />
             <h2 className="font-display text-base font-semibold text-[#f3e9dc]">
-              {initialSection === "ai" ? "AI & Local GPU Settings" : t("settings.title")}
+              {t("settings.title")}
             </h2>
           </div>
           <button
@@ -291,12 +273,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
             </div>
           </div>
           {cli && (
-            <div
-              ref={aiSectionRef}
-              className={`space-y-3 rounded border bg-[#090607] p-4 ${
-                initialSection === "ai" ? "border-[#b58a42] ring-1 ring-[#b58a42]/40" : "border-[#3a1e20]"
-              }`}
-            >
+            <div className="space-y-3 rounded border border-[#3a1e20] bg-[#090607] p-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <label htmlFor="cli-provider" className="text-sm font-semibold text-[#f3e9dc]">
@@ -367,93 +344,12 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                 />
               ))}
               {cli.local_llm && (
-                <div className="flex items-center justify-between gap-3 border-t border-[#2b1718] pt-3 text-xs">
-                  <div className="min-w-0">
-                    <span className="font-semibold text-[#f3e9dc]">Local GPU memory: </span>
-                    {cli.local_llm.loaded_count > 0 ? (
-                      <span className="text-amber-300">
-                        Loaded ({cli.local_llm.loaded_models.map((m) => m.name).join(", ")} ·{" "}
-                        {cli.local_llm.vram_gb.toFixed(1)} GB VRAM)
-                      </span>
-                    ) : cli.local_llm.reachable ? (
-                      <span className="text-emerald-300">Unloaded (0 GB VRAM)</span>
-                    ) : (
-                      <span className="text-[#9c8985]">Ollama not running</span>
-                    )}
-                  </div>
-                  {cli.local_llm.loaded_count > 0 && (
-                    <button
-                      type="button"
-                      disabled={unloadingVram}
-                      onClick={async () => {
-                        setUnloadingVram(true);
-                        try {
-                          const res = await unloadLocalLlm();
-                          setSettings((prev) =>
-                            prev
-                              ? { ...prev, cli: { ...prev.cli, local_llm: res.status } }
-                              : prev
-                          );
-                        } catch (err) {
-                          setError(
-                            err instanceof Error ? err.message : "Could not unload local model."
-                          );
-                        } finally {
-                          setUnloadingVram(false);
-                        }
-                      }}
-                      className="shrink-0 rounded border border-amber-700/70 bg-amber-950/50 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:border-amber-500 disabled:opacity-50"
-                    >
-                      {unloadingVram ? "Unloading…" : "Unload VRAM"}
-                    </button>
-                  )}
-                </div>
+                <LocalGpuMemory
+                  status={cli.local_llm}
+                  onChange={(local_llm) => setSettings((prev) => prev && { ...prev, cli: { ...prev.cli, local_llm } })}
+                />
               )}
-              {(cli.provider === "ollama" || cli.fallback === "ollama") && (
-                <div className="space-y-1.5 border-t border-[#2b1718] pt-3 text-[11px]">
-                  <div className="font-semibold text-[#dfba78]">
-                    Recommended local models (fit alongside PoE 2)
-                  </div>
-                  <div className="space-y-1">
-                    {GAMING_LOCAL_MODELS.map((m) => {
-                      const cmd = `ollama pull ${m.id}`;
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between gap-2 rounded border border-[#2c191a] bg-[#120b0c] px-2 py-1"
-                        >
-                          <div className="min-w-0">
-                            <code className="text-[#f3dca4]">{m.id}</code>{" "}
-                            <span className="text-[#9c8985]">({m.vram}) — {m.note}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void copyText(cmd).then((ok) => {
-                                if (!ok) {
-                                  setError(`Could not copy. Run this in a terminal: ${cmd}`);
-                                  return;
-                                }
-                                setCopiedCmd(cmd);
-                                setTimeout(() => setCopiedCmd(null), 1500);
-                              });
-                            }}
-                            title={`Copy: ${cmd}`}
-                            className="inline-flex shrink-0 items-center gap-1 rounded border border-[#3a2224] px-1.5 py-0.5 text-[10px] text-[#c9bcb0] hover:border-[#b58a42]"
-                          >
-                            {copiedCmd === cmd ? (
-                              <Check className="h-2.5 w-2.5 text-emerald-400" />
-                            ) : (
-                              <Copy className="h-2.5 w-2.5" />
-                            )}
-                            {copiedCmd === cmd ? "Copied" : "Copy pull"}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              {[cli.provider, cli.fallback].includes("ollama") && <LocalModelList />}
             </div>
           )}
 

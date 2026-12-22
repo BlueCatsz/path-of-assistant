@@ -1,3 +1,5 @@
+import { translate } from "./translate";
+
 export type ModelMode = "auto" | "fast" | "deep";
 export type SourcesMode = "wiki_only" | "full";
 
@@ -958,83 +960,60 @@ export interface ItemUpgrade {
   trade_link_type?: "pob2_weighted" | "mod_filters" | null;
 }
 
+/** A listing on the trade site and what PoB2 calculates with it. The server's texts go through `ts()`. */
 export interface FindBestLiveItem {
   name: string;
   price_amount: number | null;
   price_currency: string;
-  /** Price converted to the budget currency via cached poe.ninja rates (only when it differs). */
-  price_in_budget_currency?: number | null;
-  gain: number;
-  gain_per_unit: number | null;
+  /** Only when the seller asks for another currency than the budget's */
+  price_in_budget_currency: number | null;
   dps_before: number;
   dps_after: number;
-  dps_pct?: number;
+  dps_pct: number;
   ehp_before: number;
   ehp_after: number;
-  ehp_pct?: number;
-  spirit_before?: number;
-  spirit_after?: number;
-  spirit_unreserved_before?: number | null;
-  spirit_unreserved_after?: number | null;
+  ehp_pct: number;
+  /** What the character could no longer do with it */
   res_cap_breaks: string[];
-  spirit_breaks?: string[];
-  attr_breaks?: string[];
-  has_break?: boolean;
-  helps_spirit_deficit?: boolean;
-  marginal_warning?: string | null;
-  /** The runner-up with the most gain per currency. */
+  spirit_breaks: string[];
+  attr_breaks: string[];
+  marginal_warning: string | null;
+  /** The one of the other options with the most gain for its price */
   best_value?: boolean;
-  mods?: string[];
+  mods: string[];
   direct_trade_url: string;
-  seller: string;
   whisper: string;
 }
 
 export interface FindBestRetryOption {
   action: "include_whispers" | "relax_weights";
-  label: string;
   factor?: number;
-  description?: string;
 }
 
+/** With `error` only `message` and what was known by then */
 export interface FindBestLiveResult {
   error?: string;
-  message?: string;
-  slot?: string;
-  current?: string;
-  query_source?: string;
-  min_weight?: number | null;
+  message?: string | null;
+  applied_constraints?: string[];
+  weighted_trade_url?: string;
   weight_relax_factor?: number;
   instant_buyout_only?: boolean;
-  applied_constraints?: string[];
-  empty_reason?: string | null;
   retry_options?: FindBestRetryOption[];
+  /** The request limit came before the last listing */
   partial?: boolean;
-  budget_plan?: {
-    total_budget: number;
-    per_slot_cap: number;
-    currency: string;
-    note?: string;
-  };
-  weighted_trade_url?: string | null;
-  guide_slot?: GuideSlot | null;
+  budget_plan?: { per_slot_cap: number; currency: string };
   evaluated_count?: number;
   winner?: FindBestLiveItem | null;
   runner_ups?: FindBestLiveItem[];
-  disclosure?: string;
 }
 
 export interface PobTradeQueryResult {
   ok: boolean;
   error?: string;
-  slot: string;
-  league?: string;
-  stat_count?: number;
-  min_weight?: number | null;
+  message?: string;
   applied_constraints?: string[];
   max_price?: number | null;
   currency?: string | null;
-  status?: string;
   url?: string;
 }
 
@@ -1063,7 +1042,7 @@ async function postItemCheck(path: string, body: object, failure = "Could not ch
 }
 
 /** Same limit as the backend's ParseMobalyticsHtmlRequest.html max_length. */
-export const MAX_SAVED_HTML_CHARS = 8_000_000;
+const MAX_SAVED_HTML_CHARS = 8_000_000;
 
 export async function rateEquippedItems(sessionId: string): Promise<ItemRating[]> {
   return (await postItemCheck("/api/item-ratings", { session_id: sessionId })).items;
@@ -1097,12 +1076,7 @@ export async function parseMobalyticsHtml(
   filename: string,
   sessionId?: string | null
 ): Promise<MobalyticsBuild> {
-  if (html.length > MAX_SAVED_HTML_CHARS) {
-    throw new Error(
-      `That saved page is too large (${(html.length / 1_000_000).toFixed(1)}M characters, limit 8M). ` +
-        "Save it again with Ctrl+S → \"Webpage, HTML Only\"."
-    );
-  }
+  if (html.length > MAX_SAVED_HTML_CHARS) throw new Error(translate("err.page_large"));
   return postItemCheck(
     "/api/mobalytics/parse-html",
     { html, filename, session_id: sessionId || undefined },
@@ -1110,34 +1084,25 @@ export async function parseMobalyticsHtml(
   );
 }
 
-/** Run headless PoB2 passive tree respec or next-points optimization (0 AI tokens). */
-/** Direct deterministic PoB2 Trader live listing search & comparison (0 LLM tokens). */
-export async function findBestLiveUpgrade(
+/** Reads listings of the trade site and compares them in PoB2. Only with the live price check on. */
+export function findBestLiveUpgrade(
   sessionId: string,
   opts: {
     slot: string;
+    weights: string;
     total_budget: number;
     currency: string;
-    weights?: string;
-    max_per_item?: number;
     instant_buyout_only?: boolean;
     weight_relax_factor?: number;
-    required_stats?: string[];
   }
 ): Promise<FindBestLiveResult> {
   return postItemCheck("/api/item-find-best", { session_id: sessionId, ...opts }, "Could not search live listings");
 }
 
-/** Direct deterministic headless PoB2 TradeQueryGenerator H4sI URL builder (0 LLM tokens, 0 GGG API calls). */
-export async function generatePobTradeQuery(
+/** PoB2's weighted search as a link. Sends nothing to the trade site. */
+export function generatePobTradeQuery(
   sessionId: string,
-  opts: {
-    slot: string;
-    weights?: string;
-    max_price?: number;
-    currency?: string;
-    required_stats?: string[];
-  }
+  opts: { slot: string; weights: string; max_price: number; currency: string }
 ): Promise<PobTradeQueryResult> {
   return postItemCheck("/api/pob-trade-query", { session_id: sessionId, ...opts }, "Could not build the PoB2 trade query");
 }
@@ -1341,47 +1306,30 @@ export interface SetupPoBBuildEntry {
   modified_at: number;
 }
 
+/** What the Setup window shows, from `backend/app/setup_status.py`. */
 export interface SetupStatus {
-  platform: string;
-  overlay_supported: boolean;
-  pob2: {
-    found: boolean;
-    install_dir: string;
-    builds_count: number;
-    latest_build: SetupPoBBuildEntry | null;
-    builds: SetupPoBBuildEntry[];
-  };
+  pob2: { found: boolean; install_dir: string; builds_count: number; builds: SetupPoBBuildEntry[] };
   client_log: {
     found: boolean;
-    log_path: string;
     zone: string;
     area_level: number | null;
-    character_name: string;
     character_level: number | null;
+    /** The log's level is behind the build's: the game logs level-ups on this PC only */
     stale_vs_build: boolean;
   };
   ai: {
     provider: string;
     tier: "local" | "cloud_cli";
     active_model: string;
-    base_url: string;
-    context_profile: string;
-    available_models: { id: string; label: string }[];
-    installed_count?: number;
-    recommended_local_models?: { id: string; vram_gb: number; tier: string; note: string }[];
-    warning: string;
+    warning: null | { code: "unreachable"; url: string } | { code: "small_model"; model: string; better: string };
   };
   session: {
-    session_id: string | null;
     has_build: boolean;
     build_title: string;
     build_level: number | null;
-    source_url: string;
-    has_pob_xml: boolean;
     has_guide: boolean;
     guide_name: string;
     guide_stages_count: number;
-    guide_active_stage: number | null;
     guardrails_count: number;
   };
 }
