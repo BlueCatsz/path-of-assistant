@@ -218,6 +218,17 @@ local function slotAccepts(build, item, slotName, slot)
 		and (slot.weaponSet or slot.shown()) and true or false
 end
 
+-- Mod lines PoB2 could not parse (shown red in PoB2): lets callers reject a bad translation
+local function unreadMods(item)
+	local lines = { }
+	for _, list in ipairs({ item.runeModLines, item.enchantModLines, item.implicitModLines, item.explicitModLines }) do
+		for _, modLine in ipairs(list or { }) do
+			if modLine.extra then lines[#lines + 1] = modLine.line end
+		end
+	end
+	return lines
+end
+
 -- Resistances that change nothing about the damage this character takes: chaos under Chaos Inoculation,
 -- lightning with "Lightning Resistance does not affect Lightning damage taken" (Doryani's Prototype).
 -- `override` is the item swap behind `output`, so replacing the item that gives the effect ends it.
@@ -241,65 +252,6 @@ local function buildStats(build)
 	local picked = pickStats(stats)
 	picked.IgnoredResists = ignoredResists(build, stats)
 	return picked, dpsStat(picked, useFullDPS)
-end
-
--- Select the skill that deals the most damage when the selected main skill deals none (Wind Dancer, an aura...):
--- every DPS comparison would be 0 to 0. A build that shows damage is left alone, so the player's choice counts.
--- argText is JSON: { prefer = "<skill>" }, the skill used before: it wins over a stronger one when it deals damage.
--- Attacks PoB2 adds itself (Parry, a weapon's basic attack) only count when the player supports them.
--- Returns { changed = false } or the build XML with the new selection. Nothing is written to disk.
-function poa_damage_skill(argText)
-	local args = json.decode(argText or "") or { }
-	local build = currentBuild()
-	if not build or not build.skillsTab or not build.calcsTab then
-		return json.encode({ ok = false, error = "No build loaded." })
-	end
-	local stats, stat = buildStats(build)
-	if (stats[stat] or 0) > 0 then
-		return json.encode({ ok = true, changed = false })
-	end
-	local groups, selected = build.skillsTab.socketGroupList, build.mainSocketGroup
-	local function skillName(group)
-		local gem = group and group.gemList[1]
-		return gem and (gem.gemData and gem.gemData.name or gem.nameSpec) or nil
-	end
-	local best, bestDPS = nil, 0
-	for index, group in ipairs(groups) do
-		if group.enabled and index ~= selected and (group.source ~= "Default Attack" or #group.gemList > 1) then
-			build.mainSocketGroup = index
-			wipeGlobalCache()
-			local ok, output = pcall(function() return (select(2, build.calcsTab.calcs.getMiscCalculator(build))) end)
-			if ok and type(output) == "table" then
-				local picked = pickStats(output)
-				local dps = picked[dpsStat(picked, false)] or 0
-				local gem = group.gemList[1]
-				if dps > 0 and args.prefer and gem and (gem.nameSpec == args.prefer or skillName(group) == args.prefer) then
-					best, bestDPS = index, dps
-					break
-				end
-				if dps > bestDPS then best, bestDPS = index, dps end
-			end
-		end
-	end
-	build.mainSocketGroup = best or selected
-	wipeGlobalCache()
-	if not best then
-		return json.encode({ ok = true, changed = false })
-	end
-	build.modFlag, build.buildFlag = true, true
-	runCallback("OnFrame")
-	local xmlText = build:SaveDB("Path of Assistant")
-	if type(xmlText) ~= "string" or xmlText == "" then
-		return json.encode({ ok = false, dirty = true, error = "PoB2 could not save the build." })
-	end
-	local reloaded = json.decode(poa_load_build(xmlText))
-	if not reloaded or not reloaded.ok then
-		return json.encode({ ok = false, dirty = true, error = "PoB2 could not load the build it just saved." })
-	end
-	return json.encode({
-		ok = true, changed = true, skill = skillName(groups[best]), selected = skillName(groups[selected]),
-		dps = bestDPS, xml = xmlText,
-	})
 end
 
 -- Select the skill that deals the most damage when the selected main skill deals none (Wind Dancer, an aura...):
@@ -454,15 +406,7 @@ function poa_compare(itemText)
 		end
 	end
 	table.sort(slots, function(a, b) return a.slot < b.slot end)
-	-- Mod lines PoB2 could not parse (shown red in PoB2): lets callers reject a bad translation
-	local unsupported = { }
-	for _, list in ipairs({ item.runeModLines, item.enchantModLines, item.implicitModLines, item.explicitModLines }) do
-		for _, modLine in ipairs(list or { }) do
-			if modLine.extra then
-				unsupported[#unsupported + 1] = modLine.line
-			end
-		end
-	end
+	local unsupported = unreadMods(item)
 	local baseStats = pickStats(base)
 	baseStats.IgnoredResists = ignoredResists(build, base)
 	return json.encode({
@@ -1313,6 +1257,509 @@ do
 			local loaded = json.decode(poa_load_build(xmlText))
 			assert(loaded and loaded.ok, "PoB2 could not load the changed tree.")
 			return { ok = true, before = before, after = freshResult(currentBuild(), otherSets), without_effect = withoutEffect, xml = xmlText }
+		end)
+		if not ok then result = { ok = false, error = tostring(result) } end
+		local restored = json.decode(poa_load_build(args.xml))
+		result.restored = restored and restored.ok and true or false
+		return json.encode(result)
+	end
+
+	-- What-if (used by app/tools/pob_try.py): any mix of skill, Config, gem, passive, item and mod changes on a
+	-- copy of the build. Every change goes through PoB2's own classes, the way a click in its window does.
+	local configOptions
+
+	local function fail(message, ...)
+		error(select("#", ...) > 0 and message:format(...) or message, 0)
+	end
+
+	local function plain(text)
+		return (StripEscapes(tostring(text or "")):gsub("%s+", " "):gsub("^ ", ""):gsub("[ :]+$", ""))
+	end
+
+	local function same(a, b)
+		return plain(a):lower() == plain(b):lower()
+	end
+
+	-- The entries of `list` (strings) that share the most words with `wanted`, for a helpful refusal
+	local function similar(wanted, list)
+		local words, ranked = { }, { }
+		for word in tostring(wanted):gsub("(%l)(%u)", "%1 %2"):lower():gmatch("%w+") do words[#words + 1] = word end
+		for i, text in ipairs(list) do
+			local hits, lower = 0, text:lower()
+			for _, word in ipairs(words) do
+				if #word > 2 and lower:find(word, 1, true) then hits = hits + 1 end
+			end
+			if hits > 0 then ranked[#ranked + 1] = { text = text, hits = hits, i = i } end
+		end
+		table.sort(ranked, function(a, b) return a.hits == b.hits and a.i < b.i or a.hits > b.hits end)
+		local out = { }
+		for i = 1, math.min(#ranked, 12) do out[i] = ranked[i].text end
+		return #out > 0 and " Similar: " .. table.concat(out, "; ") .. "." or ""
+	end
+
+	local function recalculate(build)
+		build.buildFlag = true
+		runCallback("OnFrame")
+	end
+
+	local function optionLabel(option)
+		local label = plain(option.label)
+		return label ~= "" and option.var .. " (" .. label .. ")" or option.var
+	end
+
+	local function configOption(name)
+		configOptions = configOptions or LoadModule("Modules/ConfigOptions")
+		local labels = { }
+		for _, option in ipairs(configOptions) do
+			if option.var then
+				if same(option.var, name) or same(option.label, name) then return option end
+				labels[#labels + 1] = optionLabel(option)
+			end
+		end
+		fail("PoB2 has no Config option '%s'.%s", name, similar(name, labels))
+	end
+
+	local function configValue(option, raw)
+		local text = plain(raw):lower()
+		if option.type == "check" then
+			if text == "true" or text == "on" or text == "yes" or text == "1" then return true end
+			if text == "false" or text == "off" or text == "no" or text == "0" then return false end
+			fail("%s is on or off: use true or false.", optionLabel(option))
+		elseif option.type == "list" then
+			local choices = { }
+			for i, choice in ipairs(option.list) do
+				if same(choice.val, raw) or same(choice.label, raw) then return choice.val end
+				choices[i] = tostring(choice.val)
+			end
+			fail("%s takes one of: %s.", optionLabel(option), table.concat(choices, ", "))
+		elseif option.type == "text" then
+			return tostring(raw)
+		end
+		return tonumber(text) or fail("%s takes a number.", optionLabel(option))
+	end
+
+	local function setConfig(build, entry, log, warnings)
+		local option = configOption(entry.name)
+		local value = configValue(option, entry.value)
+		local tab = build.configTab
+		local set = tab.configSets[tab.activeConfigSetId]
+		local old = set.input[option.var]
+		if old == nil then old = set.placeholder[option.var] end
+		if old == nil then old = tab:GetDefaultState(option.var, type(value)) end
+		if old == value then
+			warnings[#warnings + 1] = ("Config %s is already %s."):format(optionLabel(option), tostring(value))
+			return
+		end
+		set.input[option.var] = value
+		tab:BuildModList()
+		recalculate(build)
+		log[#log + 1] = ("Config %s: %s -> %s"):format(optionLabel(option), tostring(old), tostring(value))
+	end
+
+	-- What the player's Config claims about the fight, beyond PoB2's defaults: the numbers are only true with it
+	local function configInUse(build)
+		configOptions = configOptions or LoadModule("Modules/ConfigOptions")
+		local tab, out = build.configTab, { }
+		local input = tab.configSets[tab.activeConfigSetId].input
+		for _, option in ipairs(configOptions) do
+			local value = option.var and input[option.var]
+			if value ~= nil and value ~= ""
+				and (option.var == "enemyIsBoss" or value ~= tab:GetDefaultState(option.var, type(value))) then
+				out[#out + 1] = optionLabel(option) .. " = " .. tostring(value)
+			end
+		end
+		return out
+	end
+
+	local function gemName(gem)
+		return gem.gemData and gem.gemData.name or gem.grantedEffect and gem.grantedEffect.name or gem.nameSpec or "?"
+	end
+
+	local function isSupport(gem)
+		local effect = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
+		return effect and effect.support and true or false
+	end
+
+	local function displayedSkill(group, index)
+		local skill = group.displaySkillList and group.displaySkillList[index]
+		return skill and skill.activeEffect and skill.activeEffect.grantedEffect and skill, skill and skill.activeEffect
+	end
+
+	-- The skill group (and which of its skills) called `name`, or number N for "#N"
+	local function findGroup(build, name)
+		local groups = build.skillsTab.socketGroupList
+		local number = tonumber(plain(name):match("^#?(%d+)$"))
+		if number then
+			if not groups[number] then fail("The build has no skill group #%d, only %d.", number, #groups) end
+			return number, groups[number]
+		end
+		local found, names = { }, { }
+		for index, group in ipairs(groups) do
+			local first
+			for i in ipairs(group.displaySkillList or { }) do
+				local _, effect = displayedSkill(group, i)
+				if effect and same(effect.grantedEffect.name, name) then first = i break end
+			end
+			for _, gem in ipairs(group.gemList) do
+				if not isSupport(gem) then
+					names[#names + 1] = ("#%d %s"):format(index, gemName(gem))
+					if same(gemName(gem), name) then first = first or 0 end
+				end
+			end
+			if first then found[#found + 1] = { index = index, group = group, skill = first > 0 and first or nil } end
+		end
+		if #found > 1 then
+			local usable = { }
+			for _, entry in ipairs(found) do
+				if entry.index == build.mainSocketGroup then usable = { entry } break end
+				if entry.group.enabled then usable[#usable + 1] = entry end
+			end
+			if #usable ~= 1 then
+				local numbers = { }
+				for i, entry in ipairs(found) do numbers[i] = "#" .. entry.index end
+				fail("The build has '%s' more than once: use %s instead of the name.", name, table.concat(numbers, " or "))
+			end
+			found = usable
+		end
+		if not found[1] then fail("The build has no skill '%s'. It has: %s.", name, table.concat(names, "; ")) end
+		return found[1].index, found[1].group, found[1].skill
+	end
+
+	-- The parts of the selected skill that PoB2 calculates one at a time (projectile, explosion...)
+	local function skillParts(build)
+		local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
+		local _, effect = displayedSkill(group or { }, group and group.mainActiveSkill or 1)
+		if not effect then return { } end
+		local granted, source = effect.grantedEffect, effect.srcInstance
+		local parts = { }
+		if granted.parts and #granted.parts > 1 then
+			for i, part in ipairs(granted.parts) do parts[i] = plain(part.name) end
+			return parts, source.skillPart or 1, function(i) source.skillPart = i end, source
+		end
+		for i, set in ipairs(granted.statSets or { }) do parts[i] = plain(set.label) end
+		return parts, source.statSet and source.statSet[granted.id] or 1, function(i)
+			source.statSet = source.statSet or { }
+			source.statSet[granted.id] = i
+		end, source
+	end
+
+	local function selectSkill(build, setup, log)
+		if setup.main_skill then
+			local function current()
+				local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
+				local _, effect = displayedSkill(group or { }, group and group.mainActiveSkill or 1)
+				return effect and effect.grantedEffect.name or group and group.gemList[1] and gemName(group.gemList[1]) or "none"
+			end
+			local old, oldIndex = current(), build.mainSocketGroup
+			local index, group, skill = findGroup(build, setup.main_skill)
+			if not group.enabled then fail("The skill '%s' is switched off in PoB2.", setup.main_skill) end
+			build.mainSocketGroup = index
+			group.mainActiveSkill = skill or group.mainActiveSkill or 1
+			recalculate(build)
+			if index ~= oldIndex or current() ~= old then
+				log[#log + 1] = ("Main skill: %s -> %s"):format(old, current())
+			end
+		end
+		if setup.skill_part then
+			local parts, current, choose = skillParts(build)
+			local wanted = tonumber(setup.skill_part)
+			for i, label in ipairs(parts) do
+				if same(label, setup.skill_part) then wanted = i end
+			end
+			if not wanted or not parts[wanted] then
+				fail("The selected skill has no part '%s'. It has: %s.", setup.skill_part, table.concat(parts, "; "))
+			end
+			choose(wanted)
+			recalculate(build)
+			log[#log + 1] = ("Skill part: %s -> %s"):format(parts[current] or "?", parts[wanted])
+		end
+		if setup.skill_stages then
+			local _, _, _, source = skillParts(build)
+			if not source then fail("The selected skill has no stages.") end
+			log[#log + 1] = ("Skill stages: %s -> %d"):format(tostring(source.skillStageCount or "default"), setup.skill_stages)
+			source.skillStageCount = tonumber(setup.skill_stages)
+			recalculate(build)
+		end
+	end
+
+	-- A few names belong to both a skill and a support: `support` says which one is meant
+	local function findGemData(name, support)
+		local best, names = nil, { }
+		local function rank(gem)
+			return ((gem.legacy or gem.grantedEffect.legacy) and 0 or 1) + ((gem.grantedEffect.support or false) == support and 2 or 0)
+		end
+		for _, gem in pairs(data.gems) do
+			local effect = gem.grantedEffect
+			if effect and not gem.uniqueTriggered and not effect.hidden and not effect.fromItem and not effect.fromTree then
+				if same(gem.name, name) and (not best or rank(gem) > rank(best)) then best = gem end
+				names[#names + 1] = gem.name
+			end
+		end
+		table.sort(names)
+		return best or fail("PoB2 has no gem '%s'.%s", name, similar(name, names))
+	end
+
+	-- entry = { skill, remove, add, level, quality }: swap, add or remove a gem, or set the level of `add`
+	local function changeGem(build, entry, log, warnings, watched)
+		local groupIndex, group = findGroup(build, entry.skill)
+		local gems, tab = group.gemList, build.skillsTab
+		local function position(name)
+			for i, gem in ipairs(gems) do
+				if same(gemName(gem), name) then return i, gem end
+			end
+		end
+		local label = gemName(gems[1] or { nameSpec = entry.skill })
+		local index, old
+		if entry.remove then
+			index, old = position(entry.remove)
+			if not index then
+				local names = { }
+				for i, gem in ipairs(gems) do names[i] = gemName(gem) end
+				fail("'%s' has no gem '%s'. It has: %s.", label, entry.remove, table.concat(names, "; "))
+			end
+		end
+		if not entry.add then
+			if #gems == 1 then group.enabled = false else table.remove(gems, index) end
+			log[#log + 1] = ("%s: without %s"):format(label, gemName(old))
+		else
+			local at, present = position(entry.add)
+			if present and present == old then at, present = nil, nil end
+			if present and (old or present.enabled and not entry.level and not entry.quality) then fail("'%s' already has %s.", label, gemName(present)) end
+			local gem = present
+			local before = present and ("level %s, quality %s%s"):format(tostring(present.level), tostring(present.quality), present.enabled and "" or ", switched off")
+			if not gem then
+				local wasActive = old and not isSupport(old)
+				local gemData = findGemData(entry.add, not wasActive)
+				if old and wasActive == (gemData.grantedEffect.support and true or false) then
+					fail("%s and %s cannot replace each other: one is a support.", gemName(old), gemData.name)
+				end
+				gem = {
+					nameSpec = gemData.name, gemId = gemData.id, count = 1, enableGlobal1 = true, enableGlobal2 = true,
+					level = wasActive and old.level or tab:ProcessGemLevel(gemData), quality = old and old.quality or 0,
+				}
+				if old then
+					gems[index] = gem
+				else
+					gems[#gems + 1] = gem
+					if gemData.grantedEffect.support then
+						warnings[#warnings + 1] = ("%s needs a free support socket in %s."):format(gemData.name, label)
+					end
+				end
+			end
+			gem.enabled = true
+			gem.level = entry.level or gem.level
+			gem.quality = entry.quality or gem.quality
+			tab:ProcessSocketGroup(group)
+			if entry.level and gem.level ~= entry.level then
+				fail("PoB2 has no level %d of %s.", entry.level, gemName(gem))
+			end
+			local now = ("level %s, quality %s"):format(tostring(gem.level), tostring(gem.quality))
+			log[#log + 1] = present and ("%s: %s %s -> %s"):format(label, gemName(gem), before, now)
+				or old and ("%s: %s -> %s (%s)"):format(label, gemName(old), gemName(gem), now)
+				or ("%s: with %s (%s)"):format(label, gemName(gem), now)
+			if isSupport(gem) then
+				watched[groupIndex] = watched[groupIndex] or { }
+				watched[groupIndex][gemName(gem)] = true
+			end
+		end
+		tab:ProcessSocketGroup(group)
+		recalculate(build)
+	end
+
+	-- Supports that do nothing change no number: PoB2 only greys them out. `watched`: the groups that got a support
+	local function idleSupports(build, watched, warnings)
+		for index, names in pairs(watched) do
+			local group = build.skillsTab.socketGroupList[index]
+			local label = group and group.gemList[1] and gemName(group.gemList[1])
+			for _, gem in ipairs(group and group.gemList or { }) do
+				local effect = isSupport(gem) and gem.enabled and gem.supportEffect
+				if effect and effect.superseded then
+					warnings[#warnings + 1] = ("%s does nothing in %s: only one support of its family counts there."):format(gemName(gem), label)
+				elseif effect and names[gemName(gem)] and effect.isSupporting and not next(effect.isSupporting) then
+					warnings[#warnings + 1] = ("%s cannot support %s: it does nothing there."):format(gemName(gem), label)
+				end
+			end
+		end
+	end
+
+	local function findPassive(spec, name, allocated)
+		local id = tonumber(plain(name))
+		local found, names = { }, { }
+		for nodeId, node in pairs(spec.nodes) do
+			if (node.alloc and true or false) == allocated and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
+				local label = node.dn or node.name or ""
+				if nodeId == id then return node end
+				if not id and same(label, name) and (allocated or node.path) then found[#found + 1] = node end
+				if node.type == "Notable" or node.type == "Keystone" then names[#names + 1] = label end
+			end
+		end
+		if #found == 1 then return found[1] end
+		if #found > 1 then
+			local ids = { }
+			for i, node in ipairs(found) do ids[i] = tostring(node.id) end
+			table.sort(ids)
+			fail("%d passives are called '%s': use the id (%s).", #found, name, table.concat(ids, ", ", 1, math.min(#ids, 15)))
+		end
+		table.sort(names)
+		fail(allocated and "The build has not taken a passive '%s'.%s" or "There is no passive '%s' left to take.%s", name, similar(name, names))
+	end
+
+	local function changePassives(build, passives, log)
+		local spec = build.spec
+		local function difference(before)
+			local names = { }
+			for id, node in pairs(spec.allocNodes) do
+				if not before[id] then names[#names + 1] = node.dn or node.name end
+			end
+			for id, label in pairs(before) do
+				if not spec.allocNodes[id] then names[#names + 1] = label end
+			end
+			table.sort(names)
+			return names
+		end
+		local function taken()
+			local out = { }
+			for id, node in pairs(spec.allocNodes) do out[id] = node.dn or node.name or tostring(id) end
+			return out
+		end
+		for _, name in ipairs(passives.remove or { }) do
+			local node, before = findPassive(spec, name, true), taken()
+			if node.isFreeAllocate or node.isGrantedPassive then fail("%s costs no point, so it cannot be refunded.", node.dn) end
+			spec:DeallocNode(node)
+			local names = difference(before)
+			log[#log + 1] = ("Refund %s (%d points: %s)"):format(before[node.id], #names, table.concat(names, ", "))
+		end
+		spec.allocMode = 0
+		if passives.attribute then
+			spec.attributeIndex = nil
+			for id, node in pairs(spec.nodes) do
+				for _, option in ipairs(node.isAttribute and attributeOptions(spec, id) or { }) do
+					if same(option.name, passives.attribute) then spec.attributeIndex = option.index break end
+				end
+				if spec.attributeIndex then break end
+			end
+			if not spec.attributeIndex then fail("Travel passives give Strength, Dexterity or Intelligence, not '%s'.", passives.attribute) end
+		end
+		for _, name in ipairs(passives.add or { }) do
+			local node, before = findPassive(spec, name, false), taken()
+			local label = node.dn or node.name
+			spec:AllocNode(node)
+			local names = difference(before)
+			if not spec.allocNodes[node.id] then fail("PoB2 cannot connect the passive '%s' to this tree.", label) end
+			log[#log + 1] = ("Take %s (%d points: %s)"):format(label, #names, table.concat(names, ", "))
+		end
+		recalculate(build)
+	end
+
+	local function putOn(build, entry, log, warnings)
+		local itemsTab = build.itemsTab
+		local item = new("Item"):Item((entry.item:gsub("\r\n", "\n")))
+		if not item.base then fail("PoB2 could not read the item.") end
+		local fits, chosen = { }, nil
+		for name, slot in pairs(itemsTab.slots) do
+			if slotAccepts(build, item, name, slot) then
+				fits[#fits + 1] = name
+				if entry.slot and same(name, entry.slot) then chosen = name end
+			end
+		end
+		table.sort(fits)
+		if #fits == 0 then fail("PoB2 says %s fits no slot of this build.", item.name) end
+		if not chosen and (entry.slot or #fits > 1) then
+			fail("Name the slot for %s: %s.", item.name, table.concat(fits, " or "))
+		end
+		chosen = chosen or fits[1]
+		local slot = itemsTab.slots[chosen]
+		local replaced = itemsTab.items[slot.selItemId]
+		itemsTab:AddItem(item, true)
+		slot:SetSelItemId(item.id)
+		itemsTab:PopulateSlots()
+		recalculate(build)
+		if slot.selItemId ~= item.id then fail("PoB2 did not keep %s in %s.", item.name, chosen) end
+		log[#log + 1] = ("%s: %s -> %s"):format(chosen, replaced and replaced.name or "empty", item.name)
+		for _, line in ipairs(unreadMods(item)) do
+			warnings[#warnings + 1] = ("Not calculated, PoB2 cannot read this mod of %s: %s"):format(item.name, plain(line))
+		end
+	end
+
+	local function addMods(build, lines, log)
+		for _, line in ipairs(lines) do
+			local mods, extra = modLib.parseMod(plain(line))
+			if not mods or #mods == 0 or extra then fail("PoB2 cannot read the mod '%s'.", line) end
+			log[#log + 1] = "Extra mod: " .. plain(line)
+		end
+		local tab = build.configTab
+		local set = tab.configSets[tab.activeConfigSetId]
+		set.customModsList = set.customModsList or { }
+		table.insert(set.customModsList, { title = "What-if", enabled = true, text = table.concat(lines, "\n") })
+		tab:BuildModList()
+		recalculate(build)
+	end
+
+	local function whatIfResult(build)
+		local _, output = treeCalculator(build)
+		local stats, stat = buildStats(build)
+		local mainSkill = build.calcsTab.mainEnv and build.calcsTab.mainEnv.player.mainSkill
+		local effect = mainSkill and mainSkill.activeEffect
+		local parts, part = skillParts(build)
+		return {
+			stats = stats, dps_stat = stat, rows = sideBarRows(build, output),
+			main_skill = effect and effect.grantedEffect and effect.grantedEffect.name or nil,
+			parts = #parts > 1 and parts or nil, part = #parts > 1 and parts[part] or nil,
+		}
+	end
+
+	-- PoB2 saves the changed build and loads it again, so the numbers are those of a build opened with these changes
+	local function reopened()
+		local xmlText = currentBuild():SaveDB("Path of Assistant")
+		assert(type(xmlText) == "string" and xmlText ~= "", "PoB2 could not save the changed build.")
+		local loaded = json.decode(poa_load_build(xmlText))
+		assert(loaded and loaded.ok, "PoB2 could not load the changed build.")
+		return currentBuild()
+	end
+
+	-- argText is JSON: { xml = "<the loaded build>",
+	--   setup = { main_skill, skill_part, skill_stages, config = { { name, value } } },
+	--   changes = { gems = { { skill, remove, add, level, quality } }, passives = { add, remove, attribute },
+	--               items = { { item, slot } }, mods = { "<mod line>" } } }.
+	-- Only the last kind given is tested: the changes, else the Config, else the main skill. What comes before it is
+	-- how the build is measured and applies to both sides, so a skill is never compared with another one by accident.
+	-- Nothing is written to disk, and the original build is loaded again before this returns.
+	function poa_what_if(argText)
+		local args = json.decode(argText)
+		local setup, changes = args.setup or { }, args.changes or { }
+		local ok, result = pcall(function()
+			local build = assert(currentBuild(), "No build loaded.")
+			assert(build.spec and build.calcsTab and build.skillsTab and build.configTab, "No build loaded.")
+			local warnings, watched = { }, { }
+			local saved = whatIfResult(build)
+			local steps = { { log = { }, result = saved } }
+			local function step(change)
+				local log = { }
+				change(log)
+				if #log > 0 then
+					build = reopened()
+					steps[#steps + 1] = { log = log, result = whatIfResult(build) }
+				end
+			end
+			step(function(log) selectSkill(build, setup, log) end)
+			step(function(log)
+				for _, entry in ipairs(setup.config or { }) do setConfig(build, entry, log, warnings) end
+			end)
+			step(function(log)
+				if changes.passives then changePassives(build, changes.passives, log) end
+				for _, entry in ipairs(changes.items or { }) do putOn(build, entry, log, warnings) end
+				for _, entry in ipairs(changes.gems or { }) do changeGem(build, entry, log, warnings, watched) end
+				if changes.mods and #changes.mods > 0 then addMods(build, changes.mods, log) end
+			end)
+			idleSupports(build, watched, warnings)
+			local measured = { }
+			for i = 2, #steps - 1 do
+				for _, line in ipairs(steps[i].log) do measured[#measured + 1] = line end
+			end
+			return {
+				ok = true, setup = measured, changes = steps[#steps].log, warnings = warnings, saved = saved,
+				before = steps[math.max(#steps - 1, 1)].result, after = steps[#steps].result, config = configInUse(build),
+			}
 		end)
 		if not ok then result = { ok = false, error = tostring(result) } end
 		local restored = json.decode(poa_load_build(args.xml))

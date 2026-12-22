@@ -1,0 +1,288 @@
+"""`pob-try`: the chat model may change any part of a copy of the build, and PoB2 calculates it."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+from app import agent, local_llm
+from app.config import Settings
+from app.pob_engine import PobEngine, find_pob2_install, pob_engine
+from app.tools import pob_try
+from app.tools.pob_try import parse_gem_change, what_if
+
+SPARK_BUILD = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding2>'
+    '<Build level="40" className="Ranger" ascendClassName="None" targetVersion="0_1" mainSocketGroup="1"/><Items/>'
+    '<Skills activeSkillSet="1"><SkillSet id="1">'
+    '<Skill enabled="true"><Gem enabled="true" level="10" quality="0" nameSpec="Spark"/></Skill>'
+    '<Skill enabled="true"><Gem enabled="true" level="1" quality="0" nameSpec="Fireball"/></Skill>'
+    "</SkillSet></Skills><Tree/><Config/></PathOfBuilding2>"
+)
+
+
+def _side(dps: float, *, skill: str = "Spark", stat: str = "CombinedDPS", rows: list | None = None, **stats) -> dict:
+    return {
+        "stats": {"CombinedDPS": dps, "TotalEHP": 1000.0, "FireResist": 75, **stats},
+        "dps_stat": stat, "rows": rows or [], "main_skill": skill,
+    }
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    """What the engine was asked; a test puts PoB2's answer in ``asked["answer"]``."""
+    seen: dict = {"answer": None}
+
+    def engine_what_if(_xml, setup, changes):
+        seen.update(setup=setup, changes=changes)
+        return seen["answer"]
+
+    monkeypatch.setattr(pob_try, "stored_build_xml", lambda build: ("<x/>", None))
+    monkeypatch.setattr(pob_engine, "what_if", engine_what_if)
+    monkeypatch.setattr(pob_engine, "shutdown", lambda: None)
+    return seen
+
+
+@pytest.mark.parametrize(("text", "change"), [
+    ("Spark: Old I -> New II", {"skill": "Spark", "remove": "Old I", "add": "New II"}),
+    ("Spark: Old -> New level 3 quality 20", {"skill": "Spark", "remove": "Old", "add": "New", "level": 3, "quality": 20}),
+    ("#8: + New", {"skill": "#8", "add": "New"}),
+    ("Spark: - Old", {"skill": "Spark", "remove": "Old"}),
+    ("Spark: Spark level 21", {"skill": "Spark", "add": "Spark", "level": 21}),
+])
+def test_gem_changes_are_read(text, change):
+    assert parse_gem_change(text) == change
+
+
+@pytest.mark.parametrize("text", ["", "Spark", "Spark: Elemental Focus", "Spark: ->", "Spark: Old ->", ": + New", "Spark: - Old level 3"])
+def test_an_unclear_gem_change_is_refused_with_the_format(text):
+    with pytest.raises(ValueError, match="<old gem> -> <new gem>"):
+        parse_gem_change(text)
+
+
+def test_skill_and_config_count_for_both_sides(asked):
+    asked["answer"] = {
+        "setup": ["Config a: true -> false"], "changes": ["Spark: X -> Y"], "warnings": [], "config": ["b = 3"],
+        "saved": _side(500), "before": _side(400), "after": _side(440, FireResist=60, ReqStr=50, Str=40),
+    }
+    result = what_if("b", config=["a=false"], gems=["Spark: X -> Y"])
+    assert asked["setup"] == {"config": [{"name": "a", "value": "false"}]}
+    assert (result["dps_before"], result["dps_after"], result["dps_pct"]) == (400, 440, 10.0)
+    assert result["tested"] == ["Spark: X -> Y"] and result["measured_with"] == ["Config a: true -> false"]
+    assert result["as_saved"]["dps"] == 500 and "b = 3" not in str(result)
+    assert result["breaks"] == ["Fire Resistance falls from 75% to 60%.", "Needs 50 Str, the character has 40."]
+
+
+def test_without_a_setup_nothing_is_said_about_one(asked):
+    asked["answer"] = {
+        "setup": [], "changes": ["Config a: true -> false"], "warnings": [], "config": [],
+        "saved": _side(500), "before": _side(500), "after": _side(400),
+    }
+    result = what_if("b", config=["a=false"])
+    assert (result["dps_before"], result["dps_after"], result["tested"]) == (500, 400, ["Config a: true -> false"])
+    assert "measured_with" not in result and "as_saved" not in result
+
+
+def test_a_named_skill_is_measured_instead_of_full_dps(asked):
+    side = _side(100, stat="FullDPS", FullDPS=900.0)
+    asked["answer"] = {"setup": [], "changes": ["x"], "warnings": [], "config": [], "saved": side, "before": side, "after": side}
+    assert what_if("b", mods=["x"])["dps_before"] == 900
+    named = what_if("b", mods=["x"], main_skill="Spark")
+    assert (named["dps_of"], named["dps_before"]) == ("Spark", 100)
+
+
+def test_no_change_and_another_measured_skill_are_said(asked):
+    asked["answer"] = {
+        "setup": [], "changes": ["x"], "warnings": ["from PoB2"], "config": [],
+        "saved": _side(1), "before": _side(1), "after": _side(1, skill="Fireball"),
+    }
+    warnings = what_if("b", mods=["x"])["warnings"]
+    assert warnings[0] == "from PoB2" and "not the same skill" in warnings[1] and "no change at all" in warnings[2]
+
+
+@pytest.mark.parametrize(("config", "warned"), [(["conditionEnemyFrozen (Is the enemy Frozen?) = true"], True), ([], False)])
+def test_a_change_that_ends_a_condition_the_config_counts_is_pointed_out(asked, config, warned):
+    def freeze(value):
+        return [{"stat": "FreezeBuildupAvg", "label": "Freeze Buildup", "value": value}]
+
+    before = _side(100, rows=freeze(1.2))
+    asked["answer"] = {
+        "setup": [], "changes": ["x"], "warnings": [], "config": config,
+        "saved": before, "before": before, "after": _side(120, rows=freeze(0)),
+    }
+    assert any("conditionEnemyFrozen=false" in w for w in what_if("b", gems=["Spark: A -> B"])["warnings"]) is warned
+
+
+def test_a_refused_change_says_why(asked, monkeypatch):
+    monkeypatch.setattr(pob_engine, "last_error", "PoB2 has no gem 'Foo'.")
+    assert what_if("b", gems=["Spark: + Foo"]) == {"ok": False, "error": "refused", "message": "PoB2 has no gem 'Foo'."}
+    assert what_if("b", config=["conditionEnemyFrozen"])["error"] == "bad_request"
+    assert what_if("b", gems=["nonsense"])["error"] == "bad_request"
+
+
+def test_what_if_refuses_an_unknown_build():
+    assert "error" in what_if("../../etc/passwd", mods=["x"])
+
+
+@pytest.mark.parametrize(("arguments", "called"), [
+    (["--item", "a", "--item", "b", "--slot", "Belt"], ("items", ["a", "b"], "Belt")),
+    (["--item", "a", "--item", "b", "--slot", "Ring 1", "--slot", "Ring 2", "--together"], ("what_if", ["a", "b"], ["Ring 1", "Ring 2"])),
+    (["--item", "a", "--gem", "Spark: - X"], ("what_if", ["a"], None)),
+    (["--config", "a=false"], ("what_if", None, None)),
+])
+def test_command_line_compares_items_alone_and_the_rest_together(monkeypatch, capsys, arguments, called):
+    from scripts import poe2_tool
+
+    seen = []
+    monkeypatch.setattr(poe2_tool, "try_items", lambda _id, items, slot=None: seen.append(("items", items, slot)) or {})
+    monkeypatch.setattr(poe2_tool, "what_if", lambda _id, items, slots, **_: seen.append(("what_if", items, slots)) or {})
+    monkeypatch.setattr(poe2_tool.pob_engine, "shutdown", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["poe2_tool.py", "pob-try", "--id", "b", *arguments])
+    poe2_tool.main()
+    assert seen == [called]
+
+
+def test_command_line_needs_a_change(monkeypatch, capsys):
+    from scripts import poe2_tool
+
+    monkeypatch.setattr(sys, "argv", ["poe2_tool.py", "pob-try", "--id", "b"])
+    poe2_tool.main()
+    assert json.loads(capsys.readouterr().out)["error"] == "bad_request"
+
+
+@pytest.mark.anyio
+async def test_the_local_model_has_the_same_tool(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(local_llm, "what_if", lambda build, **options: seen.update(options, build=build) or {"ok": True})
+    assert "poe2_pob_try" in {t["function"]["name"] for t in local_llm.get_local_llm_tools()}
+    arguments = {"build_id": "b", "main_skill": "Spark", "config": ["a=1"], "gems": "not a list"}
+    assert await local_llm.dispatch_local_tool("poe2_pob_try", arguments) == {"ok": True}
+    assert seen == {"build": "b", "main_skill": "Spark", "config": ["a=1"]}
+
+
+def test_the_compact_prompt_leaves_the_reporting_rules_to_the_tool(monkeypatch, asked):
+    monkeypatch.setattr(agent, "get_settings", lambda: Settings(_env_file=None, context_profile="compact"))
+    prompt = agent._build_system_prompt("wiki_only", "agy")
+    assert "--main-skill" in prompt and "Never switch on a condition" in prompt and agent._WHAT_IF_GUIDANCE not in prompt
+    asked["answer"] = {"setup": [], "changes": ["x"], "warnings": [], "config": [], **dict.fromkeys(("saved", "before", "after"), _side(1))}
+    assert "breaks and warnings" in what_if("b", mods=["x"])["how_to_report"]
+
+
+def test_the_prompt_explains_the_what_if(monkeypatch):
+    monkeypatch.setattr(agent, "get_settings", lambda: Settings(_env_file=None, context_profile="full"))
+    prompt = agent._build_system_prompt("wiki_only", "agy")
+    assert all(flag in prompt for flag in ("--main-skill", "--config", "--gem", "--add-passive", "`breaks`"))
+    assert "poe2_pob_try" in agent._build_system_prompt("wiki_only", "ollama")
+
+
+def test_only_noticeable_side_stats_are_returned(asked):
+    """The model repeats what it is given: parts of the DPS and tiny changes made every answer a wall of numbers."""
+    def rows(**values):
+        return [{"stat": label, "label": label.replace("_", " "), "value": value} for label, value in values.items()]
+
+    before = _side(100.4, rows=rows(Hit_DPS=90, Average_Damage=50, Life=1000, Freeze_Buildup=1.2, Movement_Speed=30))
+    after = _side(120.6, rows=rows(Hit_DPS=99, Average_Damage=60, Life=990, Freeze_Buildup=0.8, Movement_Speed=30))
+    asked["answer"] = {"setup": [], "changes": ["x"], "warnings": [], "config": [], "saved": before, "before": before, "after": after}
+    result = what_if("b", mods=["x"])
+    assert [row["label"] for row in result["other_stats"]] == ["Freeze Buildup"]
+    assert (result["dps_before"], result["dps_after"], result["dps_pct"]) == (100, 121, 20.1)
+
+
+def test_every_message_asks_for_a_plain_short_answer():
+    """Also a follow-up in a chat whose first prompt did not say it yet."""
+    history = [{"role": "user", "content": "Is it worth it?"}]
+    assert agent._ANSWER_STYLE in agent._build_fresh_prompt(history, "wiki_only", provider="agy")
+    assert agent._ANSWER_STYLE in agent._build_resumed_prompt("Is it worth it?", context_changed=False)
+    assert agent._ANSWER_STYLE in str(agent._build_ollama_messages(history, "wiki_only"))
+
+
+def test_the_engine_defines_each_function_once():
+    lua = (Path(pob_try.__file__).parents[1] / "pob_engine" / "headless.lua").read_text(encoding="utf-8")
+    names = re.findall(r"^\s*function (poa_\w+)", lua, re.MULTILINE)
+    assert len(names) == len(set(names))
+
+
+@pytest.fixture(scope="module")
+def engine():
+    engine = PobEngine()
+    yield engine
+    engine.shutdown()
+
+
+@pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")
+class TestRealPob2:
+    def _run(self, engine, setup=None, changes=None):
+        result = engine.what_if(SPARK_BUILD, setup or {}, changes or {})
+        assert result, engine.last_error
+        assert result["restored"]
+        return result
+
+    def _dps(self, side):
+        return side["stats"]["CombinedDPS"]
+
+    def test_gem_level_and_support(self, engine):
+        result = self._run(engine, changes={"gems": [{"skill": "Spark", "add": "Spark", "level": 15}]})
+        assert self._dps(result["after"]) > self._dps(result["before"]) == self._dps(result["saved"]) > 0
+        result = self._run(engine, changes={"gems": [{"skill": "Spark", "add": "Feeding Frenzy I"}]})
+        assert any("cannot support Spark" in w for w in result["warnings"])
+
+    def test_main_skill_and_config_are_the_setup_of_both_sides(self, engine):
+        setup = {"main_skill": "Fireball", "config": [{"name": "enemyIsBoss", "value": "none"}]}
+        result = self._run(engine, setup, {"mods": ["100% increased Spell Damage"]})
+        assert result["saved"]["main_skill"] == "Spark"
+        assert result["before"]["main_skill"] == result["after"]["main_skill"] == "Fireball"
+        assert self._dps(result["after"]) > self._dps(result["before"])
+        assert any(line.startswith("enemyIsBoss") and line.endswith("= None") for line in result["config"])
+
+    def test_config_with_a_named_skill_compares_that_skill_with_itself(self, engine):
+        """Not Spark as saved with Fireball without the condition: that once read as +406% for a loss."""
+        setup = {"main_skill": "Fireball", "config": [{"name": "enemyIsBoss", "value": "None"}]}
+        result = self._run(engine, setup)
+        assert result["before"]["main_skill"] == result["after"]["main_skill"] == "Fireball"
+        assert result["setup"] == ["Main skill: Spark -> Fireball"]
+        assert len(result["changes"]) == 1 and result["changes"][0].startswith("Config enemyIsBoss")
+
+    def test_the_main_skill_alone_is_compared_with_the_saved_one(self, engine):
+        result = self._run(engine, {"main_skill": "Fireball"})
+        assert (result["before"]["main_skill"], result["after"]["main_skill"]) == ("Spark", "Fireball")
+        assert result["setup"] == [] and result["changes"] == ["Main skill: Spark -> Fireball"]
+
+    def test_what_is_already_so_is_not_called_a_change(self, engine):
+        setup = {"main_skill": "Spark", "config": [{"name": "conditionEnemyShocked", "value": "false"}]}
+        result = self._run(engine, setup)
+        assert result["setup"] == [] and result["changes"] == []
+        assert any("conditionEnemyShocked" in w and "is already false" in w for w in result["warnings"])
+
+    def test_items_and_passives_together(self, engine):
+        state = engine.tree_state(SPARK_BUILD, 6)
+        notable = next(n for n in state["nodes"] if n["type"] == "Notable" and not n["alloc"])
+        ring = "Rarity: RARE\nTest Loop\nAmethyst Ring\n+80 to maximum Life"
+        changes = {"items": [{"item": ring, "slot": "ring 2"}], "passives": {"add": [str(notable["id"])]}}
+        result = self._run(engine, changes=changes)
+        assert result["after"]["stats"]["Life"] >= result["before"]["stats"]["Life"] + 80
+        taken, worn = result["changes"]
+        assert taken.startswith(f"Take {notable['name']} (") and worn == "Ring 2: empty -> Test Loop, Amethyst Ring"
+
+    @pytest.mark.parametrize(("setup", "changes", "message"), [
+        ({"main_skill": "Arc"}, {}, "no skill 'Arc'. It has: #1 Spark; #2 Fireball"),
+        ({"config": [{"name": "enemyFrozen", "value": "true"}]}, {}, "conditionEnemyFrozen"),
+        ({"config": [{"name": "conditionEnemyFrozen", "value": "maybe"}]}, {}, "true or false"),
+        ({}, {"gems": [{"skill": "Spark", "add": "Elemental Fokus"}]}, "Elemental Focus"),
+        ({}, {"gems": [{"skill": "Spark", "remove": "Fireball"}]}, "has no gem 'Fireball'"),
+        ({}, {"passives": {"remove": ["Deep Freeze"]}}, "has not taken"),
+        ({}, {"mods": ["makes tea"]}, "cannot read the mod"),
+        ({}, {"items": [{"item": "Rarity: RARE\nTest Loop\nAmethyst Ring"}]}, "Ring 1 or Ring 2"),
+    ])
+    def test_a_wrong_name_is_refused_with_what_exists(self, engine, setup, changes, message):
+        assert engine.what_if(SPARK_BUILD, setup, changes) is None
+        assert message in engine.last_error
+
+    def test_nothing_is_left_behind(self, engine):
+        before = self._run(engine)["saved"]["stats"]
+        self._run(engine, {"main_skill": "Fireball"}, {"mods": ["100% increased Spell Damage"]})
+        assert engine.what_if(SPARK_BUILD, {}, {"mods": ["100% increased Spell Damage", "makes tea"]}) is None
+        assert self._run(engine)["saved"]["stats"] == before
