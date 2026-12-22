@@ -12,6 +12,8 @@ from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+MAX_RECENT_ITEMS = 20
+
 PREFS_PATH = Path(__file__).resolve().parent.parent / "data" / "overlay_prefs.json"
 # Saved between runs. click_through is deliberately not: a freshly opened overlay must always be clickable.
 PERSISTED_PREFS = ("auto_compare_clipboard", "compare_in_bar", "auto_hide_outside_poe2", "opacity")
@@ -91,6 +93,9 @@ class OverlayHub:
         # ``compared_at`` (when the item was compared; a background update does not reset it) and
         # ``applied`` once the item was equipped into the session build.
         self.latest_comparison_meta: dict[str, Any] = {}
+        # The last compared items, newest last: item text -> the English text PoB2 read (None: it read
+        # the item itself, or nothing yet). Only in memory, so closing the app forgets them.
+        self.recent_items: dict[str, str | None] = {}
         self.preferences: dict[str, Any] = load_preferences(prefs_path)
 
     def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
@@ -139,6 +144,11 @@ class OverlayHub:
         self.latest_comparison_raw = raw_text
         self.latest_comparison = comparison
         self.latest_comparison_at = time.time()
+        if comparison.get("matched_slot"):  # not a gem or currency
+            known = self.recent_items.pop(raw_text, None)
+            self.recent_items[raw_text] = (meta or {}).get("pob_text") or known
+            while len(self.recent_items) > MAX_RECENT_ITEMS:
+                self.recent_items.pop(next(iter(self.recent_items)))
         if update:
             self.latest_comparison_meta = {**self.latest_comparison_meta, **(meta or {})}
         else:

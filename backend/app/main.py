@@ -1642,6 +1642,42 @@ async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
     return {**await _compare_item(req), "open_card": not overlay_hub.preferences["compare_in_bar"]}
 
 
+# The order of the slots in the list of recent items
+_RECENT_SLOT_ORDER = list(SLOT_LABELS)
+_VERDICT_ORDER = {"upgrade": 0, "sidegrade": 1, "downgrade": 2}
+
+
+def _recent_item_order(entry: dict[str, Any]) -> tuple:
+    """By slot, and there by verdict, then by what PoB2 says the character gains in damage and defence."""
+    comparison = entry["comparison"]
+    character = comparison["deltas"].get("character") or {}
+    gain = character.get("dps_pct") or 0.0
+    if character.get("ehp_before") and character.get("ehp_after"):
+        gain += (character["ehp_after"] / character["ehp_before"] - 1) * 100
+    slot = comparison["matched_slot"]
+    place = _RECENT_SLOT_ORDER.index(slot) if slot in _RECENT_SLOT_ORDER else len(_RECENT_SLOT_ORDER)
+    return place, slot, _VERDICT_ORDER.get(comparison["verdict"], 3), -gain
+
+
+@app.get("/api/overlay/recent-items")
+async def overlay_recent_items_endpoint(session_id: str | None = Query(None, max_length=100)):
+    """The last compared items, each compared again with the build as it is now. No AI is asked."""
+    items = []
+    for raw_text, pob_text in reversed(list(overlay_hub.recent_items.items())):
+        try:
+            result = await _compare_item(
+                OverlayCompareRequest(raw_text=raw_text, session_id=session_id or None),
+                publish=False,
+                translated={"ok": True, "text": pob_text} if pob_text else None,
+            )
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                raise  # the session is gone, not the item
+            continue
+        items.append({"raw_text": raw_text, "comparison": result["comparison"]})
+    return {"items": sorted(items, key=_recent_item_order)}
+
+
 # How long a chat answer waits for the AI translation of an item the game text table does not cover
 CHAT_TRANSLATION_WAIT_S = 90.0
 

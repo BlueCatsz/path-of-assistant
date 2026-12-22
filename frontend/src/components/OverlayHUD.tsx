@@ -52,6 +52,7 @@ import { errorText, serverText, translate } from "@/lib/translate";
 import { useKeptScroll } from "@/lib/useKeptScroll";
 import MarkdownRenderer from "./MarkdownRenderer";
 import MiniVerdict from "./MiniVerdict";
+import RecentItems from "./RecentItems";
 
 type OverlayMode = "mini" | "compare" | "drawer";
 type DrawerTab = "compare" | "chat" | "build";
@@ -852,6 +853,9 @@ export default function OverlayHUD() {
     sendOverlayPrompt(askAboutComparison(comparison).prompt, true);
   }, [comparison, sendOverlayPrompt, setMode]);
 
+  const compareTabRef = useRef<HTMLDivElement | null>(null);
+  const recentVersion = useMemo(() => ({ build: state?.build, compareSeq }), [state?.build, compareSeq]);
+
   const pobOff = state?.build?.pob_stats?.offence;
   const pobDef = state?.build?.pob_stats?.defence;
   const pobRes = state?.build?.pob_stats?.resistances;
@@ -1217,7 +1221,7 @@ export default function OverlayHUD() {
 
       {/* TAB 1: ITEM COMPARE */}
       {drawerTab === "compare" && (
-        <div className="flex-1 space-y-3 overflow-y-auto p-3">
+        <div ref={compareTabRef} className="flex-1 space-y-3 overflow-y-auto p-3">
           {renderComparisonCard()}
 
           {compareError && (
@@ -1225,6 +1229,20 @@ export default function OverlayHUD() {
               {compareError}
             </div>
           )}
+
+          <RecentItems
+            sessionId={selectedSessionId}
+            version={recentVersion}
+            onPick={(raw) => {
+              handleManualCompare(raw);
+              compareTabRef.current?.scrollTo({ top: 0 }); // the card is above the list
+            }}
+            onAskAI={(question) => {
+              setDrawerTab("chat");
+              sendOverlayPrompt(question, false);
+            }}
+            askAIDisabled={isStreaming}
+          />
 
           <div className="rounded-lg border border-[#2c191b] bg-[#100809] p-2.5">
             <div className="mb-1.5 flex items-center justify-between">

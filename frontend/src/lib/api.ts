@@ -877,6 +877,20 @@ export function askAboutComparison(comparison: OverlayComparisonResult): {
   };
 }
 
+/** An item compared since the app was started, compared again with the build as it is now */
+export interface RecentItem {
+  raw_text: string;
+  comparison: OverlayComparisonResult;
+}
+
+export async function getRecentItems(sessionId: string): Promise<RecentItem[]> {
+  const query = sessionId ? `?${new URLSearchParams({ session_id: sessionId })}` : "";
+  const res = await fetch(`${API_BASE}/api/overlay/recent-items${query}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Error (${res.status})`);
+  return data.items;
+}
+
 export function getOverlayEventsUrl(): string {
   return `${API_BASE}/api/overlay/events`;
 }
