@@ -339,8 +339,24 @@ end
 -- ---------------------------------------------------------------------------
 local AUDIT_STAT_KEYS = { "ManaRegen", "LifeRegen", "MovementSpeedMod" }
 
+-- Resistances that change nothing about the damage this character takes: chaos with Chaos Inoculation,
+-- and lightning with Doryani's Prototype ("Lightning Resistance does not affect Lightning damage taken").
+-- `override` is the item swap behind `output`, because the effect can come from the item that is replaced.
+local function ignoredResists(build, output, override)
+	local ignored = { }
+	local ok, env = pcall(build.calcsTab.calcs.initEnv, build, "CALCULATOR", override)
+	for _, element in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+		if (ok and env and env.modDB:Flag(nil, "SelfIgnore" .. element .. "Resistance"))
+			or (element == "Chaos" and output.ChaosInoculation) then
+			ignored[#ignored + 1] = element .. "Resist"
+		end
+	end
+	return ignored
+end
+
 local function auditStats(output)
 	local stats = pickStats(output)
+	stats.IgnoredResists = output and output.IgnoredResists
 	for _, key in ipairs(AUDIT_STAT_KEYS) do
 		local v = output and output[key]
 		if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then
@@ -411,6 +427,7 @@ function poa_audit()
 		end
 	end
 	table.sort(slots, function(a, b) return a.slot < b.slot end)
+	base.IgnoredResists = ignoredResists(build, base)
 	return json.encode({
 		ok = true,
 		level = build.characterLevel,
@@ -461,6 +478,7 @@ function poa_try_mods(argText)
 	local bare = bareItemText(item)
 	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
 	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
+	local ignored
 	local results = { }
 	for i, lines in ipairs(args.variants) do
 		results[i] = false
@@ -470,6 +488,9 @@ function poa_try_mods(argText)
 			return calcFunc({ repSlotName = args.slot, repItem = candidate }, useFullDPS)
 		end)
 		if ok and type(output) == "table" then
+			-- No mod a rare can roll has this effect, so one look without the item covers every variant
+			ignored = ignored or ignoredResists(build, output, { repSlotName = args.slot, repItem = nil })
+			output.IgnoredResists = ignored
 			results[i] = auditStats(output)
 		end
 	end
