@@ -303,3 +303,34 @@ def test_minion_damage_is_read_when_the_character_deals_none():
     # A character that deals damage keeps its own number as the headline
     own = offence("5000")
     assert (own["dps"], own["dps_source"], own["minion_dps"]) == (5000, "CombinedDPS", 122656.55)
+
+
+def test_builds_saved_before_minion_damage_was_read_are_repaired(tmp_path):
+    from app.pob_parser import add_minion_damage, read_build_xml
+    from app.sessions import SessionStore
+
+    xml = tmp_path / "build.xml"
+    xml.write_text(
+        '<PathOfBuilding2><Build level="99" className="Sorceress"><PlayerStat stat="CombinedDPS" value="0"/>'
+        '<PlayerStat stat="Life" value="1"/><MinionStat stat="CombinedDPS" value="122656.55"/></Build></PathOfBuilding2>',
+        encoding="utf-8",
+    )
+    stats = parse_pob_xml(xml.read_text(encoding="utf-8"))["pob_stats"]
+    old_offence = {**stats["offence"], "dps": 0, "dps_source": ""}
+    del old_offence["minion_dps"]
+    old = {"title": "Old", "pob_stats": {**stats, "offence": old_offence}}
+
+    # Without a snapshot the local save still counts as the same build, although its DPS reads differently now
+    assert read_build_xml({**old, "local_file": str(xml)})
+    changed = {**old, "pob_stats": {**old["pob_stats"], "defence": {"life": 500}}, "local_file": str(xml)}
+    assert read_build_xml(changed) is None
+
+    store = SessionStore(tmp_path / "sessions.db")
+    session = store.create_session(title="t", loaded_build={**old, "pob_xml_path": str(xml)})
+    offence = store.get_session(session["id"], include_build=True)["loaded_build"]["pob_stats"]["offence"]
+    assert (offence["dps"], offence["dps_source"], offence["minion_dps"]) == (122656.55, "MinionCombinedDPS", 122656.55)
+
+    # Nothing to read, a build that is up to date, and one with its own damage stay as they are
+    for build in (old, {"pob_stats": stats, "pob_xml_path": str(xml)}, {"title": "guide"},
+                  {"pob_stats": {"offence": {"dps": 5000}}, "pob_xml_path": str(xml)}):
+        assert add_minion_damage(build) is build

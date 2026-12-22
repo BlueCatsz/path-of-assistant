@@ -997,10 +997,14 @@ def _xml_matches_build(xml_text: str, loaded_build: dict[str, Any]) -> bool:
         return False
     saved = _parse_pob_player_stats(build_el)
     known = loaded_build.get("pob_stats") or {}
+    # Builds imported before minion damage was read have the character's own DPS (0) as their DPS
+    before_minions = "minion_dps" not in (known.get("offence") or {})
 
     def _key(stats: dict[str, Any]) -> tuple[Any, Any]:
+        offence = stats.get("offence") or {}
+        by_minions = before_minions and offence.get("dps_source") == "MinionCombinedDPS"
         return (
-            (stats.get("offence") or {}).get("dps"),
+            0 if by_minions else offence.get("dps"),
             (stats.get("defence") or {}).get("life"),
         )
 
@@ -1030,6 +1034,28 @@ def read_build_xml(loaded_build: dict[str, Any] | None) -> str | None:
             return None
         return xml_text if _xml_matches_build(xml_text, loaded_build) else None
     return None
+
+
+def add_minion_damage(loaded_build: dict[str, Any]) -> dict[str, Any]:
+    """The build with its minions' DPS, when it was imported before that was read and says 0 DPS.
+
+    Returns the same object when there is nothing to add.
+    """
+    stats = loaded_build.get("pob_stats")
+    offence = stats.get("offence") if isinstance(stats, dict) else None
+    if not isinstance(offence, dict) or offence.get("dps") or "minion_dps" in offence:
+        return loaded_build
+    xml_text = read_build_xml(loaded_build)
+    if not xml_text:
+        return loaded_build
+    try:
+        now = _parse_pob_player_stats(ET.fromstring(xml_text).find("Build")).get("offence") or {}
+    except ET.ParseError:
+        return loaded_build
+    if now.get("dps_source") != "MinionCombinedDPS":
+        return loaded_build
+    added = {key: now[key] for key in ("dps", "dps_source", "minion_dps")}
+    return {**loaded_build, "pob_stats": {**stats, "offence": {**offence, **added}}}
 
 
 def _get_linux_documents_dirs() -> list[Path]:

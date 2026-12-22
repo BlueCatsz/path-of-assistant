@@ -40,7 +40,10 @@ def _title_from_text(text: str, limit: int = TITLE_MAX_CHARS) -> str:
 
 def _load_build(raw: str) -> dict[str, Any]:
     """A stored build. Older imports could store Infinity (immune builds), which no response can carry."""
-    return json.loads(raw, parse_constant=lambda _: None)
+    from app.pob_parser import add_minion_damage
+
+    build = json.loads(raw, parse_constant=lambda _: None)
+    return add_minion_damage(build) if isinstance(build, dict) else build
 
 
 class SessionStore:
