@@ -6,8 +6,8 @@ from typing import Any
 from app.item_parser import (
     HIGHLIGHT_PATTERNS,
     NOT_AN_ITEM_MESSAGE,
-    RES_PATTERNS,
     UNCOUNTED_MOD_PREFIXES,
+    add_mod_resistances,
     looks_like_item_copy,
     parse_poe2_items,
     parse_single_item,
@@ -327,24 +327,14 @@ def _extract_metrics_from_equipped(equipped: dict[str, Any]) -> dict[str, Any]:
     for mod in mods:
         if mod.startswith(UNCOUNTED_MOD_PREFIXES):
             continue  # a rune's Bonded stat (only PoB2 knows whether it works) or a minion's stat
-        all_ele = RES_PATTERNS["all_elemental"].search(mod)
-        if all_ele:
-            val = int(all_ele.group(1) or all_ele.group(2))
-            res_totals["fire"] += val
-            res_totals["cold"] += val
-            res_totals["lightning"] += val
-
-        for elem in ("fire", "cold", "lightning", "chaos"):
-            m = RES_PATTERNS[elem].search(mod)
-            if m:
-                res_totals[elem] += int(m.group(1) or m.group(2))
+        add_mod_resistances(mod, res_totals)
 
         for stat_key, pat in HIGHLIGHT_PATTERNS.items():
             m = pat.search(mod)
             if m:
                 highlights[stat_key] = highlights.get(stat_key, 0) + int(m.group(1))
 
-    non_zero_res = {k: v for k, v in res_totals.items() if v > 0}
+    non_zero_res = {k: v for k, v in res_totals.items() if v}
     if non_zero_res:
         non_zero_res["total_elemental_res"] = (
             res_totals["fire"] + res_totals["cold"] + res_totals["lightning"]

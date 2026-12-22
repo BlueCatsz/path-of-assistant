@@ -245,6 +245,27 @@ def test_compare_counts_a_mod_with_two_resistances_on_both_items():
     assert any("Cold Res drops below cap" in w for w in res["warnings"])
 
 
+def test_compare_counts_a_negative_resistance_on_both_items():
+    build = _mock_loaded_build()
+    header = "Item Class: Rings\nRarity: Rare\nPain Loop\nRuby Ring\n--------\nItem Level: 79\n--------\n"
+    own = "+60 to maximum Life\n+42% to Cold Resistance\n+10% to Fire Resistance\n"
+
+    # The Left Ring's own mods again, and one that takes Cold Res away
+    res = compare_item_against_build(header + own + "-20% to Cold Resistance\n", loaded_build=build)
+    assert res["matched_slot"] == "leftRing"
+    assert res["deltas"]["resistances"] == {"cold": -20, "total_elemental_res": -20}
+
+    # The same mod on the equipped ring goes away with it
+    build["variants"][0]["items"][1]["modifiers"].append("-20% to Cold Resistance")
+    res = compare_item_against_build(header + own, loaded_build=build)
+    assert res["deltas"]["resistances"] == {"cold": 20, "total_elemental_res": 20}
+
+    # An item with nothing but a negative resistance
+    build["variants"][0]["items"][1]["modifiers"] = ["-10% to Fire Resistance"]
+    res = compare_item_against_build(header + "+5% to Fire Resistance\n", loaded_build=build)
+    assert res["deltas"]["resistances"] == {"fire": 15, "total_elemental_res": 15}
+
+
 def test_compare_leaves_out_what_a_mod_gives_to_minions():
     build = _mock_loaded_build()
     minion_mods = [
