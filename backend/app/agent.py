@@ -514,6 +514,18 @@ def _format_character_memory(mem: dict[str, Any] | None, max_chars: int = 4000) 
     return block
 
 
+def _main_skill_note(loaded_build: dict[str, Any]) -> list[str]:
+    """Which skill every DPS number of this build is about, and that the app chose it when it did."""
+    auto = loaded_build.get("auto_main_skill") or {}
+    if auto.get("skill"):
+        return [
+            f"- **DPS is for:** {auto['skill']}. In PoB2 the main skill is {auto.get('selected') or 'another one'}, which deals "
+            f"no damage, so the app calculates every DPS number with {auto['skill']}. Work with these numbers; say once, in "
+            "one short sentence, which skill they are for, and that selecting another damage skill in PoB2 and syncing changes it."
+        ]
+    return [f"- **DPS is for:** {loaded_build['main_skill']}"] if loaded_build.get("main_skill") else []
+
+
 def _format_pob_calculated_stats(
     pob_stats: dict[str, Any] | None,
     pob_config: dict[str, Any] | None,
@@ -1111,6 +1123,7 @@ def _format_compact_build(loaded_build: dict[str, Any] | None, max_chars: int = 
             loaded_build.get("pob_config"),
         )
     )
+    head.extend(_main_skill_note(loaded_build))
 
     passives = loaded_build.get("passives") if isinstance(loaded_build.get("passives"), dict) else {}
     gear = [it for it in (loaded_build.get("items") or []) if isinstance(it, dict)][:18]

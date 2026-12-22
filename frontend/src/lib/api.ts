@@ -244,6 +244,10 @@ export interface PoBConfigSummary {
 
 export interface MobalyticsBuild {
   /** PoB2 imports: the stored PoB2 file of this build */
+  /** The skill all DPS numbers of the build are for. */
+  main_skill?: string;
+  /** Set when the main skill selected in PoB2 deals no damage and the app calculates with another one. */
+  auto_main_skill?: { skill: string; selected: string };
   pob_xml_path?: string;
   url: string;
   title: string;
