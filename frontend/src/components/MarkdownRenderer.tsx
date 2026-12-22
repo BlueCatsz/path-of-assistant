@@ -63,6 +63,7 @@ interface LinkifyContext {
   onClick?: (highlight: PassiveNodeHighlight) => void;
   beforeText: string;
   t: ReturnType<typeof useI18n>["t"];
+  ts: ReturnType<typeof useI18n>["ts"];
 }
 
 function actionStyles(action: PassiveNodeAction, isPinned: boolean): string {
@@ -152,18 +153,19 @@ function linkifyTextSegment(
     }
     ctx.beforeText = contextBefore;
 
+    const { t, ts } = ctx;
     const isPinned = ctx.pinnedNodeId === resolved.id;
     const typeLabel =
       resolved.t === "keystone"
-        ? "Keystone"
+        ? ts("Keystone")
         : resolved.t === "notable"
-        ? "Notable"
+        ? ts("Notable")
         : resolved.t === "jewel"
-        ? "Jewel Socket"
-        : "Small Passive";
+        ? ts("Jewel Socket")
+        : ts("Small Passive");
     const countSuffix =
       resolvedNodes.length > 1 ? ` × ${resolvedNodes.length}` : "";
-    const { t } = ctx;
+    
     const statusLabel =
       action === "remove"
         ? t("tree.suggested_remove")
@@ -301,7 +303,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
   onHoverPassiveNode,
   onClickPassiveNode,
 }: MarkdownRendererProps) {
-  const { t } = useI18n();
+  const { t, ts } = useI18n();
   const headingSections = useMemo(
     () => (passiveLookup?.regex ? parseHeadingSections(content) : []),
     [content, passiveLookup]
@@ -320,6 +322,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
     onHoverPassiveNode,
     onClickPassiveNode,
     t,
+    ts,
   });
   stateRef.current = {
     passiveLookup,
@@ -332,6 +335,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
     onHoverPassiveNode,
     onClickPassiveNode,
     t,
+    ts,
   };
 
   const hasLookup = Boolean(passiveLookup?.regex);
@@ -363,6 +367,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
           onClick: s.onClickPassiveNode,
           beforeText: "",
           t: s.t,
+          ts: s.ts,
         };
         return <Tag>{linkifyChildren(children, ctx)}</Tag>;
       };

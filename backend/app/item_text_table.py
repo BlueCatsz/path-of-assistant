@@ -556,6 +556,91 @@ def load_passive_table(ui_lang: str) -> PassiveLocalizationTable | None:
     )
 
 
+@lru_cache(maxsize=1)
+def _load_class_text_file() -> dict[str, dict[str, str]]:
+    path = DATA_DIR / "class_text.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def localize_class_name(ui_lang: str, name: str) -> str | None:
+    """Official name of a character class or ascendancy, None when it is not one or is the same."""
+    return _load_class_text_file().get((ui_lang or "").strip(), {}).get((name or "").strip())
+
+
+@lru_cache(maxsize=1)
+def _load_name_text_file() -> dict[str, dict[str, Any]]:
+    path = DATA_DIR / "name_text.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+_NAME_VARIANT_RE = re.compile(r"<(?:el)?if:(\w+)>\{([^}]*)\}|<else>\{([^}]*)\}")
+
+
+def _name_variant(text: str, form: str) -> str:
+    """The variant of '<if:MS>{Sonniger}<elif:FS>{Sonnige}' for a grammatical form ('M', 'FS', 'MP', ...)."""
+    variants = {m[1] or "else": m[2] if m[1] else m[3] for m in _NAME_VARIANT_RE.finditer(text)}
+    if not variants:
+        return text
+    full = form if len(form) != 1 and form else f"{form or 'M'}S"
+    for key in (full, "else", f"M{full[-1]}", "MS"):
+        if variants.get(key) not in (None, "NONEXISTENT"):
+            return variants[key]
+    return ""
+
+
+def localize_generated_name(ui_lang: str, name: str) -> str | None:
+    """A rare ('Honour Brow') or magic ('Sunny Topaz Charm of the Continuous') item name, put together
+    from the game's own words and name formats. None when any part of it is not in the game's tables."""
+    table = _load_name_text_file().get((ui_lang or "").strip())
+    words = (name or "").split()
+    if not table or len(words) < 2 or len(words) > 12:
+        return None
+
+    def join(fmt: str, *parts: str) -> str | None:
+        if not all(part.strip() for part in parts):
+            return None
+        return " ".join(table["formats"][fmt].format(*parts).split())
+
+    for i in range(1, len(words)):
+        first, second = table["first"].get(" ".join(words[:i])), table["second"].get(" ".join(words[i:]))
+        if first and second:
+            return join("rare", _name_variant(first, second[1]), _name_variant(second[0], second[1]))
+
+    for size in range(len(words) - 1, 0, -1):
+        for start in range(len(words) - size + 1):
+            base = table["bases"].get(" ".join(words[start:start + size]))
+            if not base:
+                continue
+            before, after = " ".join(words[:start]), " ".join(words[start + size:])
+            prefix, suffix = table["prefixes"].get(before), table["suffixes"].get(after)
+            if (before and not prefix) or (after and not suffix):
+                continue
+            text, form = base
+            if after and "<if:possessive>" in text:
+                form_text = _name_variant(text, "possessive")
+            else:
+                form_text = _name_variant(text, form)
+            parts = [form_text, *(_name_variant(part, form) for part in (prefix, suffix) if part)]
+            return join("both" if prefix and suffix else "prefix" if prefix else "suffix", *parts)
+    return None
+
+
+def localize_item_name(ui_lang: str, name: str) -> str | None:
+    """`localize_generated_name`, also for 'Rapture Nails, Shortbow' (rare name and base type)."""
+    head, comma, tail = (name or "").rpartition(", ")
+    if comma:
+        table = _load_name_text_file().get((ui_lang or "").strip()) or {"bases": {}}
+        base, rare = table["bases"].get(tail), localize_generated_name(ui_lang, head)
+        return f"{rare}, {_name_variant(*base)}" if base and rare else None
+    return localize_generated_name(ui_lang, name)
+
+
 class GemLocalizationTable:
     """Official PoE 2 localized gem names, descriptions (ActiveSkills + GemEffects), and skill/gem stat templates."""
 

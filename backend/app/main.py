@@ -111,7 +111,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="PoE 2 Live Build & Wiki Assistant API",
-    version="1.9.0",
+    version="1.9.1",
     lifespan=lifespan,
 )
 
@@ -336,22 +336,29 @@ class LocalizeGameTextRequest(BaseModel):
 
 @app.post("/api/i18n/localize")
 async def localize_game_text_endpoint(req: LocalizeGameTextRequest):
-    """Translate English PoE 2 item/skill names and stat lines using the game's own translation tables."""
-    from app.item_text_table import load_reverse_table
+    """Translate English PoE 2 names (items, skills, classes, passives) and stat lines with the game's own text."""
+    from app.item_text_table import load_passive_table, load_reverse_table, localize_class_name, localize_item_name
 
     rev = load_reverse_table(req.lang)
-    if not rev:
+    passives = load_passive_table(req.lang)
+    if not rev or not passives:
         return {"names": {}, "stats": {}}
 
     names_out: dict[str, str] = {}
     for name in dict.fromkeys(req.names[:400]):
-        localized = rev.localize_name(name)
+        localized = (
+            localize_class_name(req.lang, name) or localize_item_name(req.lang, name) or rev.localize_name(name)
+        )
+        if not localized or localized == name:
+            localized = passives.localize_name(name)
         if localized and localized != name:
             names_out[name] = localized
 
     stats_out: dict[str, str] = {}
     for stat in dict.fromkeys(req.stats[:600]):
         localized = rev.localize_stat(stat)
+        if not localized or localized == stat:
+            localized = passives.localize_stat(stat)
         if localized and localized != stat:
             stats_out[stat] = localized
 
