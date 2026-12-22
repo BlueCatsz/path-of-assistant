@@ -21,6 +21,10 @@ Usage (from backend/):
       "implicit:+30 to maximum Life", "rune:+12% to Fire Resistance" (also fractured, crafted, enchant, desecrated, sanctum, skill).
       Text that could mean several trade stats is left out of the link and listed in `stat_candidates`: run it again
       with the exact text of the candidate that is meant.
+  python scripts/poe2_tool.py trade-link --id <build id> --slot "Ring 1" [any filter above]
+      PoB2-weighted: the installed Path of Building 2 weighs every mod by how much it improves that build and the
+      search ranks items by the sum. `link_type` is "pob2_weighted", or "mod_filters" when PoB2 could not do it
+      (`weighted_unavailable` says why) and the link holds only the filters given here.
   python scripts/poe2_tool.py trade-price <same filters as trade-link>   (live price check; refuses near the API rate limit)
   python scripts/poe2_tool.py equip-compared --session <session id> [--slot left|right] [--api http://127.0.0.1:8765]
 
@@ -58,6 +62,7 @@ from app.tools.wiki import (
     query_poe2_skills,
     search_poe2_wiki,
 )
+from app.weighted_trade import build_trade_link
 
 
 def split_stat_type(raw: str) -> dict[str, str] | str:
@@ -177,6 +182,9 @@ def main() -> None:
             help="securable = instant buyout only; available (default) = buyout + in person",
         )
 
+    p_tr.add_argument("--id", dest="build_id", default=None, help="PoB2 build id: weigh the mods of --slot for this build")
+    p_tr.add_argument("--slot", default=None, help="PoB2 slot to improve, e.g. 'Ring 1', 'Weapon 2', 'Boots' (with --id)")
+
     p_eq = sub.add_parser(
         "equip-compared",
         help="The user equipped the item of the last overlay comparison: update that session's build",
@@ -272,14 +280,24 @@ def main() -> None:
         spec = {
             k: (int(v) if isinstance(v, float) and v.is_integer() else v)
             for k, v in vars(args).items()
-            if k != "cmd" and v is not None and v != []
+            if k not in ("cmd", "build_id", "slot") and v is not None and v != []
         }
         if args.corrupted:
             spec["corrupted"] = args.corrupted == "yes"
         stats = [split_stat_type(raw) for raw in args.stats]
         if stats:
             spec["stats"] = stats
-        out = asyncio.run((price_check if args.cmd == "trade-price" else build_trade_search_link)(spec))
+        if args.cmd == "trade-price":
+            out = asyncio.run(price_check(spec))
+        elif args.build_id and args.slot:
+            try:
+                out = asyncio.run(build_trade_link(args.build_id, args.slot, spec, build_trade_search_link))
+            finally:
+                pob_engine.shutdown()
+        elif args.build_id or args.slot:
+            out = {"error": "A PoB2-weighted link needs both --id <PoB2 build id> and --slot <PoB2 slot>."}
+        else:
+            out = asyncio.run(build_trade_search_link(spec))
     elif args.cmd == "equip-compared":
         out = equip_last_compared(args.session, slot=args.slot, api_base=args.api)
     else:

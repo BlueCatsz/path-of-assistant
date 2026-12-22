@@ -753,6 +753,10 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
     is left out the same way, and ``stat_candidates`` lists the stats it could mean
     ({requested, candidates: [{id, text, type}]}) for a second call with exact text.
 
+    ``spec["weighted_sum"]`` ({min, mods: [{id, text, weight}], max_filters}, best mod first; made by
+    ``app.weighted_trade``) puts a "weight" group in front of the others and sorts by it; ``weights``
+    in the result lists the mods it uses.
+
     ``query.stats`` is a list of groups: one "and" group with the ordinary mod filters, then
     one "count" group (at least 1) for each mod the trade site lists under several stat IDs.
     """
@@ -1063,6 +1067,24 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
     if not query["stats"][0]["filters"]:
         query["stats"] = []
     query["stats"].extend(either_groups)
+    weights: list[dict[str, Any]] = []
+    weighted_sum = spec.get("weighted_sum")
+    if weighted_sum:
+        # An ID the site does not know makes it refuse the whole search
+        known = {e.get("id") for group in stats_data for e in group.get("entries") or []}
+        room = weighted_sum["max_filters"] - sum(len(group["filters"]) for group in query["stats"])
+        weights = [
+            {"id": mod["id"], "text": mod["text"], "weight": float(f"{mod['weight']:.3g}")}
+            for mod in weighted_sum["mods"] if not known or mod["id"] in known
+        ][:max(0, room)]
+    if weights:
+        # First, because the sort names its group by position
+        query["stats"].insert(0, {
+            "type": "weight",
+            "value": {"min": _num(round(weighted_sum["min"], 1))},
+            "filters": [{"id": w["id"], "value": {"weight": _num(w["weight"])}} for w in weights],
+        })
+        put("misc_filters", "mirrored", {"option": "false"})
     if not filters:
         del query["filters"]
 
@@ -1073,7 +1095,7 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
             f"about {stale.get('age_hours', '?')} h old; a mod or league added since then may be missing."
         )
 
-    payload = {"query": query, "sort": {"price": "asc"}}
+    payload = {"query": query, "sort": {"statgroup.0": "desc"} if weights else {"price": "asc"}}
     url = TRADE_SEARCH_URL.format(league=quote(league, safe="")) + "?q=" + quote(
         json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
     )
@@ -1082,6 +1104,7 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
         "league": league,
         "query": payload,
         "resolved_stats": resolved_stats,
+        **({"weights": weights} if weights else {}),
         "translations": translations,
         "unresolved": unresolved,
         **({"stat_candidates": stat_candidates} if stat_candidates else {}),
@@ -1089,7 +1112,10 @@ def build_trade_query(spec: dict[str, Any], data: dict[str, Any]) -> dict[str, A
         **({"stale_data": stale} if stale else {}),
         "note": (
             "Open the URL in a browser; the trade site applies every filter on load. "
-            "Results are sorted by price (cheapest first)."
+            + (
+                "Results are sorted by the PoB2-weighted sum (the most helpful items for this build first)."
+                if weights else "Results are sorted by price (cheapest first)."
+            )
         ),
     }
 

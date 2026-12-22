@@ -230,17 +230,27 @@ def build_details(xml_text: str, skills: list[dict[str, Any]] | None = None, bui
     return "\n".join(lines).strip()
 
 
-def build_section(build_id: str, section: str | None = None) -> dict[str, Any]:
-    """One top-level part of a stored PoB2 build file as it is, or the list of parts."""
+def stored_build_xml(build_id: str) -> tuple[str, dict[str, Any] | None]:
+    """The PoB2 XML stored under a build id, or an error result."""
     from app import pob_parser
 
     build_id = (build_id or "").strip().lower()
     if not _BUILD_ID_RE.match(build_id):
-        return {"error": "Copy the build id from the 'PoB2 build id' line of the build context."}
-    path = pob_parser.BUILD_XML_CACHE_DIR / f"{build_id}.xml"
+        return "", {"error": "Copy the build id from the 'PoB2 build id' line of the build context."}
     try:
-        root = ET.fromstring(path.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, ET.ParseError):
+        return (pob_parser.BUILD_XML_CACHE_DIR / f"{build_id}.xml").read_text(encoding="utf-8", errors="replace"), None
+    except OSError:
+        return "", {"error": "That PoB2 build is not stored here."}
+
+
+def build_section(build_id: str, section: str | None = None) -> dict[str, Any]:
+    """One top-level part of a stored PoB2 build file as it is, or the list of parts."""
+    xml_text, error = stored_build_xml(build_id)
+    if error:
+        return error
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
         return {"error": "That PoB2 build is not stored here."}
     parts = {el.tag: ET.tostring(el, encoding="unicode").strip() for el in root}
     if not section:

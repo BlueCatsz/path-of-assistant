@@ -71,6 +71,7 @@ from app.updater import (
     schedule_update_on_close,
     trigger_restart,
 )
+from app.weighted_trade import slot_trade_link
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -496,9 +497,15 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
     if not found:
         return {"upgrade": None}
     upgrade = found[0]
-    link = await build_trade_search_link(upgrade.pop("trade_spec"))
+    spec = upgrade.pop("trade_spec")
+    link = await slot_trade_link(
+        build_xml, upgrade["pob_slot"], {"max_level": spec["max_level"]}, spec, build_trade_search_link
+    )
     # A search that lost a filter would show items that do not fit: better no link
     upgrade["trade_url"] = None if link.get("unresolved") else link.get("url")
+    # "pob2_weighted", or "mod_filters" (the first mods above) with the reason PoB2 could not weigh the slot
+    upgrade["trade_link_type"] = link.get("link_type") if upgrade["trade_url"] else None
+    upgrade["weighted_unavailable"] = link.get("weighted_unavailable")
     return {"upgrade": upgrade}
 
 
