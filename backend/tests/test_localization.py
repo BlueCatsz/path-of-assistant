@@ -57,6 +57,9 @@ def test_reverse_item_text_table_turkish_names_stats_and_tags():
     assert rev.localize_name("NonExistentBase999") == "NonExistentBase999"
 
     assert rev.localize_stat("+42 to maximum Life") == "Maksimum cana +42"
+    assert rev.localize_stat("+(50-69) to maximum Life") == "Maksimum cana +(50-69)"
+    assert rev.localize_stat("Bonded: +40 to maximum Life") == "Bağlı: Maksimum cana +40"
+    assert rev.localize_stat("Evasion: 223") == "Kaçınma: 223"
     assert rev.localize_stat("12% increased Attack Speed (rune)") == "Saldırı hızında %12 artış (rune)"
     assert rev.localize_stat("Cannot Evade Enemy Attacks") == "Düşman saldırılarından kaçınılamaz"
     assert rev.localize_stat("Unknown stat line 123") == "Unknown stat line 123"
@@ -134,11 +137,33 @@ def test_localize_endpoint_covers_items_classes_and_passives():
         "/api/i18n/localize",
         json={
             "lang": "tr",
-            "names": ["Shortbow", "Ranger", "Deadeye", "Chaos Inoculation", "Path of Building"],
+            "names": [
+                "Shortbow",
+                "Breach Ring",
+                "Soul Tether",
+                "Storm Call",
+                "Ancient Aegis",
+                "Ground Slam",
+                "Storm Leash",
+                "Rapture Nails, Shortbow",
+                "UnknownRareWord, Shortbow",
+                "Ranger",
+                "Deadeye",
+                "Chaos Inoculation",
+                "Path of Building",
+            ],
             "stats": ["+42 to maximum Life", "4% increased Movement Speed"],
         },
     ).json()
     assert body["names"]["Shortbow"] == "Kısa Yay"
+    assert body["names"]["Breach Ring"] == "Yarık Yüzüğü"
+    assert body["names"]["Soul Tether"] == "Ruh Zinciri"
+    assert body["names"]["Storm Call"] == "Fırtına Çağrısı"
+    assert body["names"]["Ancient Aegis"] == "Antik Siper"
+    assert body["names"]["Ground Slam"] != "Ground Slam"
+    assert body["names"]["Storm Leash"] == "Fırtına Tasma"
+    assert body["names"]["Rapture Nails, Shortbow"] == "Galeyan Tırnak, Kısa Yay"
+    assert body["names"]["UnknownRareWord, Shortbow"] == "UnknownRareWord, Kısa Yay"
     assert body["names"]["Chaos Inoculation"] == "Kaos Aşısı"
     assert body["names"]["Ranger"] and body["names"]["Deadeye"]
     assert "Path of Building" not in body["names"]

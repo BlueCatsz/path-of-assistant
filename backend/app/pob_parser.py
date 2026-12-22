@@ -370,7 +370,7 @@ def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
             (_to_number(ms.attrib.get("value")) for ms in build_el.findall("MinionStat") if ms.attrib.get("stat") == "CombinedDPS"),
             None,
         )
-        if minion_dps:
+        if minion_dps and minion_dps > 0:
             dps, dps_source = minion_dps, "MinionDPS"
 
     structured: dict[str, Any] = {
