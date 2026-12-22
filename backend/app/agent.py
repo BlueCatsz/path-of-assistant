@@ -3726,12 +3726,15 @@ async def _answer_chat_turn(
         build_marker_before = _session_build_marker(session_id)
 
     respec_tool_offered = bool(active_session and session_id and (loaded_build or {}).get("pob_xml_path"))
+    respec_block = ""
+    respec_result_keys: list[str] = []
     if respec_tool_offered:
-        # The local provider has no shell: it calls its own poe2_passive_respec tool, which stores by build id
-        respec_result_key = Path(str(loaded_build["pob_xml_path"])).stem if provider == "ollama" else session_id
-        if provider != "ollama":
-            precomputed_blocks.append(_format_respec_tool_block(session_id, api_base_url))
-        take_chat_result(respec_result_key)  # left over from an answer that was stopped
+        respec_block = _format_respec_tool_block(session_id, api_base_url)
+        precomputed_blocks.append(respec_block)
+        # The local provider's own tool knows no session: it stores its result by build id
+        respec_result_keys = [session_id, Path(str(loaded_build["pob_xml_path"])).stem]
+        for key in respec_result_keys:
+            take_chat_result(key)  # left over from an answer that was stopped
 
     upload_dir: Path | None = None
     saved_image_paths: list[str] = []
@@ -3886,7 +3889,8 @@ async def _answer_chat_turn(
                     sources_mode=sources_mode,
                     character_memory=char_mem,
                     loaded_build=loaded_build,
-                    precomputed_blocks=precomputed_blocks,
+                    # It has no shell for the respec command, but a tool of its own
+                    precomputed_blocks=[b for b in precomputed_blocks if b != respec_block],
                     build_guide=active_guide,
                 )
                 if att_provider == "ollama"
@@ -4031,7 +4035,7 @@ async def _answer_chat_turn(
                 "duration_ms": debug_trace.elapsed_ms(trace_timer),
             }
         )
-    passive_plan = take_chat_result(respec_result_key) if respec_tool_offered else None
+    passive_plan = next((plan for key in respec_result_keys if (plan := take_chat_result(key))), None)
     if passive_plan and not (passive_plan["remove"] or passive_plan["add"]):
         passive_plan = None
     if session_id and active_session and final_answer:

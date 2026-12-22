@@ -502,3 +502,33 @@ async def test_local_respec_tool_measures_and_hands_the_plan_to_the_chat(monkeyp
     assert (asked["mode"], asked["goal"], asked["points"]) == ("next", "no_loss", 15)
     assert passive_respec.take_chat_result(build_id) == result
     assert await local_llm.dispatch_local_tool("poe2_passive_respec", {"build_id": "nope"}) == {"error": "no"}
+
+
+def test_local_provider_shows_its_respec_plan_and_never_sees_the_shell_command(monkeypatch, tmp_path):
+    """As the main provider or the fallback: it cannot run commands, and its own tool only knows the build id."""
+    from app.sessions import SessionStore
+
+    store = SessionStore(db_path=tmp_path / "sessions.db")
+    build = {"title": "B", "url": "pob2-local://x", "items": [], "pob_xml_path": str(tmp_path / "b.xml")}
+    sid = store.create_session(loaded_build=build)["id"]
+    plan = {"ok": True, "remove": [{"id": "1", "name": "N1"}], "add": [], "summary": "refund 1"}
+    seen: list[str] = []
+
+    async def cli_turn(**kw):
+        seen.append(json.dumps(kw["messages"]))
+        passive_respec.remember_for_chat("b", plan)
+        yield {"type": "token", "text": "Answer."}
+        yield {"type": "_turn_result", "conversation_id": "", "response": "Answer.", "streamed_any_delta": True}
+
+    async def run():
+        return [e async for e in agent.stream_poe2_chat(
+            history=[{"role": "user", "content": "what should I respec?"}], session_id=sid, loaded_build=build,
+        )]
+
+    monkeypatch.setattr(agent, "session_store", store)
+    monkeypatch.setattr(agent, "get_settings", lambda: Settings(_env_file=None, cli_provider="ollama"))
+    monkeypatch.setattr(local_llm, "is_local_llm_reachable", lambda *a, **k: True)
+    monkeypatch.setattr(agent, "_run_cli_turn", cli_turn)
+    events = asyncio.run(run())
+    assert [e["plan"] for e in events if e["type"] == "passive_plan"] == [plan]
+    assert "poe2_passive_respec" in seen[0] and "passive-respec --session" not in seen[0]
