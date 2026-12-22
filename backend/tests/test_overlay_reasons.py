@@ -339,3 +339,17 @@ def test_clipboard_compare_is_queued_instead_of_posted_on_the_poll_thread(monkey
     controller._clip_compare_queue.put("new item")
     controller._clipboard_compare_loop()
     assert posted == ["new item"]  # only the latest copy is compared
+
+
+@pytest.mark.parametrize("answer, mode", [({"ok": True}, "compare"), ({"open_card": True}, "compare"),
+                                          ({"open_card": False}, "mini")])
+def test_the_card_opens_unless_the_result_goes_into_the_bar(monkeypatch, answer, mode):
+    import overlay_app as oa
+
+    controller = oa.OverlayController.__new__(oa.OverlayController)
+    controller.base_url, controller._mode = "http://app", "mini"
+    monkeypatch.setattr(controller, "set_mode", lambda new, activate: setattr(controller, "_mode", new), raising=False)
+    monkeypatch.setattr(oa, "_read_clipboard_text", lambda: SAMPLE_BOW_NEW)
+    monkeypatch.setattr(oa, "_http_post_json", lambda *_args, **_kwargs: answer)
+    assert controller.compare_clipboard_now()["ok"]
+    assert controller._mode == mode

@@ -306,6 +306,7 @@ class OverlayUndoLocalChangesRequest(BaseModel):
 class OverlayConfigRequest(BaseModel):
     client_txt_path: str | None = None
     auto_compare_clipboard: bool | None = None
+    compare_in_bar: bool | None = None
     auto_hide_outside_poe2: bool | None = None
     opacity: float | None = None
     click_through: bool | None = None
@@ -1588,8 +1589,9 @@ async def overlay_compare_item_endpoint(req: OverlayCompareRequest):
 
     Without a PoB2 character result the comparison carries ``character_unavailable``
     (``{"code", "message", ...}``, see ``item_compare.CHARACTER_UNAVAILABLE_MESSAGES``).
+    ``open_card`` tells the overlay's window whether to grow from the mini bar to the card.
     """
-    return await _compare_item(req)
+    return {**await _compare_item(req), "open_card": not overlay_hub.preferences["compare_in_bar"]}
 
 
 # How long a chat answer waits for the AI translation of an item the game text table does not cover
@@ -2212,6 +2214,7 @@ async def overlay_config_endpoint(req: OverlayConfigRequest):
         return overlay_hub.update_config(
             client_txt_path=req.client_txt_path,
             auto_compare_clipboard=req.auto_compare_clipboard,
+            compare_in_bar=req.compare_in_bar,
             auto_hide_outside_poe2=req.auto_hide_outside_poe2,
             opacity=req.opacity,
             click_through=req.click_through,

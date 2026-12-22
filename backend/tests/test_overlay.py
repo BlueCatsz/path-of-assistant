@@ -410,6 +410,10 @@ def test_overlay_api_endpoints(monkeypatch, tmp_path: Path):
     assert r_cmp.status_code == 200
     cmp_body = r_cmp.json()
     assert cmp_body["comparison"]["candidate"]["name"] == "Storm Song"
+    assert cmp_body["open_card"] is True
+    client.post("/api/overlay/config", json={"compare_in_bar": True})
+    in_bar = client.post("/api/overlay/compare-item", json={"raw_text": SAMPLE_BOW_NEW, "source": "clipboard"})
+    assert in_bar.json()["open_card"] is False
 
     r_cfg = client.post(
         "/api/overlay/config",
@@ -488,10 +492,13 @@ def test_overlay_preferences_persist_without_click_through(tmp_path: Path):
     path = tmp_path / "overlay_prefs.json"
     hub = OverlayHub(prefs_path=path)
     assert hub.preferences["auto_compare_clipboard"] is True  # defaults without a file
+    assert hub.preferences["compare_in_bar"] is False
     hub.update_config(auto_compare_clipboard=False, opacity=0.6, click_through=True)
+    hub.update_config(compare_in_bar=True)
 
     reloaded = load_preferences(path)
     assert reloaded["auto_compare_clipboard"] is False
+    assert reloaded["compare_in_bar"] is True
     assert reloaded["opacity"] == 0.6
     assert reloaded["click_through"] is False  # never restored locked
     assert OverlayHub(prefs_path=path).preferences["opacity"] == 0.6

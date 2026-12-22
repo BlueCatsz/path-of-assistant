@@ -206,6 +206,15 @@ def test_a_moved_overlay_stays_on_the_screen_and_is_remembered_per_screen(overla
     assert (again.x, again.y) == (1470, 108)  # wider, so it grows to the left
 
 
+@pytest.mark.parametrize("answer, mode", [({"ok": True}, "compare"), ({"open_card": False}, "mini"), (None, "mini")])
+def test_the_card_opens_unless_the_result_goes_into_the_bar(overlay, overlay_linux, monkeypatch, answer, mode):
+    window = overlay()
+    monkeypatch.setattr(overlay_linux, "_http_post_json", lambda *_args, **_kwargs: answer)
+    overlay_linux.GLib.idle_add = lambda call, *args: call(*args)
+    assert window.clipboard.compare(BOW, "clipboard") is (answer is not None)
+    assert window.mode == mode
+
+
 def test_the_page_can_only_call_what_is_meant_for_it(overlay):
     window = overlay()
     message, reply = MagicMock(), MagicMock()

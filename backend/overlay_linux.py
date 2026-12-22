@@ -525,7 +525,7 @@ class ClipboardWatcher(LineWatcher):
         reply = _http_post_json(f"{self.base_url}/api/overlay/compare-item", {"raw_text": text, "source": source},
                                 timeout=10)
         log("clipboard", "compared" if reply else "the server did not answer the compare request")
-        if reply and self.overlay.mode == "mini":
+        if reply and reply.get("open_card", True) and self.overlay.mode == "mini":
             GLib.idle_add(self.overlay.set_mode, "compare")
         return bool(reply)
 

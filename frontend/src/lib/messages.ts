@@ -340,6 +340,8 @@ export const MESSAGES = table({
   "skills.no_supports": ["No linked support gems", "Bağlı destek taşı yok", "Keine verbundenen Unterstützungsgemmen", "Aucune gemme de soutien liée", "Sin gemas de asistencia enlazadas", "Nenhuma gema de reforço ligada", "Нет связанных камней поддержки", "リンクされたサポートジェムなし", "연결된 보조 젬 없음", "沒有連結的輔助寶石"],
 
   // Item comparison
+  "mini.empty_slot": ["nothing equipped there", "orada eşya yok", "dort ist nichts ausgerüstet", "rien d'équipé ici", "nada equipado ahí", "nada equipado aí", "ничего не надето", "装備なし", "장착한 아이템 없음", "未裝備物品"],
+  "mini.open_card": ["Click for the full comparison", "Tüm karşılaştırma için tıkla", "Klicken für den ganzen Vergleich", "Cliquez pour la comparaison complète", "Haz clic para ver la comparación completa", "Clique para ver a comparação completa", "Нажмите, чтобы открыть сравнение", "クリックで比較の詳細を表示", "클릭하면 전체 비교 표시", "點擊查看完整比較"],
   "cmp.upgrade": ["Upgrade", "Daha iyi", "Besser", "Meilleur", "Mejor", "Melhor", "Лучше", "強化", "상향", "升級"],
   "cmp.downgrade": ["Downgrade", "Daha kötü", "Schlechter", "Moins bon", "Peor", "Pior", "Хуже", "弱体", "하향", "降級"],
   "cmp.sidegrade": ["Sidegrade", "Benzer", "Gleichwertig", "Équivalent", "Similar", "Similar", "Равноценно", "同等", "비슷함", "持平"],
@@ -452,6 +454,7 @@ export const MESSAGES = table({
   "overlay.open": ["Open overlay", "Overlay'i aç", "Overlay öffnen", "Ouvrir l'overlay", "Abrir overlay", "Abrir overlay", "Открыть оверлей", "オーバーレイを開く", "오버레이 열기", "開啟覆蓋層"],
   "overlay.auto_hide": ["Hide outside Path of Exile 2", "Path of Exile 2 dışında gizle", "Außerhalb von Path of Exile 2 ausblenden", "Masquer hors de Path of Exile 2", "Ocultar fuera de Path of Exile 2", "Ocultar fora do Path of Exile 2", "Скрывать вне Path of Exile 2", "Path of Exile 2以外では隠す", "Path of Exile 2 밖에서는 숨기기", "離開 Path of Exile 2 時隱藏"],
   "overlay.auto_compare": ["Compare automatically on Ctrl+C", "Ctrl+C'de otomatik karşılaştır", "Bei Strg+C automatisch vergleichen", "Comparer automatiquement avec Ctrl+C", "Comparar automáticamente con Ctrl+C", "Comparar automaticamente com Ctrl+C", "Сравнивать автоматически по Ctrl+C", "Ctrl+Cで自動比較", "Ctrl+C 시 자동 비교", "按 Ctrl+C 自動比較"],
+  "overlay.bar_only": ["Show the result in the mini HUD, without the card", "Sonucu kart açmadan mini HUD'da göster", "Ergebnis im Mini-HUD zeigen, ohne Karte", "Afficher le résultat dans le mini-HUD, sans la carte", "Mostrar el resultado en el mini HUD, sin la tarjeta", "Mostrar o resultado no mini HUD, sem o cartão", "Показывать результат в мини-HUD, без карточки", "結果をカードではなくミニHUDに表示", "결과를 카드 없이 미니 HUD에 표시", "在迷你 HUD 顯示結果，不開啟卡片"],
   "overlay.lock_label": ["Lock mini HUD (clicks go through to the game)", "Mini HUD'u kilitle (tıklamalar oyuna geçer)", "Mini-HUD sperren (Klicks gehen ans Spiel)", "Verrouiller le mini-HUD (les clics vont au jeu)", "Bloquear mini HUD (los clics pasan al juego)", "Travar mini HUD (cliques passam para o jogo)", "Закрепить мини-HUD (клики проходят в игру)", "ミニHUDをロック(クリックはゲームに届く)", "미니 HUD 잠금 (클릭이 게임으로 전달됨)", "鎖定迷你 HUD（點擊會穿透至遊戲）"],
   "overlay.opacity": ["Opacity", "Opaklık", "Deckkraft", "Opacité", "Opacidad", "Opacidade", "Непрозрачность", "不透明度", "불투명도", "不透明度"],
   "overlay.drawer_key": ["Drawer key", "Panel tuşu", "Panel-Taste", "Touche du panneau", "Tecla del panel", "Tecla do painel", "Клавиша панели", "パネルのキー", "패널 키", "面板按鍵"],

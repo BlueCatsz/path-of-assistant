@@ -854,7 +854,7 @@ class OverlayController:
         )
         if not resp:
             return {"ok": False, "reason": "Backend comparison request failed."}
-        if self._mode == "mini":
+        if resp.get("open_card", True) and self._mode == "mini":
             self.set_mode("compare", activate=False)
         return {"ok": True, "result": resp}
 
@@ -1035,7 +1035,7 @@ class OverlayController:
                     {"raw_text": text, "source": "clipboard"},
                     timeout=5.0,
                 )
-                if resp and self._mode == "mini":
+                if resp and resp.get("open_card", True) and self._mode == "mini":
                     self.set_mode("compare", activate=False)
             except Exception as exc:
                 logger.debug("Clipboard compare failed: %s", exc)

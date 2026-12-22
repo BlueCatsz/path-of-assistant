@@ -539,6 +539,8 @@ export interface ClientLogState {
 
 export interface OverlayPreferences {
   auto_compare_clipboard: boolean;
+  /** Show a copied item's result as one line in the mini bar, not as the card */
+  compare_in_bar: boolean;
   auto_hide_outside_poe2: boolean;
   opacity: number;
   click_through: boolean;
@@ -572,6 +574,8 @@ export interface OverlayCharacterImpact {
   ehp_before?: number;
   ehp_after?: number;
   resistances: Record<string, { before: number; after: number }>;
+  /** Uncapped: what the swap adds or removes, also above the cap */
+  resistance_totals?: Record<string, { before: number; after: number }>;
   /** Mod lines PoB2 could not read; they are left out of the numbers. */
   unsupported?: string[];
   /** True when the item came from a non-English client and was translated for PoB2. */
@@ -804,6 +808,7 @@ export async function clearOverlayComparison(): Promise<void> {
 export async function updateOverlayConfig(patch: {
   client_txt_path?: string;
   auto_compare_clipboard?: boolean;
+  compare_in_bar?: boolean;
   auto_hide_outside_poe2?: boolean;
   opacity?: number;
   click_through?: boolean;

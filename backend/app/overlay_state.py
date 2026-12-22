@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 PREFS_PATH = Path(__file__).resolve().parent.parent / "data" / "overlay_prefs.json"
 # Saved between runs. click_through is deliberately not: a freshly opened overlay must always be clickable.
-PERSISTED_PREFS = ("auto_compare_clipboard", "auto_hide_outside_poe2", "opacity")
+PERSISTED_PREFS = ("auto_compare_clipboard", "compare_in_bar", "auto_hide_outside_poe2", "opacity")
 # The only file the Client.txt tailer may be pointed at through the API. PoE 2 writes logs/Client.txt
 # (every path client_log.detect_client_txt_path looks for has this name).
 CLIENT_LOG_FILE_NAME = "client.txt"
@@ -42,6 +42,8 @@ def validate_client_txt_path(raw: str) -> str:
 
 DEFAULT_PREFS: dict[str, Any] = {
     "auto_compare_clipboard": True,
+    # The result of a copied item as one line in the mini bar, instead of the card over the game
+    "compare_in_bar": False,
     "auto_hide_outside_poe2": False,
     "opacity": 0.94,
     "click_through": False,
@@ -56,7 +58,7 @@ def load_preferences(path: Path) -> dict[str, Any]:
         return prefs
     if not isinstance(raw, dict):
         return prefs
-    for key in ("auto_compare_clipboard", "auto_hide_outside_poe2"):
+    for key in ("auto_compare_clipboard", "compare_in_bar", "auto_hide_outside_poe2"):
         if isinstance(raw.get(key), bool):
             prefs[key] = raw[key]
     if isinstance(raw.get("opacity"), (int, float)) and not isinstance(raw.get("opacity"), bool):
@@ -169,6 +171,7 @@ class OverlayHub:
         *,
         client_txt_path: str | None = None,
         auto_compare_clipboard: bool | None = None,
+        compare_in_bar: bool | None = None,
         auto_hide_outside_poe2: bool | None = None,
         opacity: float | None = None,
         click_through: bool | None = None,
@@ -180,13 +183,15 @@ class OverlayHub:
             self.publish("client_log", log_state)
         if auto_compare_clipboard is not None:
             self.preferences["auto_compare_clipboard"] = bool(auto_compare_clipboard)
+        if compare_in_bar is not None:
+            self.preferences["compare_in_bar"] = bool(compare_in_bar)
         if auto_hide_outside_poe2 is not None:
             self.preferences["auto_hide_outside_poe2"] = bool(auto_hide_outside_poe2)
         if opacity is not None:
             self.preferences["opacity"] = max(0.35, min(1.0, float(opacity)))
         if click_through is not None:
             self.preferences["click_through"] = bool(click_through)
-        if any(v is not None for v in (auto_compare_clipboard, auto_hide_outside_poe2, opacity)):
+        if any(v is not None for v in (auto_compare_clipboard, compare_in_bar, auto_hide_outside_poe2, opacity)):
             save_preferences(self.prefs_path, self.preferences)
         self.publish("preferences", dict(self.preferences))
         return {
