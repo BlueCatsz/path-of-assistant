@@ -708,9 +708,7 @@ def test_settings_endpoint_reports_local_and_cloud_tiers(monkeypatch):
     assert cli_cloud["active_models"]["auto"] == cloud_cfg.agy_auto_model
 
 
-def test_ollama_drops_poisoned_json_prior_turns_and_compacts_skill_prose():
-    from app import pob_details
-
+def test_ollama_drops_poisoned_json_prior_turns():
     history = [
         {"role": "user", "content": "rate my build"},
         {"role": "assistant", "content": '{"name": "poe2_wiki_search", "arguments": {"query": "test"}}'},
@@ -721,32 +719,6 @@ def test_ollama_drops_poisoned_json_prior_turns_and_compacts_skill_prose():
     msgs = agent._build_ollama_messages(history, sources_mode="wiki_only")
     assistant_msgs = [m["content"] for m in msgs if m["role"] == "assistant"]
     assert assistant_msgs == ["Your Fire Resistance is 72%."]
-
-    skill_details = [
-        {
-            "main": True,
-            "enabled": True,
-            "stats": {"CombinedDPS": 12701.7, "ManaCost": 24},
-            "gems": [
-                {
-                    "name": "Crossbow Shot",
-                    "level": 20,
-                    "quality": 20,
-                    "description": "Fires a bolt from your crossbow dealing massive physical damage. " * 20,
-                    "effects": ["Deals 180% Attack Damage"],
-                }
-            ],
-        }
-    ]
-    on_demand: list[str] = []
-    compact_lines = "\n".join(pob_details._skills(skill_details, on_demand))
-    full_lines = "\n".join(pob_details._skills(skill_details))
-    assert "Crossbow Shot" in compact_lines
-    assert "CombinedDPS=12701.7" in compact_lines
-    assert "Deals 180% Attack Damage" in compact_lines
-    assert "Fires a bolt" not in compact_lines
-    assert any("prose descriptions" in entry for entry in on_demand)
-    assert len(compact_lines) < len(full_lines) // 2
 
 
 def test_local_llm_vram_status_unload_and_auto_unload_on_switch(monkeypatch):

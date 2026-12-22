@@ -9,10 +9,12 @@ llama.cpp) and OpenAI-compatible servers can reuse KV-cache prefixes across turn
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import time
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -23,6 +25,10 @@ from app.local_llm_tools import compact_json, dispatch_local_tool, get_local_llm
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 6
+_ANSWER_NOW = (
+    "Stop calling tools and do NOT output JSON. "
+    "Write a clear, helpful answer for the player using the build context and tool results above."
+)
 _REACHABILITY_CACHE_TTL_S = 10.0
 _reachability_cache: dict[str, tuple[float, bool]] = {}
 
@@ -474,6 +480,45 @@ class _TextGate:
         return held
 
 
+@dataclass
+class _Reply:
+    """What the model said in one round: text, or the tool calls it asked for (then text can come with them)."""
+
+    text: str = ""
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+
+async def _stream_reply(
+    client: httpx.AsyncClient,
+    api: _OpenAiApi,
+    conversation: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    usage: Usage,
+    reply: _Reply,
+) -> AsyncGenerator[str, None]:
+    """Ask once and fill ``reply``. Yields the text the player may see already (see ``_TextGate``)."""
+    gate = _TextGate(holding=bool(tools))
+    streamed_calls: Calls = {}
+    async with client.stream("POST", api.endpoint, json=api.payload(conversation, tools)) as resp:
+        if resp.status_code >= 400:
+            raise _ServerError(resp.status_code, (await resp.aread()).decode("utf-8", errors="replace"))
+        async for line in resp.aiter_lines():
+            if line.strip() == "data: [DONE]":
+                break
+            part = api.read_line(line, streamed_calls, usage)
+            reply.text += part
+            if part and (visible := gate.pass_on(part)):
+                yield visible
+    if tools and streamed_calls:
+        reply.calls = [streamed_calls[number] for number in sorted(streamed_calls)]
+    elif tools:
+        reply.calls = _extract_text_tool_calls(reply.text, {t["function"]["name"] for t in tools})
+        if reply.calls:
+            reply.text = ""  # it was the call itself, not something said to the player
+    if not reply.calls and (rest := gate.release()):
+        yield rest
+
+
 async def _run_calls(
     calls: list[dict[str, Any]],
     api: _OpenAiApi,
@@ -534,20 +579,11 @@ async def run_ollama_turn(
     try:
         async with httpx.AsyncClient(timeout=timeout, headers=_auth_headers(api_key)) as client:
             for round_number in range(MAX_TOOL_ROUNDS + 1):
-                gate = _TextGate(holding=bool(tools))
-                text = ""
-                streamed_calls: Calls = {}
+                reply = _Reply()
                 try:
-                    async with client.stream("POST", api.endpoint, json=api.payload(conversation, tools)) as resp:
-                        if resp.status_code >= 400:
-                            raise _ServerError(resp.status_code, (await resp.aread()).decode("utf-8", errors="replace"))
-                        async for line in resp.aiter_lines():
-                            if line.strip() == "data: [DONE]":
-                                break
-                            part = api.read_line(line, streamed_calls, usage)
-                            text += part
-                            if part and (visible := gate.pass_on(part)):
-                                yield token(visible)
+                    async with contextlib.aclosing(_stream_reply(client, api, conversation, tools, usage, reply)) as texts:
+                        async for text in texts:
+                            yield token(text)
                 except _ServerError as exc:
                     if not (tools and exc.no_tool_support):
                         yield failed(str(exc))
@@ -559,33 +595,17 @@ async def run_ollama_turn(
                         "label": f"{model} does not support native tools — answering with precomputed context...",
                     }
                     continue
-
-                calls = [streamed_calls[number] for number in sorted(streamed_calls)] if tools else []
-                if not calls and tools:
-                    calls = _extract_text_tool_calls(text, {t["function"]["name"] for t in tools})
-                    if calls:
-                        text = ""  # it was the call itself, not something said to the player
-                if not calls:
-                    if rest := gate.release():
-                        yield token(rest)
+                if not reply.calls:
                     break
 
-                conversation.append(api.call_message(text, calls))
+                conversation.append(api.call_message(reply.text, reply.calls))
                 calls_before = len(seen_calls)
-                async for event in _run_calls(calls, api, conversation, seen_calls, records):
+                async for event in _run_calls(reply.calls, api, conversation, seen_calls, records):
                     yield event
                 # Stop a model that repeats itself or never finishes, and make it answer in plain words.
                 if len(seen_calls) == calls_before or round_number == MAX_TOOL_ROUNDS - 1:
                     tools = []
-                    conversation.append(
-                        {
-                            "role": "user",
-                            "content": (
-                                "Stop calling tools and do NOT output JSON. "
-                                "Write a clear, helpful answer for the player using the build context and tool results above."
-                            ),
-                        }
-                    )
+                    conversation.append({"role": "user", "content": _ANSWER_NOW})
     except (httpx.HTTPError, OSError) as exc:
         yield failed(f"Could not reach local LLM at {normalize_base_url(base_url)}: {exc}")
         return

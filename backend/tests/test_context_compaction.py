@@ -262,6 +262,26 @@ def test_dedupe_never_drops_stats_missing_from_summary():
     assert "FireResist=75" in out
 
 
+def test_compact_details_keep_the_numbers_of_a_gem_and_drop_its_prose():
+    gem = {
+        "name": "Crossbow Shot",
+        "level": 20,
+        "quality": 20,
+        "description": "Fires a bolt from your crossbow dealing massive physical damage. " * 20,
+        "effects": ["Deals 180% Attack Damage"],
+    }
+    skills = [{"main": True, "enabled": True, "stats": {"CombinedDPS": 12701.7, "ManaCost": 24}, "gems": [gem]}]
+    full = pob_details.build_details("<PathOfBuilding2/>", skills)
+    compact = pob_details.build_details("<PathOfBuilding2/>", skills, compact=True)
+    for text in (full, compact):
+        assert "CombinedDPS=12701.7" in text
+        assert "Deals 180% Attack Damage" in text
+    assert "Fires a bolt" in full
+    assert "Fires a bolt" not in compact
+    assert "prose descriptions for 1 gem slot(s)" in compact
+    assert len(compact) < len(full) // 2
+
+
 def test_system_prompt_prefix_is_cache_stable_across_turns(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(pob_parser, "BUILD_XML_CACHE_DIR", tmp_path)
     monkeypatch.delenv(trade_price.ENABLE_ENV, raising=False)

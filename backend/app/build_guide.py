@@ -351,14 +351,17 @@ def _check_skills(skills: list[dict[str, Any]], used: list[dict[str, Any]], leve
     return out
 
 
+def _open_variant(build: dict[str, Any], variant: int) -> dict[str, Any]:
+    if any(build.get(key) for key in ("items", "swap_items", "skills")):
+        return build  # the web app's chat sends the open variant on its own, not under "variants"
+    variants = build.get("variants") or []
+    return variants[variant] if 0 <= variant < len(variants) else (variants[0] if variants else {})
+
+
 def guide_view(guide: dict[str, Any], build: dict[str, Any] | None, variant: int = 0) -> dict[str, Any]:
     """The chosen stage of a guide, each wanted stat checked against the equipped item."""
     build = build or {}
-    variants = build.get("variants") or []
-    if any(build.get(key) for key in ("items", "swap_items", "skills")):
-        equipped = build  # the web app's chat sends the open variant on its own, not under "variants"
-    else:
-        equipped = variants[variant] if 0 <= variant < len(variants) else (variants[0] if variants else {})
+    equipped = _open_variant(build, variant)
     items = {i.get("slot"): i for i in [*(equipped.get("items") or []), *(equipped.get("swap_items") or [])]}
     stage = guide["stages"][min(guide.get("stage") or 0, len(guide["stages"]) - 1)]
     slots = {}

@@ -89,32 +89,34 @@ def list_cli_models(provider: str) -> ModelList:
     if cached and now - cached[0] < CACHE_TTL_S:
         return list(cached[1])
 
+    models = _ask_local_server() if provider == "ollama" else _ask_cli(provider)
+    if models:
+        _cache[provider] = (now, models)
+        return list(models)
+    return _unique([(m, m) for m in get_settings().cli_models_for(provider).values()])
+
+
+def _ask_local_server() -> ModelList:
     settings = get_settings()
-    if provider == "ollama":
-        models = list_local_llm_models(settings.ollama_base_url, api_key=settings.ollama_api_key)
-        if models:
-            _cache[provider] = (now, models)
-            return list(models)
-        return _unique([(m, m) for m in settings.cli_models_for(provider).values()])
+    return list_local_llm_models(settings.ollama_base_url, api_key=settings.ollama_api_key)
 
-    bin_path = shutil.which(settings.cli_bin_for(provider))
-    if bin_path and provider in _LISTERS:
-        args, parse = _LISTERS[provider]
-        try:
-            proc = subprocess.run(
-                [bin_path, *args],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=LIST_TIMEOUT_S,
-                encoding="utf-8",
-                errors="replace",
-            )
-            models = parse(_ANSI_RE.sub("", proc.stdout or "")) if proc.returncode == 0 else []
-            if models:
-                _cache[provider] = (now, models)
-                return list(models)
-        except (OSError, subprocess.SubprocessError) as exc:
-            logger.warning("Failed to list %s models: %s", provider, exc)
 
-    return _unique([(m, m) for m in settings.cli_models_for(provider).values()])
+def _ask_cli(provider: str) -> ModelList:
+    bin_path = shutil.which(get_settings().cli_bin_for(provider))
+    if not bin_path or provider not in _LISTERS:
+        return []
+    args, parse = _LISTERS[provider]
+    try:
+        proc = subprocess.run(
+            [bin_path, *args],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=LIST_TIMEOUT_S,
+            encoding="utf-8",
+            errors="replace",
+        )
+        return parse(_ANSI_RE.sub("", proc.stdout or "")) if proc.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Failed to list %s models: %s", provider, exc)
+        return []

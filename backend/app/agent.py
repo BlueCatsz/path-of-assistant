@@ -16,7 +16,8 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -1550,18 +1551,17 @@ def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
         mobalytics_hint=mobalytics_hint,
         **_CLI_TOOL_NAMES.get(provider, _GENERIC_TOOL_NAMES),
     ).strip()
-    if compact:
-        from app.tools import trade_price
+    return _shorten_trade_price(prompt) if compact else prompt
 
-        if not trade_price.price_check_enabled():
-            prompt = re.sub(
-                r"^   - `trade-price <same filters as trade-link>`.*$",
-                _COMPACT_TRADE_PRICE_DISABLED_LINE,
-                prompt,
-                count=1,
-                flags=re.MULTILINE,
-            )
-    return prompt
+
+def _shorten_trade_price(prompt: str) -> str:
+    """Without its long description of the live price check, when that is switched off."""
+    from app.tools import trade_price
+
+    if trade_price.price_check_enabled():
+        return prompt
+    line = r"^   - `trade-price <same filters as trade-link>`.*$"
+    return re.sub(line, _COMPACT_TRADE_PRICE_DISABLED_LINE, prompt, count=1, flags=re.MULTILINE)
 
 
 def _build_ollama_messages(
@@ -3097,7 +3097,7 @@ async def _stream_cli_attempt(
             full_resp_text = ev.get("response") or ""
             state["response"] = full_resp_text
             state["usage"] = ev.get("usage") or {}
-            state["tool_calls"] = ev.get("tool_calls") or []
+            state["tool_calls"] = ev.get("tool_calls")
             _note_answered_request(provider, model)
             if not ev.get("streamed_any_delta") and full_resp_text:
                 collected_tokens.append(full_resp_text)
@@ -3105,8 +3105,31 @@ async def _stream_cli_attempt(
         elif etype == "_turn_error":
             state["error"] = ev.get("message") or "Assistant CLI error."
             state["streamed"] = bool(state.get("streamed") or ev.get("streamed_any_delta"))
-            state["tool_calls"] = ev.get("tool_calls") or []
+            state["tool_calls"] = ev.get("tool_calls")
             return
+
+
+def _run_local_turn(
+    base_url: str,
+    *,
+    model: str,
+    prompt: str,
+    timeout_seconds: int,
+    conversation_id: str | None,  # it has none: every turn sends the whole chat
+    messages: list[dict[str, Any]] | None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    settings = get_settings()
+    return run_ollama_turn(
+        base_url,
+        model=model,
+        prompt=prompt,
+        messages=messages,
+        api_key=settings.ollama_api_key,
+        timeout_seconds=timeout_seconds,
+        use_tools=(messages is not None),
+        num_ctx=settings.ollama_num_ctx,
+        use_native_ollama=is_ollama_url(base_url),
+    )
 
 
 async def _run_cli_turn(
@@ -3119,22 +3142,6 @@ async def _run_cli_turn(
     image_paths: list[str] | None = None,
     messages: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
-    if provider == "ollama":
-        settings = get_settings()
-        async for ev in run_ollama_turn(
-            bin_path,
-            model=model,
-            prompt=prompt,
-            messages=messages,
-            api_key=settings.ollama_api_key,
-            timeout_seconds=timeout_seconds,
-            use_tools=(messages is not None),
-            num_ctx=settings.ollama_num_ctx,
-            use_native_ollama=is_ollama_url(bin_path),
-        ):
-            yield ev
-        return
-
     kwargs: dict[str, Any] = {
         "model": model,
         "prompt": prompt,
@@ -3159,6 +3166,9 @@ async def _run_cli_turn(
         runner = _run_amp_turn
     elif provider == "goose":
         runner = _run_goose_turn
+    elif provider == "ollama":
+        runner = _run_local_turn
+        kwargs["messages"] = messages
     else:
         runner = _run_agy_turn
 
@@ -3602,6 +3612,51 @@ def _drop_old_level(where: dict[str, Any], loaded_build: dict[str, Any] | None) 
     return f"\nThe loaded PoB2 build is Lv {level} (authoritative). Ignore any older level from Client.txt history."
 
 
+@dataclass
+class _ChatTurn:
+    """One message on its way to an answer: what the steps below read, and what they add for the next one."""
+
+    history: list[dict[str, str]]
+    sources_mode: str
+    session: dict[str, Any] | None  # None: nothing is saved
+    loaded_build: dict[str, Any] | None
+    api_base_url: str | None
+    statuses: list[str]
+    memory: dict[str, Any] | None = None
+    guide: dict[str, Any] | None = None
+    context_hash: str = ""
+    blocks: list[str] = field(default_factory=list)  # calculated facts and tools for the prompt
+    sources: list[dict[str, str]] = field(default_factory=list)
+    comparison_cards: list[dict[str, Any]] = field(default_factory=list)
+    owned_items: list[dict[str, Any]] = field(default_factory=list)  # pasted items the user calls their own
+    image_dir: Path | None = None
+    image_paths: list[str] = field(default_factory=list)
+    build_marker: tuple[Any, int] | None = None  # the build before the turn, when the equip tool is offered
+    respec_block: str = ""
+    respec_result_keys: list[str] = field(default_factory=list)
+    trace: debug_trace.TurnTrace | None = None
+    answered: bool = False
+    tokens: list[str] = field(default_factory=list)
+    conversation: tuple[str, str] | None = None  # what the next turn resumes: CLI conversation, context hash
+    usage: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(
+            ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"), 0
+        )
+    )
+
+    @property
+    def text(self) -> str:
+        return self.history[-1].get("content", "")
+
+    @property
+    def answer(self) -> str:
+        return "".join(self.tokens).strip()
+
+    @property
+    def prompt_context(self) -> dict[str, Any]:
+        return {"character_memory": self.memory, "loaded_build": self.loaded_build, "build_guide": self.guide}
+
+
 async def _answer_chat_turn(
     history: list[dict[str, str]],
     mode: str = "auto",
@@ -3617,452 +3672,464 @@ async def _answer_chat_turn(
     statuses: list[str],
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Run the configured local CLI (`agy`, `codex`, `claude`, `opencode`, `cursor`, `copilot`, `qwen`, `amp`, or `goose`) with deterministic PoE 2 context & Build Memory."""
-    settings = get_settings()
-    provider = settings.cli_provider
-
-    if not history:
-        yield {"type": "error", "message": "Message history cannot be empty."}
+    session = session_store.get_session(session_id, include_messages=False) if session_id else None
+    problem = _turn_problem(history, has_attachments=bool(images or attached_elements), unknown_session=bool(session_id and not session))
+    if problem:
+        yield {"type": "error", "message": problem}
         return
 
-    latest_user_text = history[-1].get("content", "")
-    if not str(latest_user_text or "").strip() and not images and not attached_elements:
-        yield {"type": "error", "message": "The message is empty."}
-        return
-    # An unknown session would be answered but never saved: refuse before any CLI starts.
-    active_session = (
-        session_store.get_session(session_id, include_messages=False)
-        if session_id
-        else None
-    )
-    if session_id and not active_session:
-        yield {"type": "error", "message": "Session not found. Start a new chat and try again."}
-        return
-
-    attempts, attempt_notes = _plan_cli_attempts(latest_user_text, mode, sources_mode)
+    turn = _ChatTurn(history, sources_mode, session, loaded_build, api_base_url, statuses)
+    attempts, attempt_notes = _plan_cli_attempts(turn.text, mode, sources_mode)
     if not attempts:
-        cli_bin = settings.active_cli_bin()
+        settings = get_settings()
         yield {
             "type": "error",
             "message": (
-                f"`{cli_bin}` CLI (CLI_PROVIDER={provider}) was not found in PATH. "
+                f"`{settings.active_cli_bin()}` CLI (CLI_PROVIDER={settings.cli_provider}) was not found in PATH. "
                 "Install it and sign in, or switch CLI_PROVIDER in backend/.env."
             ),
         }
         return
     first = attempts[0]
-    display_model = first["model"] or f"{first['provider']} (default)"
-    route_reason = first["route_reason"]
-    if first["provider"] != provider:
-        route_reason = f"{route_reason} · fallback"
-    yield {"type": "meta", "model": display_model, "route_reason": route_reason}
+    yield _model_event(first, fallback=first["provider"] != get_settings().cli_provider)
     for note in attempt_notes:
         yield {"type": "status", "tool": first["provider"], "label": note}
 
-    # Existing session memory & provider-scoped CLI conversation state
-    char_mem = active_session["character_memory"] if active_session else None
-    stored_conv_id = (
-        str(active_session.get("agy_conversation_id") or "").strip()
-        if active_session
-        else ""
-    )
-    existing_ctx_hash = (
-        str(active_session.get("agy_context_hash") or "").strip()
-        if active_session
-        else ""
-    )
-
-    # Instant (<20ms) deterministic pre-compute for Ctrl+C items & mentioned class/nodes
-    precomputed_blocks: list[str] = []
-    sources: list[dict[str, str]] = []
-
-    # First, because it can translate the item for the parser block below.
-    # ``compare_items`` is the server's own comparison: the chat and the overlay card show the same numbers
-    comparison_cards: list[dict[str, Any]] = []
-    item_texts = _pasted_item_texts(latest_user_text, attached_elements) if loaded_build and compare_items else []
-    if item_texts:
-        yield {"type": "status", "tool": "pob2", "label": "Equipping the item in your PoB2 build..."}
-        comparison_cards = await compare_items(item_texts)
-        if comparison_cards:
-            yield {
-                "type": "comparisons",
-                "comparisons": [{k: c[k] for k in ("raw_text", "comparison")} for c in comparison_cards],
-            }
-            precomputed_blocks.append(
-                _format_swap_block(
-                    [
-                        _swap_for_prompt(comparison)
-                        for card in comparison_cards
-                        for comparison in [card["comparison"], *card.get("other_slots", [])]
-                    ]
-                )
-            )
-
-        compared = {card["raw_text"] for card in comparison_cards}
-        not_calculated = _format_not_calculated_block([text for text in item_texts if text not in compared])
-        if not_calculated:
-            precomputed_blocks.append(not_calculated)
-
-    parsed_items: list[dict[str, Any]] = []
-    if is_poe_item_text(latest_user_text):
-        parsed_items.extend(_parse_items_for_chat(latest_user_text))
-
-    attached_pasted_items, other_attached_elements = _extract_attached_pasted_items(
-        attached_elements
-    )
-    if attached_pasted_items:
-        parsed_items.extend(attached_pasted_items)
-
-    if parsed_items:
-        yield {
-            "type": "status",
-            "tool": "item_parser",
-            "label": f"Computed exact DPS & stats for {len(parsed_items)} item(s)...",
-        }
-        precomputed_blocks.append(
-            "### Deterministic PoE 2 Item Parser Output\n"
-            + (_ENGLISH_ITEM_TEXT_NOTE if any(i.get("english_text") for i in parsed_items) else "")
-            + "```json\n"
-            + json.dumps(parsed_items, indent=2, ensure_ascii=False)
-            + "\n```"
-        )
-
-    if game_state and game_state.get("zone"):
-        where = {k: game_state[k] for k in ("zone", "area_level", "character_level") if game_state.get(k)}
-        stale_note = _drop_old_level(where, loaded_build)
-        precomputed_blocks.append(
-            "### WHERE THE PLAYER IS NOW (read from the game's Client.txt)\n"
-            + json.dumps(where, ensure_ascii=False)
-            + stale_note
-            + "\nUse it only when it matters to the question (levelling, zone, resistances for the area). The zone name "
-            "is in the game client's language. The character in game can be another one than the loaded build."
-        )
-
-    plan_block = _passive_plan_block(latest_user_text, char_mem, loaded_build)
-    if plan_block:
-        tree = get_passive_tree()
-        precomputed_blocks.append(plan_block)
-        sources.append(
-            {
-                "title": f"PoE 2 Passive Skill Tree (v{tree.version})",
-                "url": "https://www.poe2wiki.net/wiki/Passive_skill",
-                "domain": "poe2wiki.net",
-            }
-        )
-
-    # Overlay item compares: a candidate item weighed against the equipped one, not an item of the build
-    overlay_compares = [
-        el for el in other_attached_elements
-        if isinstance(el.get("data"), dict) and el["data"].get("source") == "overlay_compare"
-    ]
-    other_attached_elements = [el for el in other_attached_elements if el not in overlay_compares]
-    if overlay_compares:
-        precomputed_blocks.append(_format_overlay_compare_block(overlay_compares))
-
-    # Inject dragged-and-dropped items/skills/passives (always kept intact)
-    if other_attached_elements:
-        precomputed_blocks.append(
-            "### DRAGGED / SELECTED BUILD ELEMENTS THE USER IS ASKING ABOUT\n"
-            "Explain specifically WHY each selected item/skill/node is in this build, "
-            "what synergies it has with the build's skills/passives, and what budget or endgame alternatives exist.\n"
-            "```json\n"
-            + json.dumps(other_attached_elements, indent=2, ensure_ascii=False)[:4500]
-            + "\n```"
-        )
-
-    # The one tool that changes the session build: only offered for an explicit "I equipped it"
-    # (or while the overlay shows a comparison for this session).
-    equip_tool_offered = bool(active_session) and _equip_tool_wanted(session_id, latest_user_text)
-    build_marker_before = None
-    if equip_tool_offered and session_id:
-        precomputed_blocks.append(_format_equip_tool_block(session_id, api_base_url))
-        build_marker_before = _session_build_marker(session_id)
-
-    respec_tool_offered = bool(active_session and session_id and (loaded_build or {}).get("pob_xml_path"))
-    respec_block = ""
-    respec_result_keys: list[str] = []
-    if respec_tool_offered:
-        respec_block = _format_respec_tool_block(session_id, api_base_url)
-        precomputed_blocks.append(respec_block)
-        # The local provider's own tool knows no session: it stores its result by build id
-        respec_result_keys = [session_id, Path(str(loaded_build["pob_xml_path"])).stem]
-        for key in respec_result_keys:
-            take_chat_result(key)  # left over from an answer that was stopped
-
-    upload_dir: Path | None = None
-    saved_image_paths: list[str] = []
-    if images:
-        upload_dir, saved_image_paths = _save_attached_images(images)
-        if saved_image_paths:
-            precomputed_blocks.append(
-                "### ATTACHED SCREENSHOT(S)\n"
-                "The user attached the following PoE 2 screenshot image file(s). "
-                "Inspect/read them with your image/file reading tool before answering, "
-                "since they contain important visual context (e.g. passive tree, item tooltip, "
-                "skill gems, or character stats):\n"
-                + "\n".join(f"- {p}" for p in saved_image_paths)
-            )
-
+    turn.memory = session["character_memory"] if session else None
     try:
-        if loaded_build and loaded_build.get("url"):
-            sources.append(
-                {
-                    "title": loaded_build.get("title") or "Loaded Build",
-                    "url": loaded_build["url"],
-                    "domain": (urlparse(loaded_build["url"]).hostname or "mobalytics.gg").replace("www.", ""),
-                }
-            )
+        # Instant (<20ms) deterministic pre-compute for Ctrl+C items & mentioned class/nodes.
+        # The comparison is first, because it can translate the item for the parser block.
+        async for event in _compare_pasted_items(turn, attached_elements, compare_items):
+            yield event
+        item_count = _add_facts(turn, attached_elements, game_state)
+        if item_count:
+            yield {
+                "type": "status",
+                "tool": "item_parser",
+                "label": f"Computed exact DPS & stats for {item_count} item(s)...",
+            }
+        _offer_session_tools(turn)
+        _add_screenshots(turn, images)
 
-        # Persist user message + auto-update session memory
-        if session_id and active_session:
-            session_store.append_message(session_id, "user", latest_user_text)
-            # Only what the user states as their own is remembered: a pasted item, a passive or a
-            # class that is merely asked about is not theirs (an imported build fills memory itself).
-            build_ctx = loaded_build or {}
-            mem_ctx = char_mem or {}
-            stated_cls, stated_asc, stated_nodes = _stated_class_and_nodes(
-                latest_user_text,
-                fallback_class=(
-                    build_ctx.get("class_name")
-                    or build_ctx.get("ascendancy")
-                    or mem_ctx.get("class_name")
-                    or mem_ctx.get("ascendancy")
-                    or ""
-                ),
-                fallback_ascendancy=build_ctx.get("ascendancy") or mem_ctx.get("ascendancy") or "",
-            )
-            owned_items = (
-                parsed_items
-                if parsed_items and not overlay_compares and _user_states_item_ownership(latest_user_text)
-                else []
-            )
-            updated_session = session_store.merge_auto_memory(
-                session_id,
-                class_name=stated_cls,
-                ascendancy=stated_asc,
-                passive_nodes=stated_nodes,
-                parsed_items=owned_items,
-                user_text_for_title=latest_user_text,
-            )
-            if updated_session:
-                char_mem = updated_session["character_memory"]
-                yield {
-                    "type": "session_updated",
-                    "session": {
-                        "id": updated_session["id"],
-                        "title": updated_session["title"],
-                        "env_key": updated_session["env_key"],
-                        "env_title": updated_session["env_title"],
-                        "has_build": updated_session["has_build"],
-                        "character_memory": updated_session["character_memory"],
-                        "updated_at": updated_session["updated_at"],
-                    },
-                }
-
+        updated_session = _remember_message(turn)
+        if updated_session:
+            yield {"type": "session_updated", "session": updated_session}
         yield {
             "type": "status",
             "tool": first["provider"],
             "label": (
-                f"Inspecting {len(saved_image_paths)} screenshot(s) and PoE 2 build data..."
-                if saved_image_paths
+                f"Inspecting {len(turn.image_paths)} screenshot(s) and PoE 2 build data..."
+                if turn.image_paths
                 else "Analyzing build data and live PoE 2 sources..."
             ),
         }
-
-        active_guide = session_store.get_guide(active_session) if active_session else None
-        current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode, build_guide=active_guide)
-        trace = debug_trace.TurnTrace(
-            session_id=session_id or "",
-            context_profile=settings.context_profile,
-            sources_mode=sources_mode,
-            user_message=str(latest_user_text or ""),
-            precomputed_count=len(precomputed_blocks),
-        )
-        if trace.on:
-            trace.note(guardrails=evaluate_build_guardrails(loaded_build, active_guide).get("warnings") or [])
-        usage_out = {
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "cache_read_input_tokens": 0,
-            "cache_creation_input_tokens": 0,
-        }
-        collected_tokens: list[str] = []
-        captured_conv_id = ""
-        used_provider = provider
-        turn_succeeded = False
-        conversation_compacted = False
-
-        def _fresh_prompt(for_provider: str) -> str:
-            return _build_fresh_prompt(
-                history,
-                sources_mode=sources_mode,
-                character_memory=char_mem,
-                loaded_build=loaded_build,
-                precomputed_blocks=precomputed_blocks,
-                provider=for_provider,
-                build_guide=active_guide,
-            )
-
-        for idx, attempt in enumerate(attempts):
-            att_provider = attempt["provider"]
-            att_model = attempt["model"]
-            cli_timeout = settings.cli_timeout_for(att_provider)
-            if idx > 0:
-                yield {
-                    "type": "meta",
-                    "model": att_model or f"{att_provider} (default)",
-                    "route_reason": f"{attempt['route_reason']} · fallback",
-                }
-
-            att_conv_id = _decode_provider_conv_id(att_provider, stored_conv_id)
-            use_resume = bool(att_conv_id) and att_provider in _RESUMABLE_PROVIDERS
-            if use_resume:
-                prompt = _build_resumed_prompt(
-                    latest_user_text,
-                    context_changed=(existing_ctx_hash != current_ctx_hash),
-                    character_memory=char_mem,
-                    loaded_build=loaded_build,
-                    precomputed_blocks=precomputed_blocks,
-                    build_guide=active_guide,
-                )
-            else:
-                prompt = _fresh_prompt(att_provider)
-
-            state: dict[str, Any] = {}
-            ollama_messages = (
-                _build_ollama_messages(
-                    history,
-                    sources_mode=sources_mode,
-                    character_memory=char_mem,
-                    loaded_build=loaded_build,
-                    # It has no shell for the respec command, but a tool of its own
-                    precomputed_blocks=[b for b in precomputed_blocks if b != respec_block],
-                    build_guide=active_guide,
-                )
-                if att_provider == "ollama"
-                else None
-            )
-            if trace.on:
-                trace.note(
-                    provider=att_provider,
-                    model=att_model or f"{att_provider} (default)",
-                    used_fallback=idx > 0,
-                    system_prompt_chars=len(_build_system_prompt(sources_mode, att_provider)),
-                    build_context_chars=len(_format_compact_build(loaded_build, build_guide=active_guide)),
-                    prompt_chars=sum(len(str(m.get("content") or "")) for m in ollama_messages or [{"content": prompt}]),
-                )
-            async for ev in _stream_cli_attempt(
-                att_provider, attempt["bin_path"], att_model, prompt, cli_timeout,
-                att_conv_id if use_resume else None, saved_image_paths, collected_tokens, state,
-                messages=ollama_messages,
-            ):
-                yield ev
-            trace.note(tool_calls=list(state.get("tool_calls") or []))
-
-            if (
-                state.get("error")
-                and use_resume
-                and not state.get("streamed")
-                and not _is_quota_error(state.get("error"))
-            ):
-                logger.warning(
-                    "Resuming %s conversation %s failed (%s); falling back to a fresh session.",
-                    att_provider,
-                    att_conv_id,
-                    state.get("error"),
-                )
-                if session_id and active_session:
-                    session_store.clear_agy_state(session_id)
-                state = {}
-                async for ev in _stream_cli_attempt(
-                    att_provider, attempt["bin_path"], att_model, _fresh_prompt(att_provider), cli_timeout,
-                    None, saved_image_paths, collected_tokens, state,
-                ):
-                    yield ev
-
-            if state.get("ok"):
-                turn_succeeded = True
-                # A trade link the model retyped instead of copying: say so under the answer (as a
-                # token, so the saved message and the streamed one stay identical).
-                bad_trade_urls = _malformed_trade_urls("".join(collected_tokens))
-                if bad_trade_urls:
-                    note = _malformed_trade_link_note(len(bad_trade_urls), _looks_turkish(latest_user_text))
-                    collected_tokens.append(note)
-                    yield {"type": "token", "text": note}
-                used_provider = att_provider
-                captured_conv_id = state.get("conv_id") or ""
-                conversation_compacted = bool(state.get("compacted"))
-                sources.extend(_extract_urls_from_text(state.get("response") or ""))
-                u = state.get("usage") or {}
-                usage_out["input_tokens"] = u.get("input_tokens", 0) or 0
-                usage_out["output_tokens"] = u.get("output_tokens", 0) or 0
-                usage_out["cache_read_input_tokens"] = u.get("cache_read_tokens", 0) or 0
-                break
-
-            error_message = state.get("error") or "Assistant CLI error."
-            if session_id and active_session:
-                session_store.clear_agy_state(session_id)
-            quota = _is_quota_error(error_message)
-            if quota:
-                _mark_quota_cooldown(att_provider, att_model, error_message)
-            is_last = idx == len(attempts) - 1
-            if state.get("streamed") or is_last:
-                trace.write(error=error_message, usage=usage_out, response="".join(collected_tokens).strip())
-                yield {"type": "error", "message": error_message}
-                return
-            next_provider = attempts[idx + 1]["provider"]
-            logger.warning(
-                "%s CLI failed before answering (%s); falling back to %s CLI.",
-                att_provider, error_message, next_provider,
-            )
-            yield {
-                "type": "status",
-                "tool": next_provider,
-                "label": (
-                    f"{att_provider} {'quota reached' if quota else 'failed'} — "
-                    f"answering with {next_provider} CLI instead..."
-                ),
-            }
+        # aclosing: an aborted turn closes the running step at once, as in stream_poe2_chat
+        async with contextlib.aclosing(_run_attempts(turn, attempts)) as events:
+            async for event in events:
+                yield event
     finally:
-        _cleanup_temp_images(upload_dir)
+        _cleanup_temp_images(turn.image_dir)
 
-    if turn_succeeded and session_id and active_session and captured_conv_id:
-        session_store.set_agy_state(
-            session_id,
-            _encode_provider_conv_id(used_provider, captured_conv_id),
-            # The CLI summarized the conversation, build included: no hash makes the next turn resend it
-            "" if conversation_compacted else current_ctx_hash,
+    if turn.answered:
+        for event in _finish_turn(turn):
+            yield event
+
+
+def _turn_problem(history: list[dict[str, str]], *, has_attachments: bool, unknown_session: bool) -> str:
+    """Why a message cannot be answered, "" when it can."""
+    if not history:
+        return "Message history cannot be empty."
+    if not str(history[-1].get("content", "") or "").strip() and not has_attachments:
+        return "The message is empty."
+    # An unknown session would be answered but never saved: refuse before any CLI starts.
+    return "Session not found. Start a new chat and try again." if unknown_session else ""
+
+
+def _model_event(attempt: dict[str, Any], *, fallback: bool) -> dict[str, Any]:
+    """Tells the UI which model answers, and why that one."""
+    return {
+        "type": "meta",
+        "model": attempt["model"] or f"{attempt['provider']} (default)",
+        "route_reason": attempt["route_reason"] + (" · fallback" if fallback else ""),
+    }
+
+
+async def _compare_pasted_items(
+    turn: _ChatTurn,
+    attached_elements: list[dict[str, Any]] | None,
+    compare_items: Callable[[list[str]], Awaitable[list[dict[str, Any]]]] | None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Pasted items in the player's PoB2 build. ``compare_items`` is the server's own comparison: the chat and
+    the overlay card show the same numbers."""
+    item_texts = _pasted_item_texts(turn.text, attached_elements) if turn.loaded_build and compare_items else []
+    if not item_texts:
+        return
+    yield {"type": "status", "tool": "pob2", "label": "Equipping the item in your PoB2 build..."}
+    turn.comparison_cards = await compare_items(item_texts)
+    if turn.comparison_cards:
+        yield {
+            "type": "comparisons",
+            "comparisons": [{k: c[k] for k in ("raw_text", "comparison")} for c in turn.comparison_cards],
+        }
+        turn.blocks.append(
+            _format_swap_block(
+                [
+                    _swap_for_prompt(comparison)
+                    for card in turn.comparison_cards
+                    for comparison in [card["comparison"], *card.get("other_slots", [])]
+                ]
+            )
+        )
+    compared = {card["raw_text"] for card in turn.comparison_cards}
+    not_calculated = _format_not_calculated_block([text for text in item_texts if text not in compared])
+    if not_calculated:
+        turn.blocks.append(not_calculated)
+
+
+def _add_facts(turn: _ChatTurn, attached_elements: list[dict[str, Any]] | None, game_state: dict[str, Any] | None) -> int:
+    """Everything known without an AI: pasted items, the zone, the route on the tree, what the user dragged in.
+
+    Returns the number of parsed items.
+    """
+    attached_items, elements = _extract_attached_pasted_items(attached_elements)
+    items = [*(_parse_items_for_chat(turn.text) if is_poe_item_text(turn.text) else []), *attached_items]
+    # Overlay item compares: a candidate item weighed against the equipped one, not an item of the build
+    overlay_compares = [
+        el for el in elements if isinstance(el.get("data"), dict) and el["data"].get("source") == "overlay_compare"
+    ]
+    dragged = [el for el in elements if el not in overlay_compares]
+    if items and not overlay_compares and _user_states_item_ownership(turn.text):
+        turn.owned_items = items
+
+    if items:
+        turn.blocks.append(_format_parsed_items_block(items))
+    if game_state and game_state.get("zone"):
+        turn.blocks.append(_format_location_block(game_state, turn.loaded_build))
+    plan_block = _passive_plan_block(turn.text, turn.memory, turn.loaded_build)
+    if plan_block:
+        turn.blocks.append(plan_block)
+        turn.sources.append(_tree_source())
+    if overlay_compares:
+        turn.blocks.append(_format_overlay_compare_block(overlay_compares))
+    if dragged:
+        turn.blocks.append(_format_dragged_elements_block(dragged))
+    if turn.loaded_build and turn.loaded_build.get("url"):
+        turn.sources.append(_build_source(turn.loaded_build))
+    return len(items)
+
+
+def _tree_source() -> dict[str, str]:
+    return {
+        "title": f"PoE 2 Passive Skill Tree (v{get_passive_tree().version})",
+        "url": "https://www.poe2wiki.net/wiki/Passive_skill",
+        "domain": "poe2wiki.net",
+    }
+
+
+def _build_source(build: dict[str, Any]) -> dict[str, str]:
+    return {
+        "title": build.get("title") or "Loaded Build",
+        "url": build["url"],
+        "domain": (urlparse(build["url"]).hostname or "mobalytics.gg").replace("www.", ""),
+    }
+
+
+def _format_parsed_items_block(items: list[dict[str, Any]]) -> str:
+    return (
+        "### Deterministic PoE 2 Item Parser Output\n"
+        + (_ENGLISH_ITEM_TEXT_NOTE if any(i.get("english_text") for i in items) else "")
+        + "```json\n"
+        + json.dumps(items, indent=2, ensure_ascii=False)
+        + "\n```"
+    )
+
+
+def _format_location_block(game_state: dict[str, Any], loaded_build: dict[str, Any] | None) -> str:
+    where = {k: game_state[k] for k in ("zone", "area_level", "character_level") if game_state.get(k)}
+    stale_note = _drop_old_level(where, loaded_build)
+    return (
+        "### WHERE THE PLAYER IS NOW (read from the game's Client.txt)\n"
+        + json.dumps(where, ensure_ascii=False)
+        + stale_note
+        + "\nUse it only when it matters to the question (levelling, zone, resistances for the area). The zone name "
+        "is in the game client's language. The character in game can be another one than the loaded build."
+    )
+
+
+def _format_dragged_elements_block(elements: list[dict[str, Any]]) -> str:
+    """Dragged-and-dropped items/skills/passives."""
+    return (
+        "### DRAGGED / SELECTED BUILD ELEMENTS THE USER IS ASKING ABOUT\n"
+        "Explain specifically WHY each selected item/skill/node is in this build, "
+        "what synergies it has with the build's skills/passives, and what budget or endgame alternatives exist.\n"
+        "```json\n"
+        + json.dumps(elements, indent=2, ensure_ascii=False)[:4500]
+        + "\n```"
+    )
+
+
+def _offer_session_tools(turn: _ChatTurn) -> None:
+    """The commands that need a saved chat: "I equipped it" and the passive respec."""
+    if not turn.session:
+        return
+    session_id = turn.session["id"]
+    # The one tool that changes the session build: only offered for an explicit "I equipped it"
+    # (or while the overlay shows a comparison for this session).
+    if _equip_tool_wanted(session_id, turn.text):
+        turn.blocks.append(_format_equip_tool_block(session_id, turn.api_base_url))
+        turn.build_marker = _session_build_marker(session_id)
+
+    pob_xml_path = (turn.loaded_build or {}).get("pob_xml_path")
+    if pob_xml_path:
+        turn.respec_block = _format_respec_tool_block(session_id, turn.api_base_url)
+        turn.blocks.append(turn.respec_block)
+        # The local provider's own tool knows no session: it stores its result by build id
+        turn.respec_result_keys = [session_id, Path(str(pob_xml_path)).stem]
+        for key in turn.respec_result_keys:
+            take_chat_result(key)  # left over from an answer that was stopped
+
+
+def _add_screenshots(turn: _ChatTurn, images: list[str] | None) -> None:
+    if not images:
+        return
+    turn.image_dir, turn.image_paths = _save_attached_images(images)
+    if turn.image_paths:
+        turn.blocks.append(
+            "### ATTACHED SCREENSHOT(S)\n"
+            "The user attached the following PoE 2 screenshot image file(s). "
+            "Inspect/read them with your image/file reading tool before answering, "
+            "since they contain important visual context (e.g. passive tree, item tooltip, "
+            "skill gems, or character stats):\n"
+            + "\n".join(f"- {p}" for p in turn.image_paths)
         )
 
-    sources = _dedupe_sources(sources)
-    final_answer = "".join(collected_tokens).strip()
-    trace.write(usage=usage_out, response=final_answer)
-    passive_plan = next((plan for key in respec_result_keys if (plan := take_chat_result(key))), None)
+
+def _remember_message(turn: _ChatTurn) -> dict[str, Any] | None:
+    """Save the user's message and what it says about the character. Returns the session for the UI."""
+    if not turn.session:
+        return None
+    session_id = turn.session["id"]
+    session_store.append_message(session_id, "user", turn.text)
+    # Only what the user states as their own is remembered: a pasted item, a passive or a
+    # class that is merely asked about is not theirs (an imported build fills memory itself).
+    build, memory = turn.loaded_build or {}, turn.memory or {}
+    stated_cls, stated_asc, stated_nodes = _stated_class_and_nodes(
+        turn.text,
+        fallback_class=(
+            build.get("class_name")
+            or build.get("ascendancy")
+            or memory.get("class_name")
+            or memory.get("ascendancy")
+            or ""
+        ),
+        fallback_ascendancy=build.get("ascendancy") or memory.get("ascendancy") or "",
+    )
+    updated = session_store.merge_auto_memory(
+        session_id,
+        class_name=stated_cls,
+        ascendancy=stated_asc,
+        passive_nodes=stated_nodes,
+        parsed_items=turn.owned_items,
+        user_text_for_title=turn.text,
+    )
+    if not updated:
+        return None
+    turn.memory = updated["character_memory"]
+    return {k: updated[k] for k in ("id", "title", "env_key", "env_title", "has_build", "character_memory", "updated_at")}
+
+
+async def _run_attempts(turn: _ChatTurn, attempts: list[dict[str, Any]]) -> AsyncGenerator[dict[str, Any], None]:
+    """Ask the CLIs in order until one answers (``turn.answered``). An answer that broke off is not asked again."""
+    turn.guide = session_store.get_guide(turn.session) if turn.session else None
+    turn.context_hash = _compute_context_hash(turn.memory, turn.loaded_build, turn.sources_mode, build_guide=turn.guide)
+    turn.trace = _start_trace(turn)
+    for idx, attempt in enumerate(attempts):
+        provider = attempt["provider"]
+        if idx > 0:
+            yield _model_event(attempt, fallback=True)
+        state: dict[str, Any] = {}
+        async with contextlib.aclosing(_run_attempt(turn, attempt, state, used_fallback=idx > 0)) as events:
+            async for event in events:
+                yield event
+        if state.get("ok"):
+            note = _take_answer(turn, provider, state)
+            if note:
+                yield {"type": "token", "text": note}
+            return
+
+        error_message = state.get("error") or "Assistant CLI error."
+        if turn.session:
+            session_store.clear_agy_state(turn.session["id"])
+        quota = _is_quota_error(error_message)
+        if quota:
+            _mark_quota_cooldown(provider, attempt["model"], error_message)
+        if state.get("streamed") or idx == len(attempts) - 1:
+            turn.trace.write(error=error_message, usage=turn.usage, response=turn.answer)
+            yield {"type": "error", "message": error_message}
+            return
+        next_provider = attempts[idx + 1]["provider"]
+        logger.warning(
+            "%s CLI failed before answering (%s); falling back to %s CLI.",
+            provider, error_message, next_provider,
+        )
+        yield {
+            "type": "status",
+            "tool": next_provider,
+            "label": (
+                f"{provider} {'quota reached' if quota else 'failed'} — "
+                f"answering with {next_provider} CLI instead..."
+            ),
+        }
+
+
+async def _run_attempt(
+    turn: _ChatTurn, attempt: dict[str, Any], state: dict[str, Any], *, used_fallback: bool
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Ask one CLI, in its own conversation of this chat when it still has one. The result is in ``state``."""
+    provider = attempt["provider"]
+    stored_id = str((turn.session or {}).get("agy_conversation_id") or "").strip()
+    conversation_id = _decode_provider_conv_id(provider, stored_id) if provider in _RESUMABLE_PROVIDERS else ""
+
+    def ask(prompt: str, resume_id: str | None, messages: list[dict[str, Any]] | None = None):
+        return contextlib.aclosing(
+            _stream_cli_attempt(
+                provider, attempt["bin_path"], attempt["model"], prompt, get_settings().cli_timeout_for(provider),
+                resume_id, turn.image_paths, turn.tokens, state, messages=messages,
+            )
+        )
+
+    prompt = _resumed_prompt(turn) if conversation_id else _fresh_prompt(turn, provider)
+    messages = _ollama_messages(turn) if provider == "ollama" else None
+    _trace_attempt(turn, attempt, prompt, messages, used_fallback=used_fallback)
+    async with ask(prompt, conversation_id or None, messages) as events:
+        async for event in events:
+            yield event
+
+    error = state.get("error")
+    if error and conversation_id and not state.get("streamed") and not _is_quota_error(error):
+        logger.warning(
+            "Resuming %s conversation %s failed (%s); falling back to a fresh session.", provider, conversation_id, error
+        )
+        session_store.clear_agy_state(turn.session["id"])
+        state.clear()
+        async with ask(_fresh_prompt(turn, provider), None) as events:
+            async for event in events:
+                yield event
+    turn.trace.note(tool_calls=list(state.get("tool_calls") or []))
+
+
+def _fresh_prompt(turn: _ChatTurn, provider: str) -> str:
+    return _build_fresh_prompt(
+        turn.history, sources_mode=turn.sources_mode, precomputed_blocks=turn.blocks, provider=provider, **turn.prompt_context
+    )
+
+
+def _resumed_prompt(turn: _ChatTurn) -> str:
+    known_hash = str(turn.session.get("agy_context_hash") or "").strip()
+    return _build_resumed_prompt(
+        turn.text, context_changed=known_hash != turn.context_hash, precomputed_blocks=turn.blocks, **turn.prompt_context
+    )
+
+
+def _ollama_messages(turn: _ChatTurn) -> list[dict[str, Any]]:
+    # It has no shell for the respec command, but a tool of its own
+    blocks = [block for block in turn.blocks if block != turn.respec_block]
+    return _build_ollama_messages(
+        turn.history, sources_mode=turn.sources_mode, precomputed_blocks=blocks, **turn.prompt_context
+    )
+
+
+def _start_trace(turn: _ChatTurn) -> debug_trace.TurnTrace:
+    trace = debug_trace.TurnTrace(
+        session_id=(turn.session or {}).get("id", ""),
+        context_profile=get_settings().context_profile,
+        sources_mode=turn.sources_mode,
+        user_message=str(turn.text or ""),
+        precomputed_count=len(turn.blocks),
+    )
+    if trace.on:
+        trace.note(guardrails=evaluate_build_guardrails(turn.loaded_build, turn.guide).get("warnings") or [])
+    return trace
+
+
+def _trace_attempt(
+    turn: _ChatTurn, attempt: dict[str, Any], prompt: str, messages: list[dict[str, Any]] | None, *, used_fallback: bool
+) -> None:
+    if not turn.trace.on:
+        return
+    provider = attempt["provider"]
+    turn.trace.note(
+        provider=provider,
+        model=attempt["model"] or f"{provider} (default)",
+        used_fallback=used_fallback,
+        system_prompt_chars=len(_build_system_prompt(turn.sources_mode, provider)),
+        build_context_chars=len(_format_compact_build(turn.loaded_build, build_guide=turn.guide)),
+        prompt_chars=sum(len(str(m.get("content") or "")) for m in messages or [{"content": prompt}]),
+    )
+
+
+def _take_answer(turn: _ChatTurn, provider: str, state: dict[str, Any]) -> str:
+    """Keep what a finished CLI turn returned. Returns a note to show under the answer, usually "".
+
+    The note is about a trade link the model retyped instead of copying. It is a part of the answer, so the
+    saved message and the streamed one stay identical.
+    """
+    turn.answered = True
+    note = ""
+    bad_trade_urls = _malformed_trade_urls("".join(turn.tokens))
+    if bad_trade_urls:
+        note = _malformed_trade_link_note(len(bad_trade_urls), _looks_turkish(turn.text))
+        turn.tokens.append(note)
+    if state.get("conv_id"):
+        # The CLI summarized the conversation, build included: no hash makes the next turn resend it
+        context_hash = "" if state.get("compacted") else turn.context_hash
+        turn.conversation = (_encode_provider_conv_id(provider, state["conv_id"]), context_hash)
+    turn.sources.extend(_extract_urls_from_text(state.get("response") or ""))
+    usage = state.get("usage") or {}
+    turn.usage["input_tokens"] = usage.get("input_tokens", 0) or 0
+    turn.usage["output_tokens"] = usage.get("output_tokens", 0) or 0
+    turn.usage["cache_read_input_tokens"] = usage.get("cache_read_tokens", 0) or 0
+    return note
+
+
+def _finish_turn(turn: _ChatTurn) -> Iterator[dict[str, Any]]:
+    """Save the answer, then tell the UI what came with it."""
+    session_id = turn.session["id"] if turn.session else None
+    if session_id and turn.conversation:
+        session_store.set_agy_state(session_id, *turn.conversation)
+
+    sources = _dedupe_sources(turn.sources)
+    turn.trace.write(usage=turn.usage, response=turn.answer)
+    passive_plan = next((plan for key in turn.respec_result_keys if (plan := take_chat_result(key))), None)
     if passive_plan and not (passive_plan["remove"] or passive_plan["add"]):
         passive_plan = None
-    if session_id and active_session and final_answer:
+    if session_id and turn.answer:
         session_store.append_message(
             session_id,
             "assistant",
-            final_answer,
+            turn.answer,
             sources=sources,
-            comparisons=_cards_to_store(comparison_cards),
-            statuses=statuses,
+            comparisons=_cards_to_store(turn.comparison_cards),
+            statuses=turn.statuses,
             passive_plan=passive_plan,
         )
     if passive_plan:
         yield {"type": "passive_plan", "plan": passive_plan}
 
-    # The agent equipped the compared item during this turn: hand the updated build to the UI
-    if equip_tool_offered and session_id and _session_build_marker(session_id) != build_marker_before:
-        updated = session_store.get_session(session_id, include_messages=False, include_build=True)
-        if updated and updated.get("loaded_build"):
-            yield {
-                "type": "build_updated",
-                "session_id": session_id,
-                "loaded_build": updated["loaded_build"],
-                "character_memory": updated["character_memory"],
-            }
-
+    if turn.build_marker and _session_build_marker(session_id) != turn.build_marker:
+        yield from _changed_build(session_id)
     if sources:
         yield {"type": "citations", "sources": sources}
-    yield {"type": "done", "usage": usage_out}
+    yield {"type": "done", "usage": turn.usage}
+
+
+def _changed_build(session_id: str) -> Iterator[dict[str, Any]]:
+    """The agent equipped the compared item during this turn: hand the updated build to the UI."""
+    updated = session_store.get_session(session_id, include_messages=False, include_build=True)
+    if updated and updated.get("loaded_build"):
+        yield {
+            "type": "build_updated",
+            "session_id": session_id,
+            "loaded_build": updated["loaded_build"],
+            "character_memory": updated["character_memory"],
+        }
