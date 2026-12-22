@@ -9,7 +9,7 @@ This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI b
 
 ## Architecture Quick Map
 - `backend/mcp_server.py` — Standalone MCP `stdio` server exposing all 19 deterministic PoE 2 tools (passive tree, wiki/Cargo, item DPS parser, PoB2 import/local XML/raw sections, gem search, passive respec, pob-try, equip-compared, Mobalytics parser, trade search links, opt-in live trade price check).
-- `backend/app/agent.py` — Streams responses from the configured local CLI (`agy`, `codex`, `claude`, or `opencode`) and injects deterministic PoE 2 precomputations, Build Memory, and dragged build elements.
+- `backend/app/agent.py` — Streams responses from the configured local CLI (`agy`, `codex`, `claude`, or `opencode`) and injects deterministic PoE 2 precomputations, Build Memory, and dragged build elements. One chat turn is `_answer_chat_turn`: it only lists the steps, each a function that reads and fills the same `_ChatTurn`. A new fact for the prompt goes into `_add_facts`, a new thing to save or show after the answer into `_finish_turn`.
 - `backend/app/local_llm.py` + `local_llm_tools.py` — The `ollama` provider for any OpenAI-compatible local server (streaming, tool rounds, GPU memory) and the tools a local model may call. A local model has no shell, so every tool runs inside the server.
 - `backend/app/setup_status.py` — What the Setup window checks (`GET /api/setup/status`): PoB2, game log, AI, and the open session's build and guide.
 - `backend/app/debug_trace.py` — Optional log of whole AI turns (`DEBUG_TRACE_LOG=true`), kept in `backend/data/debug_turns.jsonl` (gitignored). Off by default.
