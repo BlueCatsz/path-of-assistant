@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from app import local_llm, local_llm_tools
+from app.passive_tree import PassiveTreeEngine
 from app.tools import trade_price
 
 
@@ -127,3 +128,52 @@ def test_reachable_means_any_answer_and_is_remembered_for_a_moment(monkeypatch):
     calls = len(asked)
     assert local_llm.is_local_llm_reachable("http://up") and len(asked) == calls
     assert local_llm.is_local_llm_reachable("http://up", use_cache=False) and len(asked) == calls + 1
+
+
+@pytest.fixture
+def switch_tree(tmp_path, monkeypatch):
+    """start(1) - Hub(2) - Bridge(3) - Tail(4). For Witches, Bridge becomes "Witch Bridge"."""
+    nodes = {
+        "1": {"name": "Ranger Start", "classesStart": ["Ranger", "Witch"], "neighbors": ["2"]},
+        "2": {"name": "Hub", "neighbors": ["1", "3"]},
+        "3": {
+            "name": "Bridge",
+            "neighbors": ["2", "4"],
+            "options": {"Witch": {"id": "9003", "name": "Witch Bridge", "stats": ["+10 to Intelligence"]}},
+        },
+        "4": {"name": "Tail Notable", "isNotable": True, "neighbors": ["3"]},
+    }
+    path = tmp_path / "tree.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": "test",
+                "classes": [
+                    {"name": "Ranger", "ascendancies": ["Deadeye"]},
+                    {"name": "Witch", "ascendancies": ["Infernalist"]},
+                ],
+                "nodes": nodes,
+            }
+        ),
+        encoding="utf-8",
+    )
+    tree = PassiveTreeEngine(path)
+    monkeypatch.setattr(local_llm_tools, "get_passive_tree", lambda: tree)
+    return tree
+
+
+@pytest.mark.anyio
+async def test_local_tree_tools_pass_class_through(switch_tree):
+    result = await local_llm.dispatch_local_tool(
+        "poe2_tree_path",
+        {"allocated": ["2"], "targets": ["Witch Bridge"], "class_name": "Witch"},
+    )
+    assert not result.get("not_found"), result
+    assert [str(step.get("id")) for step in result.get("path") or []] == ["3"]
+
+
+def test_local_tree_tool_schemas_offer_class_and_ascendancy():
+    tools = {t["function"]["name"]: t["function"]["parameters"]["properties"] for t in local_llm.get_local_llm_tools()}
+    assert {"class_name", "ascendancy"} <= set(tools["poe2_tree_path"])
+    assert {"class_name", "ascendancy"} <= set(tools["poe2_tree_nearby"])
+    assert "ascendancy" in tools["poe2_tree_search"]

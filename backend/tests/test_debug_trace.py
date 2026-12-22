@@ -85,3 +85,8 @@ async def test_a_chat_turn_is_logged_once_with_its_sizes_and_outcome(monkeypatch
     assert entry["est_tokens_chars_div_4"] == round(entry["prompt_chars"] / 4) and entry["duration_ms"] >= 0
     assert any("Fire" in w["message"] for w in entry["guardrails"])
     assert (entry.get("error"), entry["response"]) == (("no luck", "") if fails else (None, "Use Arc."))
+
+
+def test_debug_trace_clip_tolerates_non_json_values():
+    rec = debug_trace.make_tool_record("x", {}, {"path": Path("/tmp/a.xml")})
+    assert "/tmp/a.xml" in rec["output_preview"]
