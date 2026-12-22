@@ -150,8 +150,8 @@ def test_ollama_drops_poisoned_json_prior_turns_and_compacts_skill_prose():
         }
     ]
     on_demand: list[str] = []
-    compact_lines = "\n".join(pob_details._skills(skill_details, compact=True, on_demand=on_demand))
-    full_lines = "\n".join(pob_details._skills(skill_details, compact=False))
+    compact_lines = "\n".join(pob_details._skills(skill_details, on_demand))
+    full_lines = "\n".join(pob_details._skills(skill_details))
     assert "Crossbow Shot" in compact_lines
     assert "CombinedDPS=12701.7" in compact_lines
     assert "Deals 180% Attack Damage" in compact_lines

@@ -1118,13 +1118,12 @@ def _format_pob_details(loaded_build: dict[str, Any]) -> str:
         xml_text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
-    compact = get_settings().context_profile == "compact"
     return build_details(
         xml_text,
         loaded_build.get("pob_skill_details"),
         path.stem,
-        compact=compact,
-        summary_stats=loaded_build.get("pob_stats") if compact else None,
+        compact=get_settings().context_profile == "compact",
+        summary_stats=loaded_build.get("pob_stats"),
     )
 
 

@@ -123,13 +123,14 @@ def test_guide_uniques_skills_tiers_and_slot_gaps(monkeypatch, tmp_path):
         ],
     }
     report = evaluate_build_guardrails(build, guide)
-    assert report["guide"]["required_uniques"]["equipped"] == [{"slot": "amulet", "name": "Astramentis"}]
     # Late Game Boots starts at level 90, so it must NOT warn at level 80
-    assert report["guide"]["required_uniques"]["missing"] == [{"slot": "leftRing", "name": "Kalandra's Touch"}]
-    assert report["guide"]["skills"]["missing"] == ["Tornado Shot"]
-    assert report["guide"]["skills"]["missing_supports"] == [{"skill": "Lightning Arrow", "support": "Chain"}]
-    assert report["guide"]["skills"]["tier_mismatches"] == [{"skill": "Lightning Arrow", "support": "Rapid Attacks II"}]
-    assert report["guide"]["slot_gaps"] == [{"slot": "belt", "missing": ["Fire Resistance"]}]
+    assert [w["message"] for w in report["warnings"]] == [
+        "Missing guide unique on leftRing: Kalandra's Touch.",
+        "Lightning Arrow missing guide support: Chain.",
+        "Missing guide active skill: Tornado Shot.",
+        "belt missing guide stats: Fire Resistance.",
+        "Lightning Arrow uses different gem tier than guide: Rapid Attacks II.",
+    ]
 
     text = format_guardrails_for_prompt(report)
     assert "### Build Guardrails & Guide Drift" in text
@@ -197,8 +198,8 @@ def test_setup_window_counts_the_guardrails_of_the_open_session(monkeypatch, tmp
 
     data = evaluate_build_guardrails(build, store.get_guide(session))
     assert data["has_checks"] is True
-    assert any(w["category"] == "resistances" and "60%" in w["message"] for w in data["warnings"])
-    assert any(w["category"] == "uniques" for w in data["warnings"])
+    assert any("Fire Resistance uncapped: 60%" in w["message"] for w in data["warnings"])
+    assert any("Missing guide unique" in w["message"] for w in data["warnings"])
     status = client.get("/api/setup/status", params={"session_id": sid}).json()
     assert status["session"]["guardrails_count"] == len(data["warnings"])
 
@@ -210,7 +211,6 @@ def test_chaos_inoculation_suppresses_negative_chaos_res_warning():
     for build in (ci_flat, ci_variant):
         report = evaluate_build_guardrails(build)
         assert not any("Chaos Resistance" in w["message"] for w in report["warnings"])
-        assert report["resistances"]["chaos"]["immune"] is True
 
     plain = evaluate_build_guardrails({"pob_stats": stats, "passives": {"keystones": [{"name": "Iron Reflexes"}]}})
     assert any("Chaos Resistance negative: -60%" in w["message"] for w in plain["warnings"])
@@ -233,7 +233,6 @@ def test_doryanis_prototype_makes_negative_lightning_res_a_note_not_a_warning():
         lightning = [w for w in report["warnings"] if "Lightning" in w["message"]]
         assert [w["severity"] for w in lightning] == ["info"]
         assert "Doryani's Prototype" in lightning[0]["message"]
-        assert report["resistances"]["lightning"]["ignored"] is True
         # The other elements are still checked
         assert any(w["severity"] == "critical" and "Cold Resistance uncapped" in w["message"] for w in report["warnings"])
 
@@ -281,8 +280,9 @@ def test_guide_check_reads_the_open_variant_as_the_web_app_sends_it(monkeypatch,
 
     report = evaluate_build_guardrails(sent, guide)
     assert report == evaluate_build_guardrails(stored, guide)
-    assert report["guide"]["skills"]["missing"] == ["Tornado Shot"]
-    assert report["guide"]["slot_gaps"] == [{"slot": "belt", "missing": ["Fire Resistance"]}]
+    messages = [w["message"] for w in report["warnings"]]
+    assert "Missing guide active skill: Tornado Shot." in messages
+    assert "belt missing guide stats: Fire Resistance." in messages
 
     def guardrails(build: dict) -> str:
         return agent._format_compact_build(build, build_guide=guide).split("### Build Guardrails")[1]
