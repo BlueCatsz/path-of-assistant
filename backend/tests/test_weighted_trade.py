@@ -96,6 +96,8 @@ def test_weighted_query_has_the_format_of_pob2_and_of_the_other_links(monkeypatc
     # The chat must not flag it as a link the model wrote itself
     assert _trade_url_is_tool_shaped(out["url"])
     assert [w["id"] for w in out["weights"]] == [LIFE, FIRE]
+    # The trade site refuses a weighted sum without a login
+    assert "must be logged in on the trade site" in out["note"]
 
 
 def test_least_helpful_stats_are_trimmed_and_the_players_own_filters_count(monkeypatch):

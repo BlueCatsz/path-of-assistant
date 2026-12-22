@@ -33,8 +33,8 @@ STAT_WEIGHTS = (
     {"stat": "TotalEHP", "weightMult": 1.0},
     {"stat": "EffectiveMovementSpeedMod", "weightMult": 0.5},
 )
-# PoB2 fills the site's complexity limit of 200 with about 32 stats, but the site allows less to a
-# visitor who is not logged in
+# PoB2 fills the site's complexity limit of 200 with about 32 stats. A visitor who is not logged in is
+# refused any weighted sum, even one with a single stat, so the link always comes with a hint to log in
 MAX_STAT_FILTERS = 16
 # Mods one item can really have at the same time
 _MODS_ON_ITEM = 6

@@ -202,7 +202,7 @@ const EN = {
   "item.no_tier": "No tier",
   "item.empty_socket": "1 empty rune socket",
   "item.empty_sockets": "{count} empty rune sockets",
-  "trade.pob2_weighted": "PoB2-weighted: the search scores items by how much their mods help this build. On the site, click \"Sum\" on a result to put the best first.",
+  "trade.pob2_weighted": "PoB2-weighted: the search scores items by how much their mods help this build. Log in on the trade site first (it refuses this search otherwise), then click \"Sum\" on a result to put the best first.",
   "trade.by_mods": "PoB2 could not weigh this slot: the search looks for the first three mods above.",
 } as const;
 
@@ -366,7 +366,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "item.no_tier": "Kademesiz",
     "item.empty_socket": "1 boş rün yuvası",
     "item.empty_sockets": "{count} boş rün yuvası",
-    "trade.pob2_weighted": "PoB2 ağırlıklı: arama, eşyaları modlarının bu build'e ne kadar katkı sağladığına göre puanlar. Sitede en iyileri üste almak için bir sonuçtaki \"Sum\" yazısına tıkla.",
+    "trade.pob2_weighted": "PoB2 ağırlıklı: arama, eşyaları modlarının bu build'e ne kadar katkı sağladığına göre puanlar. Önce trade sitesinde oturum aç (yoksa site bu aramayı reddeder), sonra en iyileri üste almak için bir sonuçtaki \"Sum\" yazısına tıkla.",
     "trade.by_mods": "PoB2 bu slot için ağırlık hesaplayamadı: arama yukarıdaki ilk üç modu arar.",
   },
   de: {
@@ -502,7 +502,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Updates",
     "settings.check_updates": "Nach Updates suchen",
     "settings.close": "Schließen",
-    "trade.pob2_weighted": "PoB2-gewichtet: Die Suche bewertet Items danach, wie sehr ihre Mods diesem Build helfen. Klicke auf der Seite bei einem Ergebnis auf „Sum“, um die besten zuerst zu sehen.",
+    "trade.pob2_weighted": "PoB2-gewichtet: Die Suche bewertet Items danach, wie sehr ihre Mods diesem Build helfen. Melde dich zuerst auf der Trade-Seite an (sonst lehnt sie diese Suche ab) und klicke dann bei einem Ergebnis auf „Sum“, um die besten zuerst zu sehen.",
     "trade.by_mods": "PoB2 konnte diesen Slot nicht gewichten: Die Suche verwendet die ersten drei Mods oben.",
   },
   fr: {
@@ -638,7 +638,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Mises à jour",
     "settings.check_updates": "Vérifier les mises à jour",
     "settings.close": "Fermer",
-    "trade.pob2_weighted": "Pondéré par PoB2 : la recherche note les objets selon l'apport de leurs mods à ce build. Sur le site, cliquez sur « Sum » dans un résultat pour afficher les meilleurs en premier.",
+    "trade.pob2_weighted": "Pondéré par PoB2 : la recherche note les objets selon l'apport de leurs mods à ce build. Connectez-vous d'abord au site Trade (sinon il refuse cette recherche), puis cliquez sur « Sum » dans un résultat pour afficher les meilleurs en premier.",
     "trade.by_mods": "PoB2 n'a pas pu pondérer cet emplacement : la recherche utilise les trois premiers mods ci-dessus.",
   },
   es: {
@@ -774,7 +774,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Actualizaciones",
     "settings.check_updates": "Buscar actualizaciones",
     "settings.close": "Cerrar",
-    "trade.pob2_weighted": "Ponderado por PoB2: la búsqueda puntúa los objetos según cuánto ayudan sus mods a esta build. En el sitio, haz clic en «Sum» en un resultado para ver primero los mejores.",
+    "trade.pob2_weighted": "Ponderado por PoB2: la búsqueda puntúa los objetos según cuánto ayudan sus mods a esta build. Primero inicia sesión en el sitio de Trade (si no, rechaza esta búsqueda) y luego haz clic en «Sum» en un resultado para ver primero los mejores.",
     "trade.by_mods": "PoB2 no pudo ponderar este espacio: la búsqueda usa los tres primeros mods de arriba.",
   },
   pt: {
@@ -910,7 +910,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Atualizações",
     "settings.check_updates": "Verificar atualizações",
     "settings.close": "Fechar",
-    "trade.pob2_weighted": "Ponderado pelo PoB2: a busca pontua os itens pelo quanto seus mods ajudam esta build. No site, clique em “Sum” em um resultado para ver os melhores primeiro.",
+    "trade.pob2_weighted": "Ponderado pelo PoB2: a busca pontua os itens pelo quanto seus mods ajudam esta build. Primeiro entre na sua conta no site de Trade (sem login, ele recusa esta busca) e depois clique em “Sum” em um resultado para ver os melhores primeiro.",
     "trade.by_mods": "O PoB2 não conseguiu ponderar este espaço: a busca usa os três primeiros mods acima.",
   },
   ru: {
@@ -1046,7 +1046,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "Обновления",
     "settings.check_updates": "Проверить обновления",
     "settings.close": "Закрыть",
-    "trade.pob2_weighted": "Взвешено PoB2: поиск оценивает предметы по тому, насколько их моды помогают этому билду. На сайте нажмите «Sum» в любом результате, чтобы лучшие были первыми.",
+    "trade.pob2_weighted": "Взвешено PoB2: поиск оценивает предметы по тому, насколько их моды помогают этому билду. Сначала войдите в аккаунт на сайте Trade (иначе он отклонит этот поиск), затем нажмите «Sum» в любом результате, чтобы лучшие были первыми.",
     "trade.by_mods": "PoB2 не смог рассчитать веса для этого слота: поиск ищет первые три мода из списка выше.",
   },
   ja: {
@@ -1182,7 +1182,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "アップデート",
     "settings.check_updates": "アップデートを確認",
     "settings.close": "閉じる",
-    "trade.pob2_weighted": "PoB2による重み付け：MODがこのビルドにどれだけ役立つかでアイテムを採点して検索します。サイトで検索結果の「Sum」をクリックすると、良い順に並びます。",
+    "trade.pob2_weighted": "PoB2による重み付け：MODがこのビルドにどれだけ役立つかでアイテムを採点して検索します。先にトレードサイトにログインし（ログインしていないとこの検索は拒否されます）、検索結果の「Sum」をクリックすると、良い順に並びます。",
     "trade.by_mods": "PoB2はこのスロットの重みを計算できませんでした。上の最初の3つのMODで検索します。",
   },
   ko: {
@@ -1272,7 +1272,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "usage.alert_reached": "할당량 소진",
     "usage.alert_low": "할당량 {percent}% 남음",
     "trade.pob2_weighted":
-      "PoB2 가중치 적용: 옵션이 이 빌드에 도움이 되는 정도에 따라 아이템에 점수를 매겨 검색합니다. 사이트에서 검색 결과의 \"Sum\"을 클릭하면 가장 좋은 아이템부터 표시됩니다.",
+      "PoB2 가중치 적용: 옵션이 이 빌드에 도움이 되는 정도에 따라 아이템에 점수를 매겨 검색합니다. 먼저 거래소에 로그인한 다음(로그인하지 않으면 이 검색이 거부됩니다) 검색 결과의 \"Sum\"을 클릭하면 가장 좋은 아이템부터 표시됩니다.",
     "trade.by_mods":
       "PoB2가 이 슬롯의 가중치를 계산하지 못했습니다. 위의 처음 세 가지 옵션으로 검색합니다.",
     "tree.not_allocated": "미할당",
@@ -1479,7 +1479,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.updates_title": "更新",
     "settings.check_updates": "檢查更新",
     "settings.close": "關閉",
-    "trade.pob2_weighted": "PoB2 加權：搜尋會依詞綴對此流派的幫助程度為物品評分。在網站上點擊任一結果的「Sum」，即可將最佳物品排在最前面。",
+    "trade.pob2_weighted": "PoB2 加權：搜尋會依詞綴對此流派的幫助程度為物品評分。請先登入交易網站（未登入時網站會拒絕此搜尋），再點擊任一結果的「Sum」，即可將最佳物品排在最前面。",
     "trade.by_mods": "PoB2 無法計算此欄位的權重：將以上方前三個詞綴搜尋。",
   },
 };
