@@ -1078,13 +1078,19 @@ def find_local_pob2_builds() -> list[dict[str, Any]]:
         xdg_data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
         flatpak_data = home / ".var" / "app" / "community.pathofbuilding.PathOfBuilding" / "data"
         user = os.environ.get("USER") or home.name
+        # Rusty Path of Building saves in userdata/ beside its program files. The install the calc engine
+        # uses comes last: it covers POB2_INSTALL_DIR and macOS
+        from app.pob_engine import find_pob2_install
+
+        program_dirs = [d / "RustyPathOfBuilding2" for d in (flatpak_data, xdg_data, home / ".local" / "share")]
+        program_dirs.extend(filter(None, [find_pob2_install()]))
+        for program_dir in program_dirs:
+            candidate_dirs.append(program_dir / "userdata" / "Path of Building (PoE2)" / "Builds")
+            candidate_dirs.append(program_dir / "Builds")
         candidate_dirs.extend(
             [
                 flatpak_data / "Path of Building (PoE2)" / "Builds",
                 flatpak_data / "Path of Building Community (PoE2)" / "Builds",
-                flatpak_data / "RustyPathOfBuilding2" / "Builds",
-                xdg_data / "RustyPathOfBuilding2" / "Builds",
-                home / ".local" / "share" / "RustyPathOfBuilding2" / "Builds",
                 home / ".wine" / "drive_c" / "users" / user / "Documents" / "Path of Building (PoE2)" / "Builds",
                 home / ".wine" / "drive_c" / "users" / user / "Documents" / "Path of Building Community (PoE2)" / "Builds",
             ]
@@ -1175,8 +1181,13 @@ async def import_local_pob2_xml(file_path: str | None = None, prefer_skill: str 
     """
     local_builds = find_local_pob2_builds()
     if not local_builds:
+        where = (
+            r"Documents\Path of Building (PoE2)\Builds"
+            if sys.platform == "win32"
+            else "the folders Path of Building 2 uses (the environment variable POB2_BUILDS_DIR adds another one)"
+        )
         raise ValueError(
-            "No saved builds found in Documents\\Path of Building (PoE2)\\Builds. "
+            f"No saved builds found in {where}. "
             "Import your character in Path of Building 2 and press Ctrl+S to save it first."
         )
 

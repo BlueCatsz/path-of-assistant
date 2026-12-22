@@ -333,6 +333,35 @@ def test_find_local_pob2_builds_reads_xdg_documents_and_flatpak(monkeypatch, tmp
     assert {"deadeye", "monk"} <= names
 
 
+@pytest.mark.parametrize(
+    "program_dir",
+    [
+        ".local/share/RustyPathOfBuilding2",
+        ".var/app/community.pathofbuilding.PathOfBuilding/data/RustyPathOfBuilding2",
+        "tools/pob2",  # POB2_INSTALL_DIR
+    ],
+)
+def test_find_local_pob2_builds_reads_rusty_pob_userdata(monkeypatch, tmp_path: Path, program_dir: str):
+    import app.pob_engine as engine_mod
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(engine_mod, "_configured_install_dir", lambda: "")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setenv("POB2_INSTALL_DIR", str(tmp_path / "tools" / "pob2"))
+    for name in ("POB2_BUILDS_DIR", "USERPROFILE", "APPDATA", "XDG_DATA_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(pob_parser, "_get_windows_documents_dirs", lambda: [])
+
+    _make_pob2_lua_tree(tmp_path / program_dir)
+    build = tmp_path / program_dir / "userdata" / "Path of Building (PoE2)" / "Builds" / "Maps" / "witchhunter.xml"
+    build.parent.mkdir(parents=True)
+    build.write_text("<PathOfBuilding2/>", encoding="utf-8")
+
+    # Only the saves: PoB2 keeps other XML files beside them
+    (tmp_path / program_dir / "manifest.xml").write_text("<PoBVersion/>", encoding="utf-8")
+    assert [b["path"] for b in pob_parser.find_local_pob2_builds()] == [str(build.resolve())]
+
+
 def test_detect_client_txt_finds_flatpak_steam(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
