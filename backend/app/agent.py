@@ -33,6 +33,7 @@ from app.item_parser import (
 )
 from app.item_translate import english_text_for_metrics, translate_item_offline
 from app.passive_tree import get_passive_tree
+from app.pob_parser import passives_in_use, weapon_set_node_ids
 from app.sessions import session_store
 
 logger = logging.getLogger(__name__)
@@ -777,16 +778,22 @@ def _format_passive_tree(
     keystone / notable names are listed and the model is told the list is partial.
     """
     selected_ids = [str(n) for n in (passives.get("selected_ids") or [])]
+    # PoB2 lists every weapon set's passives among the allocated nodes, but only one set applies at a
+    # time: count the shared nodes plus the set PoB2 calculates with, and list the others apart.
+    ws_ids, active_set = weapon_set_node_ids(passives)
+    inactive_ids = {nid for key, ids in ws_ids.items() if key != active_set for nid in ids}
+    counted_ids = [nid for nid in selected_ids if nid not in inactive_ids]
     summary: dict[str, Any] | None = None
+    inactive_summaries: dict[str, dict[str, Any]] = {}
     if selected_ids:
         try:
             from app.passive_tree import get_passive_tree
 
-            summary = (
-                get_passive_tree()
-                .for_character(class_name or "", ascendancy or "")
-                .summarize_allocated(selected_ids, passives.get("attribute_overrides") or {})
-            )
+            tree = get_passive_tree().for_character(class_name or "", ascendancy or "")
+            summary = tree.summarize_allocated(counted_ids, passives.get("attribute_overrides") or {})
+            for key, ids in sorted(ws_ids.items()):
+                if key != active_set:
+                    inactive_summaries[key] = tree.summarize_allocated(ids, passives.get("attribute_overrides") or {})
         except Exception as exc:  # tree data missing or unreadable: fall back to the stored names
             logger.warning("Passive tree summary failed: %s", exc)
         if summary is not None and summary["unknown"] >= summary["total"]:
@@ -804,8 +811,8 @@ def _format_passive_tree(
 
     out: list[str] = []
     if summary is None:
-        keystones = [k for k in (passives.get("keystones") or []) if isinstance(k, dict) and k.get("name")]
-        notables = [n for n in (passives.get("notables") or []) if isinstance(n, dict) and n.get("name")]
+        keystones = [k for k in passives_in_use(passives, "keystones") if k.get("name")]
+        notables = [n for n in passives_in_use(passives, "notables") if n.get("name")]
         if not keystones and not notables:
             return out
         out.append("\n### Passive Tree (partial: only keystones and notables are known for this build)")
@@ -816,6 +823,10 @@ def _format_passive_tree(
         return out
 
     points = int(summary.get("passive_points") or 0)
+    if inactive_summaries:
+        # Like PoB2: the sets are paid for side by side, so the larger one decides the points spent
+        active_points = tree.summarize_allocated(ws_ids.get(active_set) or [])["passive_points"]
+        points += max(0, max(s["passive_points"] for s in inactive_summaries.values()) - active_points)
     asc_points = int(summary.get("ascendancy_points") or 0)
     spent = f"{points} passive point{'' if points == 1 else 's'}"
     if asc_points:
@@ -838,32 +849,24 @@ def _format_passive_tree(
         out.append("- **Small passives:** " + small)
     if summary["small_totals"]:
         out.append("- **Small passives add up to:** " + "; ".join(summary["small_totals"][:40]))
-    ws_nodes_map = passives.get("weapon_set_nodes") if isinstance(passives.get("weapon_set_nodes"), dict) else {}
-    if ws_nodes_map:
-        shared_count = len(passives.get("shared_ids") or [])
-        ws_parts = [f"Shared: {shared_count}"]
-        tree_obj = None
-        try:
-            from app.passive_tree import get_passive_tree
-
-            tree_obj = get_passive_tree()
-        except Exception:
-            tree_obj = None
-        for ws_key in sorted(ws_nodes_map.keys()):
-            ids = [str(n) for n in (ws_nodes_map.get(ws_key) or []) if str(n).isdigit()]
-            if not ids:
-                continue
-            notable_names: list[str] = []
-            if tree_obj:
-                for nid in ids:
-                    nd = tree_obj.nodes.get(nid)
-                    if nd and (nd.get("isNotable") or nd.get("isKeystone")) and nd.get("name"):
-                        notable_names.append(str(nd["name"]))
-            label = f"Weapon Set {ws_key}: {len(ids)} nodes"
-            if notable_names:
-                label += f" ({', '.join(notable_names[:10])})"
-            ws_parts.append(label)
-        out.append("- **Weapon Set passive split:** " + " | ".join(ws_parts))
+    if ws_ids:
+        parts = []
+        for key in sorted(ws_ids):
+            count = len(ws_ids[key])
+            if key == active_set:
+                parts.append(f"Set {key}: {count} nodes (active, included above)")
+            else:
+                parts.append(f"Set {key}: {count} nodes (NOT included above; they apply after a weapon swap)")
+        out.append("- **Weapon set passives:** " + " | ".join(parts))
+        for key, ws_summary in inactive_summaries.items():
+            named_nodes = ws_summary["keystones"] + ws_summary["notables"]
+            details = []
+            if named_nodes:
+                details.append(named(named_nodes, 20))
+            if ws_summary["small_totals"]:
+                details.append("small passives add up to: " + "; ".join(ws_summary["small_totals"][:20]))
+            if details:
+                out.append(f"- **Weapon Set {key} only:** " + " — ".join(details))
     if summary["jewel_sockets"]:
         socketed = len([j for j in (passives.get("jewels") or []) if isinstance(j, dict)])
         filled = f" ({socketed} with a jewel, listed under Gear)" if socketed else ""
@@ -872,7 +875,9 @@ def _format_passive_tree(
     if main_ids:
         out.append(
             "- **Allocated node ids** (main tree; pass as they are to `tree-path --allocated` / "
-            "`tree-nearby --allocated`): " + ",".join(main_ids)
+            "`tree-nearby --allocated`"
+            + ("; includes the nodes of every weapon set" if inactive_summaries else "")
+            + "): " + ",".join(main_ids)
         )
     if summary["unknown"]:
         out.append(f"- ({summary['unknown']} allocated node ids are not in the local tree data; update the tree data to see them)")
@@ -973,9 +978,10 @@ def _fill_from_snapshot(build: dict[str, Any]) -> dict[str, Any]:
     """
     items = [it for it in (build.get("items") or []) if isinstance(it, dict)]
     skills = [sk for sk in (build.get("skills") or []) if isinstance(sk, dict)]
-    if not build.get("pob_xml_path") or not (
-        any("rune_mods" not in it for it in items) or any("level" not in sk for sk in skills)
-    ):
+    passives = build.get("passives") if isinstance(build.get("passives"), dict) else {}
+    old_passives = bool(passives.get("selected_ids")) and "weapon_set_nodes" not in passives
+    old_gear = any("rune_mods" not in it for it in items) or any("level" not in sk for sk in skills)
+    if not build.get("pob_xml_path") or not (old_gear or old_passives):
         return build
     snap = _snapshot_variant(build.get("pob_xml_path"))
     if not snap:
@@ -1014,15 +1020,18 @@ def _fill_from_snapshot(build: dict[str, Any]) -> dict[str, Any]:
             sk = {**sk, "level": fresh.get("level"), "quality": fresh.get("quality"), "supports": supports}
         new_skills.append(sk)
 
-    passives = build.get("passives") if isinstance(build.get("passives"), dict) else {}
     snap_passives = snap.get("passives") or {}
     if list(passives.get("selected_ids") or []) == list(snap_passives.get("selected_ids") or []):
         passives = {
             **passives,
-            **{k: snap_passives.get(k) for k in ("attribute_overrides", "jewels", "shared_ids", "weapon_set_nodes") if k not in passives},
+            **{
+                k: snap_passives.get(k)
+                for k in ("attribute_overrides", "jewels", "shared_ids", "weapon_set_nodes", "active_weapon_set")
+                if k not in passives
+            },
         }
     out = {**build, "items": new_items, "skills": new_skills, "passives": passives}
-    if not build.get("swap_items"):
+    if old_gear and not build.get("swap_items"):
         out["swap_items"] = snap.get("swap_items") or []
     return out
 

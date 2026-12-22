@@ -10,8 +10,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  # A newer push replaces a pull request's run; every commit on main keeps its own
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
@@ -44,7 +45,7 @@ jobs:
 
       - name: Run tests
         env:
-          # Keep the suite on its offline/fake paths: no live LLM, trade or PoB2 install in CI.
+          # Keep the suite on its offline paths: no live trade requests in CI.
           TRADE_PRICE_CHECK_ENABLED: "false"
           DEBUG_TRACE_LOG: "false"
         run: python -m pytest -q -rs
@@ -71,5 +72,4 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: ""
           NEXT_TELEMETRY_DISABLED: "1"
-        # Fonts are self-hosted (src/app/fonts), so the build needs no network access.
         run: npm run build

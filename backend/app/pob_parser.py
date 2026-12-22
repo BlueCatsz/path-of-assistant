@@ -466,6 +466,24 @@ def _parse_pob_config(root: ET.Element) -> dict[str, Any]:
     return summary
 
 
+def weapon_set_node_ids(passives: dict[str, Any]) -> tuple[dict[str, list[str]], str]:
+    """The nodes that belong to one weapon set only, by set number, and the set PoB2 calculates with."""
+    stored = passives.get("weapon_set_nodes")
+    nodes = {
+        str(key): [str(n) for n in ids]
+        for key, ids in (stored.items() if isinstance(stored, dict) else ())
+        if isinstance(ids, list) and ids
+    }
+    return nodes, str(passives.get("active_weapon_set") or 1)
+
+
+def passives_in_use(passives: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+    """The build's "keystones" or "notables" without those of a weapon set that is not active."""
+    ws_nodes, active_set = weapon_set_node_ids(passives)
+    inactive = {nid for key, ids in ws_nodes.items() if key != active_set for nid in ids}
+    return [n for n in passives.get(kind) or [] if isinstance(n, dict) and str(n.get("id")) not in inactive]
+
+
 def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     """Parse PoB2 XML into the exact same visual build schema used by MobalyticsPaperdoll/Skills/Tree."""
     try:
@@ -623,17 +641,14 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                 )
             raw_nodes = spec.attrib.get("nodes") or ""
             selected_ids = [n.strip() for n in raw_nodes.split(",") if n.strip().isdigit()]
-            # PoB2 stores weapon-set-specific passives in <WeaponSet1>, <WeaponSet2>, <WeaponSet3>
+            # ``nodes`` also lists every weapon-set passive; PoB2 keeps which set each belongs to in
+            # <WeaponSet1> / <WeaponSet2> (and 3) children. Only one set applies at a time.
             for child in spec:
-                ws_match = re.fullmatch(r"WeaponSet(\d+)", child.tag)
+                ws_match = re.fullmatch(r"WeaponSet(\d)", child.tag)
                 if ws_match:
-                    ws_key = ws_match.group(1)
-                    ws_raw = child.attrib.get("nodes") or ""
-                    ws_ids = [n.strip() for n in ws_raw.split(",") if n.strip().isdigit()]
+                    ws_ids = [n.strip() for n in (child.attrib.get("nodes") or "").split(",") if n.strip().isdigit()]
                     if ws_ids:
-                        weapon_set_nodes[ws_key] = ws_ids
-            ws_all = {nid for ids in weapon_set_nodes.values() for nid in ids}
-            shared_ids = [nid for nid in selected_ids if nid not in ws_all]
+                        weapon_set_nodes[ws_match.group(1)] = ws_ids
             override_el = spec.find("Overrides/AttributeOverride")
             if override_el is not None:
                 for key, attr in (("str", "strNodes"), ("dex", "dexNodes"), ("int", "intNodes")):
@@ -648,6 +663,9 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
 
     tree = tree.for_character(class_name, ascendancy)
     selected_ids = [tree.canonical_id(nid) for nid in selected_ids]
+    weapon_set_nodes = {key: [tree.canonical_id(nid) for nid in ids] for key, ids in weapon_set_nodes.items()}
+    ws_all = {nid for ids in weapon_set_nodes.values() for nid in ids}
+    shared_ids = [nid for nid in selected_ids if nid not in ws_all]
     keystones: list[dict[str, Any]] = []
     notables: list[dict[str, Any]] = []
     for nid in selected_ids:
@@ -700,11 +718,12 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
                     "total_selected": len(selected_ids),
                     "selected_ids": selected_ids,
                     "shared_ids": shared_ids,
-                    "weapon_set_nodes": weapon_set_nodes,
                     "keystones": keystones,
                     "notables": notables[:40],
                     "attribute_overrides": attribute_overrides,
                     "jewels": jewels,
+                    "weapon_set_nodes": weapon_set_nodes,
+                    "active_weapon_set": weapon_set,
                 },
                 "swap_items": swap_items,
                 "weapon_set": weapon_set,
