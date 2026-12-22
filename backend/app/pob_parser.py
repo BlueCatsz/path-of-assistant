@@ -466,6 +466,24 @@ def _parse_pob_config(root: ET.Element) -> dict[str, Any]:
     return summary
 
 
+def weapon_set_node_ids(passives: dict[str, Any]) -> tuple[dict[str, list[str]], str]:
+    """The nodes that belong to one weapon set only, by set number, and the set PoB2 calculates with."""
+    stored = passives.get("weapon_set_nodes")
+    nodes = {
+        str(key): [str(n) for n in ids]
+        for key, ids in (stored.items() if isinstance(stored, dict) else ())
+        if isinstance(ids, list) and ids
+    }
+    return nodes, str(passives.get("active_weapon_set") or 1)
+
+
+def passives_in_use(passives: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+    """The build's "keystones" or "notables" without those of a weapon set that is not active."""
+    ws_nodes, active_set = weapon_set_node_ids(passives)
+    inactive = {nid for key, ids in ws_nodes.items() if key != active_set for nid in ids}
+    return [n for n in passives.get(kind) or [] if isinstance(n, dict) and str(n.get("id")) not in inactive]
+
+
 def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     """Parse PoB2 XML into the exact same visual build schema used by MobalyticsPaperdoll/Skills/Tree."""
     try:

@@ -7,9 +7,10 @@ import json
 import pytest
 
 import app.passive_tree as passive_tree_mod
-from app.agent import _format_passive_tree
+from app.agent import _fill_from_snapshot, _format_passive_tree
+from app.main import _character_memory_from_build
 from app.passive_tree import PassiveTreeEngine
-from app.pob_parser import parse_pob_xml
+from app.pob_parser import cache_build_xml, parse_pob_xml, passives_in_use
 
 
 def _xml(item_set_attrs: str = "") -> str:
@@ -91,3 +92,51 @@ def test_prompt_without_weapon_sets_is_unchanged(tiny_tree):
     notables = _line(lines, "- **Notables:**")
     assert "Set One Notable" in notables and "Set Two Notable" in notables
     assert not _line(lines, "- **Weapon set passives:**")
+
+
+_MIXED = {
+    "selected_ids": ["2", "3", "4"],
+    "keystones": [],
+    "notables": [{"id": "3", "name": "Set One Notable"}, {"id": "4", "name": "Set Two Notable"}],
+    "weapon_set_nodes": {"1": ["3"], "2": ["4"]},
+    "active_weapon_set": 2,
+}
+
+
+def test_character_memory_lists_only_the_active_sets_notables():
+    memory = _character_memory_from_build({"variants": [{"passives": _MIXED}]})
+    assert memory["passive_nodes"] == ["Set Two Notable"]
+
+
+def test_passives_in_use_keeps_everything_without_weapon_sets():
+    passives = {k: v for k, v in _MIXED.items() if k not in ("weapon_set_nodes", "active_weapon_set")}
+    assert [n["name"] for n in passives_in_use(passives, "notables")] == ["Set One Notable", "Set Two Notable"]
+
+
+def test_partial_tree_lists_only_the_active_sets_notables():
+    lines = _format_passive_tree({**_MIXED, "selected_ids": []})
+    assert "Set Two Notable" in _line(lines, "- **Notables:**")
+    assert "Set One Notable" not in _line(lines, "- **Notables:**")
+
+
+@pytest.mark.parametrize("active", [1, 2])
+def test_points_spent_count_the_larger_weapon_set_like_pob2(tiny_tree, active):
+    passives = {
+        "selected_ids": ["2", "3", "4"],
+        "weapon_set_nodes": {"1": ["3", "2"], "2": ["4"]},
+        "active_weapon_set": active,
+    }
+    assert "(2 passive points spent" in "\n".join(_format_passive_tree(passives, class_name="Ranger"))
+
+
+def test_build_stored_before_the_split_gets_it_from_its_snapshot(tmp_path, monkeypatch):
+    from app import pob_parser
+
+    monkeypatch.setattr(pob_parser, "BUILD_XML_CACHE_DIR", tmp_path)
+    path = cache_build_xml(_xml('weaponSet="2"'))
+    passives = parse_pob_xml(_xml())["variants"][0]["passives"]
+    old = {k: v for k, v in passives.items() if k not in ("weapon_set_nodes", "active_weapon_set")}
+    build = {"items": [], "skills": [], "passives": old, "pob_xml_path": path}
+    filled = _fill_from_snapshot(build)["passives"]
+    assert filled["weapon_set_nodes"] == {"1": ["103", "104"], "2": ["105"]}
+    assert filled["active_weapon_set"] == 2

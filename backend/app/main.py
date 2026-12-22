@@ -57,6 +57,7 @@ from app.pob_parser import (
     find_local_pob2_builds,
     import_local_pob2_xml,
     import_pob2_build,
+    passives_in_use,
     read_build_xml,
     rebuild_build_from_xml,
 )
@@ -619,8 +620,8 @@ def _character_memory_from_build(build: dict) -> dict:
             for it in items_in_use(v0)
         ],
         "passive_nodes": (
-            [k["name"] for k in (passives.get("keystones") or [])]
-            + [n["name"] for n in (passives.get("notables") or [])[:20]]
+            [k["name"] for k in passives_in_use(passives, "keystones")]
+            + [n["name"] for n in passives_in_use(passives, "notables")[:20]]
         ),
         "notes": build.get("guide_notes") or "",
     }
@@ -985,8 +986,8 @@ async def overlay_state_endpoint(session_id: str | None = Query(default=None)):
             "items": v0.get("items") or [],
             "swap_items": v0.get("swap_items") or [],
             "skills": v0.get("skills") or [],
-            "keystones": passives.get("keystones") or [],
-            "notables": (passives.get("notables") or [])[:16],
+            "keystones": passives_in_use(passives, "keystones"),
+            "notables": passives_in_use(passives, "notables")[:16],
             # Items equipped from the overlay since the last PoB2 import (see /api/overlay/equip-item)
             "local_changes": list(lb.get("local_changes") or []),
         }
