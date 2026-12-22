@@ -364,6 +364,14 @@ def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
         (k for k in ("FullDPS", "CombinedDPS", "TotalDPS", "AverageDamage") if raw_stats.get(k, 0) > 0),
         "",
     )
+    if not dps_source:
+        # What minions deal is saved apart, in <MinionStat>: the character's own DPS is 0 then
+        minion_dps = next(
+            (_to_number(ms.attrib.get("value")) for ms in build_el.findall("MinionStat") if ms.attrib.get("stat") == "CombinedDPS"),
+            None,
+        )
+        if minion_dps:
+            dps, dps_source = minion_dps, "MinionDPS"
 
     structured: dict[str, Any] = {
         "offence": {
@@ -985,8 +993,10 @@ def _xml_matches_build(xml_text: str, loaded_build: dict[str, Any]) -> bool:
     known = loaded_build.get("pob_stats") or {}
 
     def _key(stats: dict[str, Any]) -> tuple[Any, Any]:
+        offence = stats.get("offence") or {}
         return (
-            (stats.get("offence") or {}).get("dps"),
+            # The character's own damage: older imports have no minion damage
+            0 if offence.get("dps_source") == "MinionDPS" else offence.get("dps") or 0,
             (stats.get("defence") or {}).get("life"),
         )
 

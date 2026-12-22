@@ -287,3 +287,39 @@ def test_active_spec_internal_class_id_without_build_class():
     build = parse_pob_xml(xml)
     assert build["class_name"] == "Shadow"
     assert build["variants"][0]["passives"]["notables"][0]["name"] == "Weak Points"
+
+
+def _minion_build_xml(own_dps: str = "0") -> str:
+    return (
+        f'<PathOfBuilding2><Build level="99" className="Witch"><PlayerStat stat="CombinedDPS" value="{own_dps}"/>'
+        '<PlayerStat stat="Life" value="1500"/><MinionStat stat="Life" value="10866"/>'
+        '<MinionStat stat="CombinedDPS" value="122656.55"/></Build></PathOfBuilding2>'
+    )
+
+
+def test_minion_dps_is_the_builds_dps_when_the_character_deals_none():
+    offence = parse_pob_xml(_minion_build_xml())["pob_stats"]["offence"]
+    assert (offence["dps"], offence["dps_source"]) == (122656.55, "MinionDPS")
+    # A character that deals damage itself keeps its own number
+    offence = parse_pob_xml(_minion_build_xml("5000"))["pob_stats"]["offence"]
+    assert (offence["dps"], offence["dps_source"]) == (5000, "CombinedDPS")
+
+
+def test_minion_build_imported_before_minion_dps_was_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(pob_parser, "BUILD_XML_CACHE_DIR", tmp_path)
+    xml = _minion_build_xml()
+    build = parse_pob_xml(xml)
+    old_offence = {**build["pob_stats"]["offence"], "dps": 0, "dps_source": ""}
+    old = {**build, "pob_stats": {**build["pob_stats"], "offence": old_offence}}
+
+    # The chat reads the damage from the stored XML, without changing the stored build
+    assert "DPS: 122,656.6 (MinionDPS)" in _format_compact_build({**old, "pob_xml_path": pob_parser.cache_build_xml(xml)})
+    assert old["pob_stats"]["offence"]["dps"] == 0
+
+    # Without a snapshot the local save is still recognised as this build, until it changes
+    local = tmp_path / "local.xml"
+    local.write_text(xml, encoding="utf-8")
+    assert pob_parser.read_build_xml({**old, "local_file": str(local)}) == xml
+    assert pob_parser.read_build_xml({**build, "local_file": str(local)}) == xml
+    local.write_text(xml.replace('"1500"', '"1600"'), encoding="utf-8")
+    assert pob_parser.read_build_xml({**old, "local_file": str(local)}) is None

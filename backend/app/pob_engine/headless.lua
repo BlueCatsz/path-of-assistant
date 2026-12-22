@@ -175,7 +175,17 @@ local function pickStats(output)
 			stats[key] = v
 		end
 	end
+	-- What minions deal is a separate output: the character's own DPS stays 0 for a minion skill
+	local minionDPS = output.Minion and output.Minion.CombinedDPS
+	stats.MinionDPS = type(minionDPS) == "number" and minionDPS == minionDPS and minionDPS < math.huge and minionDPS or 0
 	return stats
+end
+
+-- The stat that describes the build's damage: Full DPS when the build uses it, the minions' when the
+-- character itself deals none (like dps_stat in passive_respec.py), else the main skill's
+local function dpsStat(stats, useFullDPS)
+	if useFullDPS then return "FullDPS" end
+	return (stats.CombinedDPS or 0) == 0 and (stats.MinionDPS or 0) > 0 and "MinionDPS" or "CombinedDPS"
 end
 
 local function currentBuild()
@@ -211,8 +221,8 @@ end
 local function buildStats(build)
 	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
 	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
-	local stats = useFullDPS and calcFunc({ }, true) or calcBase
-	return pickStats(stats), useFullDPS and "FullDPS" or "CombinedDPS"
+	local stats = pickStats(useFullDPS and calcFunc({ }, true) or calcBase)
+	return stats, dpsStat(stats, useFullDPS)
 end
 
 -- Equip an item in one slot of the loaded build and return the new build XML.
@@ -318,7 +328,7 @@ function poa_compare(itemText)
 		ok = true,
 		item = item.name,
 		unsupported = unsupported,
-		dps_stat = useFullDPS and "FullDPS" or "CombinedDPS",
+		dps_stat = dpsStat(pickStats(base), useFullDPS),
 		base = pickStats(base),
 		slots = slots,
 	})
@@ -404,7 +414,7 @@ function poa_audit()
 	return json.encode({
 		ok = true,
 		level = build.characterLevel,
-		dps_stat = useFullDPS and "FullDPS" or "CombinedDPS",
+		dps_stat = dpsStat(pickStats(base), useFullDPS),
 		base = auditStats(base),
 		slots = slots,
 	})
