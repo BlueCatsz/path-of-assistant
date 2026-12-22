@@ -1269,6 +1269,8 @@ export default function ChatInterface() {
         (m) => m?.ascendancy || m?.class_name || ""
       ),
       ...shownKeystones.map((k) => k.name),
+      loadedBuild?.main_skill ?? "",
+      loadedBuild?.auto_main_skill?.selected ?? "",
       ...(loadedBuild?.local_changes ?? []).flatMap((c) => [c.item, c.replaced ?? ""]),
       ...pastedElements.flatMap((el) => [el.name, ...el.subtitle.split(" • ")]),
     ],
@@ -1796,6 +1798,23 @@ export default function ChatInterface() {
                                 )}
                                 <span className="text-[9.5px] text-[#8c7873]">DPS</span>
                               </div>
+                              {loadedBuild.main_skill && (
+                                <span
+                                  className={`min-w-0 flex-1 truncate text-right text-[9.5px] ${
+                                    loadedBuild.auto_main_skill ? "text-amber-300" : "text-[#8c7873]"
+                                  }`}
+                                  title={
+                                    loadedBuild.auto_main_skill
+                                      ? t("stats.main_skill_auto", {
+                                          skill: locName(loadedBuild.auto_main_skill.skill),
+                                          selected: locName(loadedBuild.auto_main_skill.selected),
+                                        })
+                                      : t("stats.main_skill", { skill: locName(loadedBuild.main_skill) })
+                                  }
+                                >
+                                  {locName(loadedBuild.main_skill)}
+                                </span>
+                              )}
                               {boss &&
                                 loadedBuild.pob_stats.defence?.spirit != null &&
                                 loadedBuild.pob_stats.defence.spirit > 0 && (

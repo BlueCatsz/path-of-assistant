@@ -29,3 +29,4 @@ def _no_real_pob2_engine(monkeypatch):
     monkeypatch.setattr(pob_engine, "try_tree", lambda build_xml, variants, budget_s, weapon_set=None: None)
     monkeypatch.setattr(pob_engine, "apply_tree", lambda build_xml, add, remove, other_sets: None)
     monkeypatch.setattr(pob_engine, "equip_item", lambda build_xml, item_text, slot: None)
+    monkeypatch.setattr(pob_engine, "pick_damage_skill", lambda build_xml, prefer="": None)

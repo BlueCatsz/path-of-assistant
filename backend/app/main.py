@@ -60,6 +60,7 @@ from app.pob_parser import (
     find_local_pob2_builds,
     import_local_pob2_xml,
     import_pob2_build,
+    main_skill_of,
     passives_in_use,
     read_build_xml,
     rebuild_build_from_xml,
@@ -754,7 +755,14 @@ def _synced_title(title: str, old_env_title: str, env_title: str) -> str:
 @app.post("/api/pob/sync-local")
 async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
     try:
-        build = await import_local_pob2_xml(file_path=req.file_path)
+        open_session = (
+            session_store.get_session(req.session_id, include_messages=False, include_build=True)
+            if req.session_id
+            else None
+        )
+        build = await import_local_pob2_xml(
+            file_path=req.file_path, prefer_skill=main_skill_of((open_session or {}).get("loaded_build"))
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
@@ -902,6 +910,11 @@ def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -
         build = _overlay_build_from_session(build, stored)
     if stored.get("pob_xml_path") and stored.get("url") == loaded_build.get("url"):
         build["pob_xml_path"] = stored["pob_xml_path"]
+        # Which skill the DPS is for comes with the snapshot, not from what the tab had open
+        for key in ("main_skill", "auto_main_skill"):
+            build.pop(key, None)
+            if stored.get(key):
+                build[key] = stored[key]
         if stored.get("local_item_names"):
             build.setdefault("local_item_names", stored["local_item_names"])
     return build

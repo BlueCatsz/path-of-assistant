@@ -591,8 +591,8 @@ def find_plan(
     if goal != "ehp" and not state["base"].get(dps_key):
         raise RespecError(
             "no_dps",
-            "PoB2 shows no DPS for this build's main skill, so passives that add damage would look useless. "
-            "Choose the main skill in PoB2 and load the build again, or use the EHP goal.",
+            "PoB2 shows no DPS for this build, so passives that add damage would look useless. Sync PoB2 again: the app "
+            "then chooses a skill that deals damage, if the build has one. Or use the EHP goal.",
         )
     pools = {weapon_set} if weapon_set is not None else {SHARED} if mode == "next" else {SHARED, active}
 
