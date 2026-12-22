@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, BookOpen, GripVertical } from "lucide-react";
+import { BookOpen, GripVertical } from "lucide-react";
 import {
   AttachedBuildElement,
   GemDetail,
@@ -13,7 +13,7 @@ import {
 import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
 import { HAVE } from "./ItemAdvicePopover";
 import { DRAG_MIME } from "./MobalyticsPanel";
-import SupportSwapModal, { type SupportSwap } from "./SupportSwapModal";
+import SupportSwapModal, { type SupportSwap, SupportSwapButton } from "./SupportSwapModal";
 
 interface SkillsGridProps {
   sessionId: string | null;
@@ -372,24 +372,14 @@ export default function SkillsGrid({
                           </span>
                         )}
                         {canTrySupports && sessionId && !skill.source && (
-                          <button
-                            type="button"
-                            title={t("swap.button")}
-                            aria-label={`${t("swap.button")} (${lSub})`}
-                            onClick={(e) => {
-                              e.stopPropagation(); // the card itself goes into the chat
+                          <SupportSwapButton
+                            gemName={lSub}
+                            onClick={() => {
                               setHoveredGem(null);
-                              setSwap({
-                                skill: skill.name,
-                                group: skill.group,
-                                old: sub.name,
-                                linked: skill.supports.map((s) => s.name),
-                              });
+                              const linked = skill.supports.map((s) => s.name);
+                              setSwap({ skill: skill.name, group: skill.group, old: sub.name, linked });
                             }}
-                            className="shrink-0 rounded p-1 text-[#8a7672] transition hover:bg-[#2a1719] hover:text-[#dfba78]"
-                          >
-                            <ArrowLeftRight className="h-3 w-3" />
-                          </button>
+                          />
                         )}
                       </div>
                     );

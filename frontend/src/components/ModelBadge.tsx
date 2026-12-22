@@ -1,9 +1,25 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { ModelMode } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import type { CliSetting } from "@/lib/settings";
+import { type CliSetting, getAppSettings } from "@/lib/settings";
 import { loadedModels } from "./LocalModels";
+
+/** The AI picked in the settings. Read again when they open or close. */
+export function useActiveCli(settingsOpen: boolean): CliSetting | null {
+  const [cli, setCli] = useState<CliSetting | null>(null);
+  useEffect(() => {
+    let current = true;
+    getAppSettings()
+      .then((settings) => current && setCli(settings.cli))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [settingsOpen]);
+  return cli;
+}
 
 interface ModelBadgeProps {
   cli: CliSetting;

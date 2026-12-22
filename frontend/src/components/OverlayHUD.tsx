@@ -51,7 +51,7 @@ import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
 import { errorText, serverText, translate } from "@/lib/translate";
 import { useKeptScroll } from "@/lib/useKeptScroll";
 import MarkdownRenderer from "./MarkdownRenderer";
-import MiniVerdict from "./MiniVerdict";
+import MiniVerdict, { useFreshResult } from "./MiniVerdict";
 import RecentItems from "./RecentItems";
 
 type OverlayMode = "mini" | "compare" | "drawer";
@@ -108,7 +108,11 @@ function fmtCompact(val: number | null | undefined): string {
   return Math.round(val).toLocaleString();
 }
 
-const MINI_VERDICT_MS = 30_000;
+const SWITCHES = [
+  ["auto_compare_clipboard", "overlay.auto_compare"],
+  ["compare_in_bar", "overlay.bar_only"],
+  ["auto_hide_outside_poe2", "overlay.auto_hide"],
+] as const;
 
 export default function OverlayHUD() {
   const { t, ts } = useI18n();
@@ -139,7 +143,7 @@ export default function OverlayHUD() {
   const [pendingTimedOut, setPendingTimedOut] = useState<boolean>(false);
   // Counts fresh comparisons, so copying the same item again restarts the pending wait
   const [compareSeq, setCompareSeq] = useState<number>(0);
-  const [showVerdict, setShowVerdict] = useState<boolean>(false);
+  const showVerdict = useFreshResult(compareSeq);
 
   // "Equipped": the compared item goes into the session build as a local change
   const [isEquipping, setIsEquipping] = useState<boolean>(false);
@@ -397,14 +401,6 @@ export default function OverlayHUD() {
       window.clearTimeout(giveUp);
     };
   }, [comparisonRaw, compareSeq, pendingTimeoutS, resyncComparison]);
-
-  // The mini bar shows a fresh result for a while, then the zone again
-  useEffect(() => {
-    if (!compareSeq) return;
-    setShowVerdict(true);
-    const timer = window.setTimeout(() => setShowVerdict(false), MINI_VERDICT_MS);
-    return () => window.clearTimeout(timer);
-  }, [compareSeq]);
 
   // Live SSE subscription for clipboard item compares, Client.txt zone/level updates, and global hotkeys
   useEffect(() => {
@@ -1572,35 +1568,17 @@ export default function OverlayHUD() {
               {t("overlay.controls")}
             </div>
 
-            <label className="flex cursor-pointer items-center justify-between gap-2">
-              <span className="text-[#d6c9bf]">{t("overlay.auto_compare")}</span>
-              <input
-                type="checkbox"
-                checked={prefs.auto_compare_clipboard}
-                onChange={(e) => updatePref({ auto_compare_clipboard: e.target.checked })}
-                className="accent-[#dfba78]"
-              />
-            </label>
-
-            <label className="flex cursor-pointer items-center justify-between gap-2">
-              <span className="text-[#d6c9bf]">{t("overlay.bar_only")}</span>
-              <input
-                type="checkbox"
-                checked={prefs.compare_in_bar}
-                onChange={(e) => updatePref({ compare_in_bar: e.target.checked })}
-                className="accent-[#dfba78]"
-              />
-            </label>
-
-            <label className="flex cursor-pointer items-center justify-between gap-2">
-              <span className="text-[#d6c9bf]">{t("overlay.auto_hide")}</span>
-              <input
-                type="checkbox"
-                checked={prefs.auto_hide_outside_poe2}
-                onChange={(e) => updatePref({ auto_hide_outside_poe2: e.target.checked })}
-                className="accent-[#dfba78]"
-              />
-            </label>
+            {SWITCHES.map(([pref, label]) => (
+              <label key={pref} className="flex cursor-pointer items-center justify-between gap-2">
+                <span className="text-[#d6c9bf]">{t(label)}</span>
+                <input
+                  type="checkbox"
+                  checked={prefs[pref]}
+                  onChange={(e) => updatePref({ [pref]: e.target.checked })}
+                  className="accent-[#dfba78]"
+                />
+              </label>
+            ))}
 
             <div>
               <div className="mb-1 flex items-center justify-between text-[11px] text-[#b4a19b]">
