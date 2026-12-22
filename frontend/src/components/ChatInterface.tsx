@@ -1510,9 +1510,9 @@ export default function ChatInterface() {
       {/* Main Visual Build Workspace (collapsible, chat-first by default) */}
       {buildStageOpen && (
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Top Bar + Build Import */}
+          {/* Top Bar + Build Import: labels give way first, then the import field gets its own row */}
           <header className="[container-type:inline-size] shrink-0 border-b border-[#2a1618] bg-[#090607]/90 px-3 py-2 backdrop-blur-md">
-            <div className="flex flex-nowrap items-center gap-1.5">
+            <div className="flex flex-nowrap items-center gap-1.5 [@container(max-width:559px)]:flex-wrap">
               <button
                 onClick={() => setSidebarOpen((v) => !v)}
                 className="shrink-0 rounded border border-[#3a1e20] bg-[#130a0b] p-1.5 text-[#d1c5be] transition hover:border-[#7a2a2e]"
@@ -1527,13 +1527,16 @@ export default function ChatInterface() {
                   alt="Path of Assistant"
                   className="h-7 w-7 shrink-0 rounded-sm border border-[#7a5828]/80 object-cover"
                 />
-                <span className="hidden whitespace-nowrap font-display text-sm font-semibold tracking-wide text-[#f3e9dc] [@container(min-width:860px)]:inline">
+                <span className="hidden whitespace-nowrap font-display text-sm font-semibold tracking-wide text-[#f3e9dc] [@container(min-width:1100px)]:inline">
                   Path of Assistant
                 </span>
               </div>
 
-              <form onSubmit={handleLoadMobalytics} className="flex min-w-[90px] flex-1 items-center gap-1.5">
-                <div className="relative flex-1">
+              <form
+                onSubmit={handleLoadMobalytics}
+                className="flex flex-1 items-center gap-1.5 [@container(max-width:559px)]:order-last [@container(max-width:559px)]:basis-full"
+              >
+                <div className="relative min-w-[100px] flex-1">
                   <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#806866]" />
                   <input
                     value={mobaUrl}
@@ -1545,7 +1548,7 @@ export default function ChatInterface() {
                 <button
                   type="submit"
                   disabled={mobaLoading || !mobaUrl.trim()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
                 >
                   {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("nav.import_build")}
                 </button>
@@ -1554,17 +1557,17 @@ export default function ChatInterface() {
               <button
                 onClick={handleSyncLocalPoB}
                 disabled={mobaLoading}
-                className="inline-flex items-center gap-1.5 rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78] disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78] disabled:opacity-50"
                 title={t("nav.sync_tip")}
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
-                <span className="hidden [@container(min-width:700px)]:inline">{t("nav.sync_pob")}</span>
+                <span className="hidden [@container(min-width:800px)]:inline">{t("nav.sync_pob")}</span>
               </button>
 
               <button
                 onClick={handleLaunchOverlay}
                 disabled={overlayLaunching}
-                className="inline-flex items-center gap-1.5 rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1.5 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] hover:bg-[#291416] disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1.5 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] hover:bg-[#291416] disabled:opacity-50"
                 title={t("nav.overlay_tip")}
               >
                 {overlayLaunching ? (
@@ -1572,22 +1575,22 @@ export default function ChatInterface() {
                 ) : (
                   <Layers className="h-3.5 w-3.5 text-[#dfba78]" />
                 )}
-                <span className="hidden [@container(min-width:700px)]:inline">{overlayStatus || t("nav.overlay")}</span>
+                <span className="hidden [@container(min-width:800px)]:inline">{overlayStatus || t("nav.overlay")}</span>
               </button>
 
               <button
                 onClick={() => setMemoryModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
                 title={memSummary ? t("memory.tip", { text: memSummary }) : t("nav.build_memory")}
                 aria-label={t("nav.build_memory")}
               >
                 <BookmarkCheck className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:820px)]:inline">{t("nav.build_memory")}</span>
+                <span className="hidden [@container(min-width:960px)]:inline">{t("nav.build_memory")}</span>
               </button>
 
               <button
                 onClick={() => setSettingsOpen(true)}
-                className="relative inline-flex items-center gap-1.5 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                className="relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
                 title={
                   updateBadge === "update"
                     ? t("nav.update_available_tip")
@@ -1605,11 +1608,11 @@ export default function ChatInterface() {
 
               <button
                 onClick={() => setBuildStageOpen(false)}
-                className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
                 title={t("nav.hide_tip")}
               >
                 <X className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:820px)]:inline">{t("nav.hide")}</span>
+                <span className="hidden [@container(min-width:960px)]:inline">{t("nav.hide")}</span>
               </button>
             </div>
 
