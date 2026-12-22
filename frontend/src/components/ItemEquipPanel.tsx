@@ -8,6 +8,7 @@ import {
   getOverlayEventsUrl,
   getOverlayState,
 } from "@/lib/api";
+import { errorText } from "@/lib/translate";
 import ComparisonCard from "./ComparisonCard";
 
 interface ItemEquipPanelProps {
@@ -88,7 +89,7 @@ export default function ItemEquipPanel({
       });
       onEquipped(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not equip the item.");
+      setError(errorText("err.equip", err));
     } finally {
       setEquipping(false);
     }

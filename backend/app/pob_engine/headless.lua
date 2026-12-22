@@ -423,6 +423,7 @@ local AUDIT_STAT_KEYS = { "ManaRegen", "LifeRegen" }
 
 local function auditStats(output)
 	local stats = pickStats(output)
+	stats.IgnoredResists = output and output.IgnoredResists
 	for _, key in ipairs(AUDIT_STAT_KEYS) do
 		local v = output and output[key]
 		if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then
@@ -510,13 +511,12 @@ function poa_audit()
 		end
 	end
 	table.sort(slots, function(a, b) return a.slot < b.slot end)
-	local baseStats = auditStats(base)
-	baseStats.IgnoredResists = ignoredResists(build, base)
+	base.IgnoredResists = ignoredResists(build, base)
 	return json.encode({
 		ok = true,
 		level = build.characterLevel,
 		dps_stat = dpsStat(pickStats(base), useFullDPS),
-		base = baseStats,
+		base = auditStats(base),
 		slots = slots,
 	})
 end
@@ -562,7 +562,6 @@ function poa_try_mods(argText)
 	local bare = bareItemText(item)
 	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
 	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
-	-- Rollable mods never ignore a resistance, so one look without the item covers every variant
 	local ignored
 	local results = { }
 	for i, lines in ipairs(args.variants) do
@@ -573,9 +572,10 @@ function poa_try_mods(argText)
 			return calcFunc({ repSlotName = args.slot, repItem = candidate }, useFullDPS)
 		end)
 		if ok and type(output) == "table" then
+			-- No mod a rare can roll has this effect, so one look without the item covers every variant
 			ignored = ignored or ignoredResists(build, output, { repSlotName = args.slot, repItem = nil })
+			output.IgnoredResists = ignored
 			results[i] = auditStats(output)
-			results[i].IgnoredResists = ignored
 		end
 	end
 	return json.encode({ ok = true, results = results })

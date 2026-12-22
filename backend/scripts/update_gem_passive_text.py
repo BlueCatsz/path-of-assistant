@@ -1,6 +1,6 @@
-"""Add or refresh one UI language in data/gem_text.json and data/passive_text.json.
+"""Add or refresh one UI language in the gem, passive, class and item name texts in data/.
 
-Both files map a UI language code ('ja', 'ko', ...) to the game's own text:
+The four files map a UI language code ('ja', 'ko', ...) to the game's own text:
 
     gem_text.json      names         English skill name -> local    (ActiveSkills.DisplayedName)
                        descriptions  English text -> local          (ActiveSkills.Description,
@@ -11,6 +11,12 @@ Both files map a UI language code ('ja', 'ko', ...) to the game's own text:
                                      English side keeps its raw markup, as tree.json has it)
                        stats         [local template, English template]
                                      (passive_skill_stat_descriptions.csd)
+    class_text.json    English class or ascendancy name -> local   (Characters.Name, Ascendancy.Name)
+    name_text.json     formats       how rare and magic names are put together (ClientStrings)
+                       first, second words of a rare name          (Words, word lists 1 and 2)
+                       prefixes, suffixes  of a magic name         (Mods.Name)
+                       bases         English base type -> [local, grammatical form]
+                                     (BaseItemTypes; words keep their <if:MS>{..} variants)
 
 Text the game leaves untranslated (local == English) is left out. When one English text has
 several translations the first row wins for gems and the last one for passive nodes, as in the
@@ -28,20 +34,27 @@ config.json (and the language in "translations"):
     "tables": [
       {"name": "ActiveSkills", "columns": ["Id", "DisplayedName", "Description"]},
       {"name": "GemEffects", "columns": ["Id", "SupportText"]},
-      {"name": "PassiveSkills", "columns": ["Id", "Name"]}
+      {"name": "PassiveSkills", "columns": ["Id", "Name"]},
+      {"name": "Characters", "columns": ["Id", "Name"]},
+      {"name": "Ascendancy", "columns": ["Id", "Name"]},
+      {"name": "Words", "columns": ["Wordlist", "Text2", "Inflection"]},
+      {"name": "Mods", "columns": ["Name", "GenerationType", "Domain"]},
+      {"name": "BaseItemTypes", "columns": ["Id", "Name", "Inflection"]},
+      {"name": "ClientStrings", "columns": ["Id", "Text"]}
     ]
 
 then, from backend/:
 
     python scripts/update_gem_passive_text.py --export-dir <that folder> --language Korean --code ko
 
-``--out-dir`` writes the two files somewhere else (to compare a regenerated language first).
+``--out-dir`` writes the four files somewhere else (to compare a regenerated language first).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from update_item_translations import DATA_DIR, clean_game_text, parse_stat_descriptions
@@ -103,6 +116,52 @@ def build_passives(export: Path, language: str) -> dict:
     }
 
 
+def build_classes(export: Path, language: str) -> dict:
+    names = _texts(export, language, "Characters", "Name") | _texts(export, language, "Ascendancy", "Name")
+    return {en: local for en, local in names.items() if "UNUSED" not in en}
+
+
+_NAME_FORMATS = {
+    "rare": "RareNameFormat2Words",
+    "prefix": "MagicNamePrefix",
+    "suffix": "MagicNameSuffix",
+    "both": "MagicNamePrefixSuffix",
+}
+_WEARABLE = re.compile(r"/Items/(Armours?|Weapons?|Rings?|Amulets?|Belts?|Flasks?|Quivers?|Jewels?|Charms?)/", re.I)
+_MONSTER_DOMAIN = 3
+
+
+def _rows(export: Path, language: str, table: str) -> list[tuple[dict, dict]]:
+    en_rows, local_rows = (
+        json.loads((export / "tables" / lang / f"{table}.json").read_text(encoding="utf-8"))
+        for lang in ("English", language)
+    )
+    if len(en_rows) != len(local_rows):
+        raise SystemExit(f"{table}: English and {language} have a different number of rows")
+    return list(zip(en_rows, local_rows))
+
+
+def build_names(export: Path, language: str) -> dict:
+    strings = {en["Id"]: local["Text"] for en, local in _rows(export, language, "ClientStrings")}
+    out: dict = {"formats": {key: strings[name] for key, name in _NAME_FORMATS.items()}}
+    out |= {"first": {}, "second": {}, "prefixes": {}, "suffixes": {}, "bases": {}}
+    for en, local in _rows(export, language, "Words"):
+        word = en["Text2"].strip()
+        if en["Wordlist"] == 1 and word:
+            out["first"].setdefault(word, local["Text2"])
+        elif en["Wordlist"] == 2 and word:
+            out["second"].setdefault(word, [local["Text2"], local["Inflection"]])
+    # Mods of domain 1 (items) first: flask, charm and jewel mods can reuse a name
+    for en, local in sorted(_rows(export, language, "Mods"), key=lambda row: row[0]["Domain"]):
+        kind = {1: "prefixes", 2: "suffixes"}.get(en["GenerationType"])
+        if kind and en["Name"].strip() and en["Domain"] != _MONSTER_DOMAIN:
+            out[kind].setdefault(en["Name"].strip(), local["Name"])
+    for en, local in _rows(export, language, "BaseItemTypes"):
+        if en["Name"].strip() and _WEARABLE.search(en["Id"]):
+            out["bases"].setdefault(en["Name"].strip(), [local["Name"], local["Inflection"]])
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--export-dir", required=True, type=Path)
@@ -110,17 +169,19 @@ def main() -> None:
     ap.add_argument("--code", required=True, help="UI language code, e.g. ko")
     ap.add_argument("--out-dir", type=Path, default=DATA_DIR)
     args = ap.parse_args()
-    # Build both before writing either
+    # Build all before writing any
     built = {
         "gem_text.json": build_gems(args.export_dir, args.language),
         "passive_text.json": build_passives(args.export_dir, args.language),
+        "class_text.json": build_classes(args.export_dir, args.language),
+        "name_text.json": build_names(args.export_dir, args.language),
     }
     for filename, entry in built.items():
         data = json.loads((DATA_DIR / filename).read_text(encoding="utf-8"))
         data[args.code] = entry
         out = args.out_dir / filename
         out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        print(f"Wrote {out} [{args.code}]: " + ", ".join(f"{len(v)} {k}" for k, v in entry.items()))
+        print(f"Wrote {out} [{args.code}]: {len(entry)} entries")
 
 
 if __name__ == "__main__":

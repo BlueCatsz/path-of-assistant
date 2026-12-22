@@ -330,10 +330,10 @@ def test_turkish_unique_and_category_names():
 
 def test_unmatched_filters_are_listed_as_unresolved():
     out = build_trade_query(
-        {"category": "кольцо", "item_name": "Nope", "stats": ["+60 zu maximalem Leben", "+60 to maximum Life"]},
+        {"category": "кольцо", "item_name": "Nope", "stats": ["+60 do maksymalnego życia", "+60 to maximum Life"]},
         DATA,
     )
-    assert out["unresolved"] == ["item_name: Nope", "category: кольцо", "stat: +60 zu maximalem Leben"]
+    assert out["unresolved"] == ["item_name: Nope", "category: кольцо", "stat: +60 do maksymalnego życia"]
     assert len(out["resolved_stats"]) == 1
 
 

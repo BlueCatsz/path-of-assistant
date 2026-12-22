@@ -139,14 +139,24 @@ def test_only_trade_links_open_in_the_default_browser(monkeypatch):
     assert opened == [good]
 
 
-def test_resistance_that_changes_nothing_is_worth_nothing():
-    # Chaos Inoculation and Doryani's Prototype: PoB2 lists what the character ignores
-    ignoring = {**BASE, "ChaosResist": -60, "LightningResist": -181, "IgnoredResists": ["ChaosResist", "LightningResist"]}
-    assert score(ignoring, {**ignoring, "ChaosResist": 20, "LightningResist": -84}, "CombinedDPS") == 0
-    assert score(ignoring, {**ignoring, "FireResist": 20}, "CombinedDPS") == 3.0
-    # Swapping the item that gives the effect away counts as losing a capped resistance
-    without = {**ignoring, "IgnoredResists": ["ChaosResist"]}
-    assert round(score(ignoring, without, "CombinedDPS"), 1) == round(-(75 + 181) * 0.3, 1)
+def test_a_resistance_the_build_ignores_is_worth_nothing():
+    # Chaos Inoculation and Doryani's Prototype
+    base = {**BASE, "ChaosResist": -60, "LightningResist": -181, "IgnoredResists": ["LightningResist", "ChaosResist"]}
+    assert score(base, {**base, "ChaosResist": 20, "LightningResist": -84}, "CombinedDPS") == 0
+    assert score(base, {**base, "FireResist": 20}, "CombinedDPS") == 3.0
+    # Replacing the item with the effect costs what the missing resistance is worth
+    without = {**base, "IgnoredResists": ["ChaosResist"]}
+    assert round(score(base, without, "CombinedDPS"), 1) == round(-(75 + 181) * 0.3, 1)
+
+
+def test_an_ignored_resistance_is_neither_suggested_nor_listed():
+    def pob(slot, variants):
+        return [{**stats, "IgnoredResists": ["FireResist"]} for stats in _fake_pob(slot, variants)]
+
+    audit = {**_audit(20), "base": {**BASE, "IgnoredResists": ["FireResist"]}}
+    upgrade = find_upgrades(audit, pob)[0]
+    assert [m["lines"][0] for m in upgrade["mods"]] == ["(10-20)% increased Damage", "+(10-20) to maximum Life"]
+    assert "Fire res" not in [row["label"] for row in upgrade["compare"]]
 
 
 def test_minion_damage_ranks_mods_when_the_character_deals_none():

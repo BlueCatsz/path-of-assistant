@@ -998,14 +998,12 @@ def _xml_matches_build(xml_text: str, loaded_build: dict[str, Any]) -> bool:
         return False
     saved = _parse_pob_player_stats(build_el)
     known = loaded_build.get("pob_stats") or {}
-    # Builds imported before minion damage was read have the character's own DPS (0) as their DPS
-    before_minions = "minion_dps" not in (known.get("offence") or {})
 
     def _key(stats: dict[str, Any]) -> tuple[Any, Any]:
         offence = stats.get("offence") or {}
-        by_minions = before_minions and offence.get("dps_source") == "MinionDPS"
         return (
-            0 if by_minions else offence.get("dps"),
+            # The character's own damage: older imports have no minion damage
+            0 if offence.get("dps_source") == "MinionDPS" else offence.get("dps") or 0,
             (stats.get("defence") or {}).get("life"),
         )
 

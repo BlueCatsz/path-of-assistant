@@ -36,7 +36,7 @@ _COMPARE_STATS = (
 
 
 def res_ignored(stats: dict[str, Any], key: str) -> bool:
-    """True when PoB2 says this resistance does not change the damage taken (Chaos Inoculation, Doryani's Prototype)."""
+    """Whether PoB2 says this resistance does not matter to the character (Chaos Inoculation, Doryani's Prototype)."""
     return key in (stats.get("IgnoredResists") or ())
 
 
@@ -46,7 +46,7 @@ def score(base: dict[str, Any], stats: dict[str, Any], dps_stat: str) -> float:
         return float(source.get(key) or 0)
 
     def res(source: dict[str, Any], key: str) -> float:
-        # An ignored resistance protects like a capped one, so losing that effect still counts
+        # As good as capped, so giving up the item that has the effect still costs something
         return RESIST_CAP if res_ignored(source, key) else min(num(source, key), RESIST_CAP)
 
     total = 0.0
@@ -114,10 +114,8 @@ def _build_target(
 def _compare(base: dict[str, Any], stats: dict[str, Any], dps_stat: str) -> list[dict[str, Any]]:
     rows = []
     for key, label in ((dps_stat, "Minion DPS" if dps_stat.startswith("Minion") else "DPS"), *_COMPARE_STATS):
-        if res_ignored(base, key) and res_ignored(stats, key):
-            continue
         now, then = round(float(base.get(key) or 0)), round(float(stats.get(key) or 0))
-        if now != then:
+        if now != then and not (res_ignored(base, key) and res_ignored(stats, key)):
             rows.append({"label": label, "now": now, "target": then})
     now, then = (round(float(s.get("MovementSpeedMod") or 0) * 100) for s in (base, stats))
     if now != then:

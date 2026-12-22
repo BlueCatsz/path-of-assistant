@@ -974,7 +974,9 @@ def _parse_snapshot(path: str, mtime_ns: int, size: int) -> dict[str, Any] | Non
 
     try:
         xml_text = Path(path).read_text(encoding="utf-8", errors="replace")
-        return (parse_pob_xml(xml_text).get("variants") or [None])[0]
+        build = parse_pob_xml(xml_text)
+        variant = (build.get("variants") or [None])[0]
+        return variant and {**variant, "pob_stats": build.get("pob_stats") or {}}
     except Exception as exc:  # noqa: BLE001 - the prompt is still built from the stored build
         logger.warning("PoB2 snapshot %s could not be re-read: %s", path, exc)
         return None
@@ -1008,7 +1010,7 @@ def _snapshot_variant(path_value: Any) -> dict[str, Any] | None:
 
 
 def _fill_from_snapshot(build: dict[str, Any]) -> dict[str, Any]:
-    """Runes, gem levels, attribute choices and jewels for a build stored before the import read them.
+    """Runes, gem levels, attribute choices, jewels and minion DPS for a build stored before the import read them.
 
     Read from the build's PoB2 XML snapshot for the prompt only; the stored build is not changed.
     A build imported since carries all of it and is returned as it is.
@@ -1018,7 +1020,9 @@ def _fill_from_snapshot(build: dict[str, Any]) -> dict[str, Any]:
     passives = build.get("passives") if isinstance(build.get("passives"), dict) else {}
     old_passives = bool(passives.get("selected_ids")) and "weapon_set_nodes" not in passives
     old_gear = any("rune_mods" not in it for it in items) or any("level" not in sk for sk in skills)
-    if not build.get("pob_xml_path") or not (old_gear or old_passives):
+    offence = (build.get("pob_stats") or {}).get("offence") or {}
+    no_dps = bool(offence) and not offence.get("dps")
+    if not build.get("pob_xml_path") or not (old_gear or old_passives or no_dps):
         return build
     snap = _snapshot_variant(build.get("pob_xml_path"))
     if not snap:
@@ -1070,6 +1074,9 @@ def _fill_from_snapshot(build: dict[str, Any]) -> dict[str, Any]:
     out = {**build, "items": new_items, "skills": new_skills, "passives": passives}
     if old_gear and not build.get("swap_items"):
         out["swap_items"] = snap.get("swap_items") or []
+    fresh = (snap.get("pob_stats") or {}).get("offence") or {}
+    if no_dps and fresh.get("dps"):
+        out["pob_stats"] = {**build["pob_stats"], "offence": {**offence, "dps": fresh["dps"], "dps_source": fresh["dps_source"]}}
     return out
 
 
