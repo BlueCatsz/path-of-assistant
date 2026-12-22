@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, GripVertical, Loader2, Shield, Sparkles, X } from "lucide-react";
+import { BookOpen, GripVertical, Loader2, Shield, Sparkles, TrendingUp, X } from "lucide-react";
 import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
 import { errorText } from "@/lib/translate";
 import {
@@ -16,6 +16,7 @@ import {
   uploadBuildGuide,
 } from "@/lib/api";
 import ItemAdvicePopover from "./ItemAdvicePopover";
+import ProgressModal from "./ProgressModal";
 import ItemHoverCard, { RuneSocketPip, ratingColors, splitMods } from "./ItemHoverCard";
 import { DRAG_MIME } from "./MobalyticsPanel";
 
@@ -28,6 +29,8 @@ interface EquipmentPaperdollProps {
   sessionId: string | null;
   variantIdx: number;
   onSelectElement: (el: AttachedBuildElement) => void;
+  /** The build comes from PoB2 on this PC, so its numbers are saved at each refresh */
+  hasProgress?: boolean;
 }
 
 /** Slot ids of weapon sets 1, 2 and 3: mainHand, mainHandSwap, mainHandSet3 */
@@ -174,7 +177,9 @@ export default function EquipmentPaperdoll({
   sessionId,
   variantIdx,
   onSelectElement,
+  hasProgress,
 }: EquipmentPaperdollProps) {
+  const [progressOpen, setProgressOpen] = useState(false);
   const { t, ts } = useI18n();
   const [hovered, setHoveredItem] = useState<MobalyticsItem | null>(null);
   const [hoveredBox, setHoveredBox] = useState<DOMRect | null>(null);
@@ -346,6 +351,18 @@ export default function EquipmentPaperdoll({
             {t("equip.add_guide")}
           </button>
         )}
+        {hasProgress && sessionId && (
+          <button
+            type="button"
+            onClick={() => setProgressOpen(true)}
+            className="inline-flex items-center gap-1 rounded border border-[#5c4527] bg-[#18110a] px-2 py-0.5 text-[11px] font-medium text-[#dfba78] transition hover:border-[#dfba78]"
+            title={t("progress.title")}
+          >
+            <TrendingUp className="h-3 w-3" />
+            {t("progress.button")}
+          </button>
+        )}
+        {progressOpen && sessionId && <ProgressModal sessionId={sessionId} onClose={() => setProgressOpen(false)} />}
       </div>
       {ratingError && (
         <div className="mb-2 max-w-xl rounded border border-[#8f2929]/60 bg-[#240d0f] px-3 py-1 text-xs text-[#f2a7a7]">

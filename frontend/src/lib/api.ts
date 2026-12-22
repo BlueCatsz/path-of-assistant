@@ -1206,6 +1206,35 @@ export interface FittingSupport {
   effects: string[];
 }
 
+/** The numbers of one refresh from PoB2; null where PoB2 shows none */
+export interface ProgressPoint {
+  /** Seconds since 1970 */
+  at: number;
+  level: number | null;
+  dps: number | null;
+  life: number | null;
+  energy_shield: number | null;
+  ehp: number | null;
+  fire: number | null;
+  cold: number | null;
+  lightning: number | null;
+  chaos: number | null;
+  main_skill: string;
+  /** The damage is of another skill than before */
+  skill_changed: boolean;
+  /** Options of PoB2's configuration that differ from the point before */
+  config_changed: string[];
+}
+
+async function progressRequest(sessionId: string, method: "GET" | "DELETE"): Promise<ProgressPoint[]> {
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/progress`, { method, cache: "no-store" });
+  if (!res.ok) throw new Error(`Failed to load the progress (${res.status})`);
+  return (await res.json()).points;
+}
+
+export const getProgress = (sessionId: string) => progressRequest(sessionId, "GET");
+export const clearProgress = (sessionId: string) => progressRequest(sessionId, "DELETE");
+
 export async function getFittingSupports(skill: string, lang: string): Promise<FittingSupport[]> {
   const res = await fetch(`${API_BASE}/api/gems/supports?${new URLSearchParams({ skill, lang })}`);
   const data = await res.json().catch(() => ({}));

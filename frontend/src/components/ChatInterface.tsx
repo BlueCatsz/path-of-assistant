@@ -2109,6 +2109,7 @@ export default function ChatInterface() {
                     sessionId={activeSessionId}
                     variantIdx={activeVariantIdx}
                     onSelectElement={attachElement}
+                    hasProgress={loadedBuild.url?.startsWith("pob2-local://")}
                   />
                 ) : (
                   <SkillsGrid

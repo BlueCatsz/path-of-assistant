@@ -29,6 +29,7 @@ from app.agent import active_quota_cooldowns, stream_poe2_chat
 from app.app_settings import apply_saved_cli_choices, router as app_settings_router
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
 from app.build_guardrails import evaluate_build_guardrails
+from app.build_progress import points, progress_key, snapshot
 from app.cache import cache
 from app.cli_models import list_cli_models
 from app.cli_quota import cli_quota
@@ -969,6 +970,25 @@ async def get_session_endpoint(session_id: str):
     return session
 
 
+def _session_progress_key(session_id: str) -> str:
+    session = session_store.get_session(session_id, include_messages=False, include_build=True)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return progress_key(session.get("loaded_build") or {})
+
+
+@app.get("/api/sessions/{session_id}/progress")
+async def session_progress_endpoint(session_id: str):
+    """How the session's character has grown: the numbers of each refresh from Path of Building."""
+    return {"points": points(session_store.list_progress(_session_progress_key(session_id)))}
+
+
+@app.delete("/api/sessions/{session_id}/progress")
+async def clear_session_progress_endpoint(session_id: str):
+    session_store.clear_progress(_session_progress_key(session_id))
+    return {"points": []}
+
+
 @app.patch("/api/sessions/{session_id}")
 async def update_session_endpoint(session_id: str, req: UpdateSessionRequest):
     session = session_store.update_session(
@@ -1127,6 +1147,8 @@ async def sync_local_pob_endpoint(req: SyncLocalPoBRequest):
             loaded_build=build,
         )
 
+    if numbers := snapshot(build):
+        session_store.add_progress(progress_key(build), numbers)
     return {**build, "session": updated_session, "replaced_local_changes": replaced_local_changes}
 
 
