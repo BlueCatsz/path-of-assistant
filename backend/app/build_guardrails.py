@@ -12,6 +12,7 @@ fabricated here.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.build_guide import guide_view
@@ -19,6 +20,10 @@ from app.build_guide import guide_view
 ELEMENTAL_RES_CAP = 75
 ELEMENTAL_OVERCAP_TARGET = 15
 CHAOS_RES_WARN_BELOW = 0
+
+# "Lightning Resistance does not affect Lightning damage taken" (Doryani's Prototype)
+_IGNORED_RES_RE = re.compile(r"\b(fire|cold|lightning|chaos) resistance does not affect \1 damage taken", re.I)
+_ENEMY_RES_EQUAL_RE = re.compile(r"\benemies in your presence have (\w+) resistance equal to yours", re.I)
 
 _SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 
@@ -60,12 +65,39 @@ def _allocated_keystones(loaded_build: dict[str, Any] | None) -> set[str]:
     return names
 
 
+def _ignored_resistances(loaded_build: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Resistances an equipped item makes irrelevant for damage taken: ``{"lightning": {"item", "shared"}}``.
+
+    ``shared`` is set when the item also gives nearby enemies the character's resistance, so a
+    negative value is what the build wants.
+    """
+    if not isinstance(loaded_build, dict):
+        return {}
+    items = loaded_build.get("items")
+    if not isinstance(items, list):
+        variants = loaded_build.get("variants") or []
+        first = variants[0] if variants and isinstance(variants[0], dict) else {}
+        items = first.get("items") if isinstance(first.get("items"), list) else []
+    found: dict[str, dict[str, Any]] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        text = "\n".join(str(m) for m in item.get("modifiers") or [])
+        shared = {m.lower() for m in _ENEMY_RES_EQUAL_RE.findall(text)}
+        for element in _IGNORED_RES_RE.findall(text):
+            key = element.lower()
+            found[key] = {"item": str(item.get("name") or "an equipped item"), "shared": key in shared}
+    return found
+
+
 def _check_resistances(
     pob_stats: dict[str, Any],
     warnings: list[dict[str, str]],
     *,
     chaos_immune: bool = False,
+    ignored: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    ignored = ignored or {}
     res = pob_stats.get("resistances") if isinstance(pob_stats.get("resistances"), dict) else {}
     checked: dict[str, Any] = {}
     for key, label in (("fire", "Fire"), ("cold", "Cold"), ("lightning", "Lightning")):
@@ -75,7 +107,22 @@ def _check_resistances(
         overcap = res.get(f"{key}_overcap")
         oc_val = overcap if isinstance(overcap, (int, float)) and not isinstance(overcap, bool) else 0
         checked[key] = {"value": val, "overcap": oc_val, "cap": ELEMENTAL_RES_CAP}
-        if val < ELEMENTAL_RES_CAP:
+        if key in ignored:
+            checked[key]["ignored"] = True
+            why = ignored[key]
+            reason = (
+                "enemies in your Presence get the same resistance, so a lower value means more damage"
+                if why["shared"]
+                else "do not spend gear on raising it"
+            )
+            _add_warning(
+                warnings,
+                "info",
+                "resistances",
+                f"{label} Resistance {val:g}% is not a problem: {why['item']} makes it irrelevant for "
+                f"{label} damage taken; {reason}. Capping it only matters if that item is replaced.",
+            )
+        elif val < ELEMENTAL_RES_CAP:
             deficit = ELEMENTAL_RES_CAP - val
             _add_warning(
                 warnings,
@@ -94,7 +141,7 @@ def _check_resistances(
     chaos = res.get("chaos")
     if isinstance(chaos, (int, float)) and not isinstance(chaos, bool):
         checked["chaos"] = {"value": chaos, "warn_below": CHAOS_RES_WARN_BELOW}
-        if chaos_immune:
+        if chaos_immune or "chaos" in ignored:
             # Chaos Inoculation makes the character immune to chaos damage: chaos res is irrelevant,
             # and telling the AI it is a problem pushes it to recommend useless gear swaps.
             checked["chaos"]["immune"] = True
@@ -205,7 +252,10 @@ def evaluate_build_guardrails(
     pob_stats = _extract_pob_stats(loaded_build)
 
     chaos_immune = "chaos inoculation" in _allocated_keystones(loaded_build)
-    resistances = _check_resistances(pob_stats, warnings, chaos_immune=chaos_immune) if pob_stats else {}
+    ignored = _ignored_resistances(loaded_build)
+    resistances = (
+        _check_resistances(pob_stats, warnings, chaos_immune=chaos_immune, ignored=ignored) if pob_stats else {}
+    )
     resources = _check_resources(pob_stats, warnings) if pob_stats else {}
     guide_report = _check_guide(guide, loaded_build, variant, warnings) if guide else None
 

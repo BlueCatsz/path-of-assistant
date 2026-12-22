@@ -207,7 +207,7 @@ def test_find_best_ranks_listings_priced_in_other_currencies(monkeypatch):
     ]
 
     def compare(_text, base):
-        return {"slots": [{"slot": "Ring 1", "before": base, "after": {**base, "CombinedDPS": 11000}}]}
+        return {"base": base, "slots": [{"slot": "Ring 1", "stats": {**base, "CombinedDPS": 11000}}]}
 
     _patch_find_best(monkeypatch, listings, compare)
     monkeypatch.setattr(economy_cache, "convert", lambda amt, frm, to: amt / 400.0 if frm == "exalted" else None)
@@ -223,7 +223,7 @@ def test_find_best_custom_cap_is_bounded_and_described(monkeypatch):
     _patch_find_best(
         monkeypatch,
         [listing],
-        lambda _t, base: {"slots": [{"slot": "Belt", "before": base, "after": {**base, "CombinedDPS": 10500}}]},
+        lambda _t, base: {"base": base, "slots": [{"slot": "Belt", "stats": {**base, "CombinedDPS": 10500}}]},
     )
     res = asyncio.run(live_upgrades.find_best_live_upgrades("<x/>", total_budget=10, max_per_item=50, slot="Belt"))
     assert res["budget_plan"]["per_slot_cap"] == 10

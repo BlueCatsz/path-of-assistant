@@ -157,6 +157,11 @@ def test_real_pob2_install_equips_an_item():
         engine.shutdown()
 
 
+def _numbers(stats: dict) -> dict:
+    """The stats pytest.approx can compare: all but the list of ignored resistances."""
+    return {k: v for k, v in stats.items() if k != "IgnoredResists"}
+
+
 @pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")
 def test_real_pob2_install_equips_an_item_into_the_build():
     """equip_item returns a build XML that re-loads with the item in that slot, and the stats
@@ -186,7 +191,8 @@ def test_real_pob2_install_equips_an_item_into_the_build():
         assert result is not None and result["ok"] is True, engine.last_error
         assert result["item"].startswith("Viper Loop") and result["slot"] == "Ring 2"
         assert result["replaced"].startswith("Dusk Coil")
-        assert result["stats"] == pytest.approx(ring2["stats"])
+        assert result["stats"]["IgnoredResists"] == ring2["stats"]["IgnoredResists"] == []
+        assert _numbers(result["stats"]) == pytest.approx(_numbers(ring2["stats"]))
         assert result["stats"]["Life"] >= predicted["base"]["Life"] + 58  # +78 Life instead of +20: the swap counts
 
         # The returned XML is a PoB2 build with the item in exactly that slot of the active item set
@@ -200,12 +206,12 @@ def test_real_pob2_install_equips_an_item_into_the_build():
 
         # It re-loads: a compare on the new XML sees the item equipped and the same stats as its base
         after = engine.compare_item(result["xml"], SAMPLE_RING_NEW)
-        assert after is not None and after["base"] == pytest.approx(result["stats"])
+        assert after is not None and _numbers(after["base"]) == pytest.approx(_numbers(result["stats"]))
         assert next(s for s in after["slots"] if s["slot"] == "Ring 2")["equipped"].startswith("Viper Loop")
         # The build it started from is untouched (no leak between builds held by the one worker)
         again = engine.compare_item(xml, SAMPLE_RING_NEW)
         assert next(s for s in again["slots"] if s["slot"] == "Ring 2")["equipped"].startswith("Dusk Coil")
-        assert again["base"] == pytest.approx(predicted["base"])
+        assert _numbers(again["base"]) == pytest.approx(_numbers(predicted["base"]))
         untouched = engine.compare_item(empty, SAMPLE_RING_NEW)
         assert all(s.get("equipped") is None for s in untouched["slots"])
 
@@ -536,5 +542,37 @@ def test_real_pob2_install_keeps_a_turkish_item_name_readable():
         assert compared["item"].startswith("Zebella Guneslik") and ring1["equipped"].startswith("Engerek Halkasi")
         # Uncapped resistance totals come along, so the card can show what a swap adds above the cap
         assert {"FireResistTotal", "ColdResistTotal", "LightningResistTotal"} <= set(result["stats"])
+    finally:
+        engine.shutdown()
+
+
+@pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")
+def test_real_pob2_install_reports_resistances_the_build_ignores():
+    """Doryani's Prototype makes lightning resistance irrelevant, but only while it is worn."""
+    prototype = (
+        "Rarity: UNIQUE\nDoryani's Prototype\nScale Mail\n--------\n"
+        "Lightning Resistance does not affect Lightning damage taken\n"
+        "Enemies in your Presence have Lightning Resistance equal to yours"
+    )
+    plain = "Rarity: RARE\nDusk Shell\nScale Mail\n--------\n+20 to maximum Life"
+    engine = PobEngine()
+    try:
+        empty = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding2>'
+            '<Build level="70" className="Warrior" ascendClassName="None" targetVersion="0_1" mainSocketGroup="1"/>'
+            "<Items/><Skills/><Tree/><Config/></PathOfBuilding2>"
+        )
+        worn = engine.equip_item(empty, prototype, "Body Armour")
+        assert worn is not None, engine.last_error
+        assert worn["stats"]["IgnoredResists"] == ["LightningResist"]
+
+        audit = engine.audit_items(worn["xml"])
+        body = next(s for s in audit["slots"] if s["slot"] == "Body Armour")
+        assert audit["base"]["IgnoredResists"] == ["LightningResist"]
+        assert body["without"]["IgnoredResists"] == []
+
+        swap = engine.compare_item(worn["xml"], plain)
+        assert swap["base"]["IgnoredResists"] == ["LightningResist"]
+        assert next(s for s in swap["slots"] if s["slot"] == "Body Armour")["stats"]["IgnoredResists"] == []
     finally:
         engine.shutdown()

@@ -164,7 +164,7 @@ local STAT_KEYS = {
 	"Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
 	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
-	"TotalEHP",
+	"TotalEHP", "MovementSpeedMod",
 }
 
 local function pickStats(output)
@@ -176,7 +176,25 @@ local function pickStats(output)
 			stats[key] = v
 		end
 	end
+	-- A minion skill's damage is a separate output: the player's own DPS stays 0
+	for _, key in ipairs({ "CombinedDPS", "TotalDPS" }) do
+		local v = output.Minion and output.Minion[key]
+		if type(v) == "number" and v == v and v > 0 and v ~= math.huge then
+			stats["Minion" .. key] = v
+		end
+	end
 	return stats
+end
+
+-- The stat that says how much damage the build does: the Full DPS roll-up when the build uses it,
+-- the minions' DPS when the main skill only deals damage through them, else the main skill's DPS
+local function dpsStat(output, useFullDPS)
+	if useFullDPS then return "FullDPS" end
+	local minion = output and output.Minion and output.Minion.CombinedDPS
+	if type(minion) == "number" and minion > 0 and (output.CombinedDPS or 0) <= 0 then
+		return "MinionCombinedDPS"
+	end
+	return "CombinedDPS"
 end
 
 local function currentBuild()
@@ -208,12 +226,29 @@ local function slotAccepts(build, item, slotName, slot)
 		and (slot.weaponSet or slot.shown()) and true or false
 end
 
+-- Resistances that change nothing about the damage this character takes: chaos under Chaos Inoculation,
+-- lightning with "Lightning Resistance does not affect Lightning damage taken" (Doryani's Prototype).
+-- `override` is the item swap behind `output`, so replacing the item that gives the effect ends it.
+local function ignoredResists(build, output, override)
+	local ignored = { }
+	local ok, env = pcall(build.calcsTab.calcs.initEnv, build, "CALCULATOR", override)
+	for _, element in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+		if (ok and env and env.modDB:Flag(nil, "SelfIgnore" .. element .. "Resistance"))
+			or (element == "Chaos" and output and output.ChaosInoculation) then
+			ignored[#ignored + 1] = element .. "Resist"
+		end
+	end
+	return ignored
+end
+
 -- Stats the way poa_compare reports them (FullDPS when the build uses it)
 local function buildStats(build)
 	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
 	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
 	local stats = useFullDPS and calcFunc({ }, true) or calcBase
-	return pickStats(stats), useFullDPS and "FullDPS" or "CombinedDPS"
+	local picked = pickStats(stats)
+	picked.IgnoredResists = ignoredResists(build, stats)
+	return picked, dpsStat(stats, useFullDPS)
 end
 
 -- Equip an item in one slot of the loaded build and return the new build XML.
@@ -297,11 +332,14 @@ function poa_compare(itemText)
 	for slotName, slot in pairs(itemsTab.slots) do
 		if slotAccepts(build, item, slotName, slot) then
 			local selItem = itemsTab.items[slot.selItemId]
-			local output = calcFunc({ repSlotName = slotName, repItem = item }, useFullDPS)
+			local override = { repSlotName = slotName, repItem = item }
+			local output = calcFunc(override, useFullDPS)
+			local stats = pickStats(output)
+			stats.IgnoredResists = ignoredResists(build, output, override)
 			slots[#slots + 1] = {
 				slot = slotName,
 				equipped = selItem and selItem.name or nil,
-				stats = pickStats(output),
+				stats = stats,
 			}
 		end
 	end
@@ -315,12 +353,14 @@ function poa_compare(itemText)
 			end
 		end
 	end
+	local baseStats = pickStats(base)
+	baseStats.IgnoredResists = ignoredResists(build, base)
 	return json.encode({
 		ok = true,
 		item = item.name,
 		unsupported = unsupported,
-		dps_stat = useFullDPS and "FullDPS" or "CombinedDPS",
-		base = pickStats(base),
+		dps_stat = dpsStat(base, useFullDPS),
+		base = baseStats,
 		slots = slots,
 	})
 end
@@ -328,7 +368,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Item ratings: what each equipped item gives, and the mods its base can roll
 -- ---------------------------------------------------------------------------
-local AUDIT_STAT_KEYS = { "ManaRegen", "LifeRegen", "MovementSpeedMod" }
+local AUDIT_STAT_KEYS = { "ManaRegen", "LifeRegen" }
 
 local function auditStats(output)
 	local stats = pickStats(output)
@@ -349,6 +389,21 @@ local function explicitLines(item)
 			local line = modLine.range and itemLib.applyRange(modLine.line, modLine.range, modLine.valueScalar) or modLine.line
 			for part in line:gmatch("[^\n]+") do
 				lines[#lines + 1] = part
+			end
+		end
+	end
+	return lines
+end
+
+-- "+N to Level of all ... Skills" as rolled, without the item's catalyst quality: items for sale
+-- rarely have a catalyst, so the boosted number is not what a trade search should ask for
+local function skillLevelLines(item)
+	local lines = { }
+	for _, modLine in ipairs(item.explicitModLines or { }) do
+		if item:CheckModLineVariant(modLine) then
+			local line = modLine.range and itemLib.applyRange(modLine.line, modLine.range, 1) or modLine.line
+			for part in line:gmatch("[^\n]+") do
+				if part:match("^%+%d+ to Level of all .*Skills$") then lines[#lines + 1] = part end
 			end
 		end
 	end
@@ -392,21 +447,25 @@ function poa_audit()
 				type = item.type,
 				item_level = item.itemLevel,
 				explicits = explicitLines(item),
+				skill_levels = skillLevelLines(item),
 				mods = rollableMods(item),
 			}
 			local ok, output = pcall(calcFunc, { repSlotName = slotName, repItem = nil }, useFullDPS)
 			if ok and type(output) == "table" then
 				entry.without = auditStats(output)
+				entry.without.IgnoredResists = ignoredResists(build, output, { repSlotName = slotName, repItem = nil })
 			end
 			slots[#slots + 1] = entry
 		end
 	end
 	table.sort(slots, function(a, b) return a.slot < b.slot end)
+	local baseStats = auditStats(base)
+	baseStats.IgnoredResists = ignoredResists(build, base)
 	return json.encode({
 		ok = true,
 		level = build.characterLevel,
-		dps_stat = useFullDPS and "FullDPS" or "CombinedDPS",
-		base = auditStats(base),
+		dps_stat = dpsStat(base, useFullDPS),
+		base = baseStats,
 		slots = slots,
 	})
 end
@@ -452,6 +511,8 @@ function poa_try_mods(argText)
 	local bare = bareItemText(item)
 	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
 	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
+	-- Rollable mods never ignore a resistance, so one look without the item covers every variant
+	local ignored
 	local results = { }
 	for i, lines in ipairs(args.variants) do
 		results[i] = false
@@ -461,7 +522,9 @@ function poa_try_mods(argText)
 			return calcFunc({ repSlotName = args.slot, repItem = candidate }, useFullDPS)
 		end)
 		if ok and type(output) == "table" then
+			ignored = ignored or ignoredResists(build, output, { repSlotName = args.slot, repItem = nil })
 			results[i] = auditStats(output)
+			results[i].IgnoredResists = ignored
 		end
 	end
 	return json.encode({ ok = true, results = results })
@@ -758,7 +821,7 @@ function poa_passive_respec(argJson)
 		return json.encode({ ok = false, error = "PoB2 calculator unavailable." })
 	end
 	local useFullDPS = (calcBase.FullDPS or 0) > 0
-	local dpsKey = useFullDPS and "FullDPS" or "CombinedDPS"
+	local dpsKey = dpsStat(calcBase, useFullDPS)
 
 	local okBase, baseOut = pcall(calcFunc, { weaponSet = ws }, useFullDPS)
 	if not okBase or not baseOut then
@@ -1157,7 +1220,7 @@ function poa_passive_eval(argJson)
 		return json.encode({ ok = false, error = "PoB2 calculator unavailable." })
 	end
 	local useFullDPS = (calcBase.FullDPS or 0) > 0
-	local dpsKey = useFullDPS and "FullDPS" or "CombinedDPS"
+	local dpsKey = dpsStat(calcBase, useFullDPS)
 
 	local okBase, baseOut = pcall(calcFunc, { weaponSet = ws }, useFullDPS)
 	if not okBase or not baseOut then
