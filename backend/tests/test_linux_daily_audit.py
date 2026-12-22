@@ -9,9 +9,8 @@ from typing import Any
 
 import pytest
 
-from app import debug_trace, live_upgrades, local_llm, passive_respec
+from app import debug_trace, live_upgrades, local_llm
 from app.economy_cache import EconomyCache, economy_cache, log_price_mismatch
-from app.passive_tree import PassiveTreeEngine
 from app.tools import trade, trade_price
 
 from tests.test_local_llm import _FakeAsyncClient, _FakeStreamResponse
@@ -238,67 +237,6 @@ def test_find_best_rejects_invalid_budget(monkeypatch, bad):
     monkeypatch.setattr(trade_price, "price_check_enabled", lambda: True)
     res = asyncio.run(live_upgrades.find_best_live_upgrades("<x/>", total_budget=bad))
     assert res["error"] == "invalid_budget"
-
-
-# --------------------------------------------------------------------------- custom tree diffs
-
-
-@pytest.fixture
-def tiny_tree(tmp_path, monkeypatch):
-    """start(1) - Hub(2) - Bridge(3) - Tail Notable(4); Bridge(3) - Far Notable(6); Hub(2) - Branch(5)."""
-    nodes = {
-        "1": {"name": "Ranger Start", "classesStart": ["Ranger"], "neighbors": ["2"]},
-        "2": {"name": "Hub", "neighbors": ["1", "3", "5"]},
-        "3": {"name": "Bridge", "neighbors": ["2", "4", "6"]},
-        "4": {"name": "Tail Notable", "isNotable": True, "neighbors": ["3"]},
-        "5": {"name": "Branch", "neighbors": ["2"]},
-        "6": {"name": "Far Notable", "isNotable": True, "neighbors": ["3"]},
-    }
-    path = tmp_path / "tree.json"
-    path.write_text(json.dumps({"version": "test", "classes": [{"name": "Ranger", "ascendancies": ["Deadeye"]}], "nodes": nodes}), encoding="utf-8")
-    tree = PassiveTreeEngine(path)
-    monkeypatch.setattr(passive_respec, "get_passive_tree", lambda: tree)
-    return tree
-
-
-def _build(selected: list[str]) -> dict[str, Any]:
-    return {"class_name": "Ranger", "passives": {"selected_ids": selected}}
-
-
-def test_custom_diff_keeps_removed_node_the_new_route_needs(tiny_tree):
-    diff = passive_respec.build_custom_tree_diff(
-        {"remove": ["Bridge"], "add": ["Far Notable"]},
-        loaded_build=_build(["2", "3", "4"]),
-    )
-    assert diff is not None
-    # Removing Bridge then routing through it would leave Far Notable disconnected.
-    assert diff["remove_ids"] == []
-    assert diff["add_ids"] == ["6"]
-    assert any("Kept Bridge" in w for w in diff["warnings"])
-    assert diff["add_nodes"][0]["type"] == "Notable"
-
-
-def test_custom_diff_warns_about_orphaned_nodes(tiny_tree):
-    diff = passive_respec.build_custom_tree_diff({"remove": ["Bridge"]}, loaded_build=_build(["2", "3", "4"]))
-    assert diff is not None
-    assert diff["remove_ids"] == ["3"]
-    assert diff["orphaned_ids"] == ["4"]
-    assert any("Tail Notable" in w for w in diff["warnings"])
-    # No PoB2 XML -> stats are not claimed as +0%.
-    assert diff["evaluated"] is False
-    assert "PoB2 stats unavailable" in diff["summary"]
-
-
-def test_custom_diff_reports_unresolved_and_ignores_tiny_partial_names(tiny_tree):
-    diff = passive_respec.build_custom_tree_diff(
-        {"remove": ["a", "Branch"], "add": ["Nonexistent Keystone"]},
-        loaded_build=_build(["2", "3", "5"]),
-    )
-    assert diff is not None
-    assert diff["remove_ids"] == ["5"]
-    assert "a" in diff["unresolved"]
-    assert any("Nonexistent Keystone" in u for u in diff["unresolved"])
-    assert diff["orphaned_ids"] == []
 
 
 # --------------------------------------------------------------------------- weighted trade links / VRAM status

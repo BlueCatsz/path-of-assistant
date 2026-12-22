@@ -44,6 +44,12 @@ GEMS_TIMEOUT_S = 60.0
 SKILLS_TIMEOUT_S = 30.0
 # One calculation per variant
 TRY_MODS_TIMEOUT_S = 60.0
+# One calculation per mod the slot can have. The worker gives up by itself after the budget, so a slow
+# PC costs this one answer and not the engine (a silent worker is killed and pauses the engine)
+TRADE_WEIGHTS_BUDGET_S = 25.0
+TRADE_WEIGHTS_TIMEOUT_S = 45.0
+# Describes the passive tree around the build / recalculates one changed tree from scratch
+TREE_TIMEOUT_S = 30.0
 # After PoB2 fails to start (e.g. a PoB2 update changed its internals) stop retrying for a while,
 # so every in-game Ctrl+C does not wait on a doomed boot.
 FAILURE_BACKOFF_S = 600.0
@@ -319,6 +325,7 @@ class PobEngine:
         """
         key = hashlib.sha1(build_xml.encode("utf-8")).hexdigest()
         changes_build = payload.get("op") == "equip"
+        changes_and_restores = payload.get("op") == "tree_apply"
         with self._lock:
             for attempt in range(2):
                 try:
@@ -331,10 +338,12 @@ class PobEngine:
                             logger.warning("PoB2 could not load build: %s", self.last_error)
                             return None
                         self._loaded_key = key
-                    if changes_build:
+                    if changes_build or changes_and_restores:
                         # The worker's build is about to change: it is no longer ``key`` whatever happens
                         self._loaded_key = None
                     result = self._request(payload, timeout)
+                    if changes_and_restores and result.get("restored"):
+                        self._loaded_key = key
                     if result.get("ok"):
                         if changes_build:
                             new_xml = result.get("xml")
@@ -432,60 +441,6 @@ class PobEngine:
             params["blockedMods"] = blocked_mods
         return self._run_item_op(build_xml, {"op": "trade_query", "params": params}, SKILLS_TIMEOUT_S, "generate trade query with")
 
-    def passive_respec(
-        self,
-        build_xml: str,
-        *,
-        mode: str = "respec",
-        points: int = 5,
-        weapon_set: int = 0,
-        goal: str = "no_loss",
-        locked_ids: list[str] | None = None,
-        preferred_ids: list[str] | None = None,
-        lock_keystones: bool = True,
-    ) -> dict[str, Any] | None:
-        """Analyze passive tree respec swaps or next-point allocations using PoB2's calculator."""
-        if not build_xml or not self.available():
-            return None
-        params: dict[str, Any] = {
-            "mode": mode,
-            "points": points,
-            "weaponSet": weapon_set,
-            "goal": goal,
-            "lockKeystones": lock_keystones,
-            "lockedIds": locked_ids or [],
-            "preferredIds": preferred_ids or [],
-        }
-        return self._run_item_op(
-            build_xml,
-            {"op": "passive_respec", "params": params},
-            AUDIT_TIMEOUT_S,
-            "analyze passive respec with",
-        )
-
-    def passive_eval(
-        self,
-        build_xml: str,
-        *,
-        add_ids: list[str],
-        remove_ids: list[str],
-        weapon_set: int = 0,
-    ) -> dict[str, Any] | None:
-        """Evaluate an arbitrary custom add/remove passive diff using PoB2's calculator."""
-        if not build_xml or not self.available():
-            return None
-        params: dict[str, Any] = {
-            "addIds": [str(x) for x in add_ids],
-            "removeIds": [str(x) for x in remove_ids],
-            "weaponSet": int(weapon_set) if weapon_set in (1, 2) else 0,
-        }
-        return self._run_item_op(
-            build_xml,
-            {"op": "passive_eval", "params": params},
-            COMPARE_TIMEOUT_S,
-            "evaluate passive diff with",
-        )
-
     def try_mods(self, build_xml: str, slot: str, variants: list[list[str]]) -> list[dict[str, Any] | None] | None:
         """Stats of ``build_xml`` with the item in ``slot`` rebuilt from each list of explicit mod lines.
 
@@ -501,6 +456,59 @@ class PobEngine:
         if not isinstance(results, list) or len(results) != len(variants):
             return None
         return [r or None for r in results]
+
+    def trade_weights(
+        self, build_xml: str, slot: str, stat_weights: list[dict[str, Any]], max_level: int | None = None
+    ) -> dict[str, Any] | None:
+        """PoB2's own weighted trade query for ``slot`` (see headless.lua ``poa_trade_weights``).
+
+        ``{"query", "mods"}``, or ``{"unavailable": code}`` when PoB2 cannot weigh this slot; None when
+        the engine gave no answer.
+        """
+        if not build_xml or not slot or not self.available():
+            return None
+        params = {
+            "slot": slot, "stat_weights": stat_weights, "budget_ms": int(TRADE_WEIGHTS_BUDGET_S * 1000),
+            **({"max_level": max_level} if max_level else {}),
+        }
+        return self._run_item_op(
+            build_xml, {"op": "trade_weights", "params": params}, TRADE_WEIGHTS_TIMEOUT_S, "weigh mods for"
+        )
+
+    def tree_state(self, build_xml: str, depth: int) -> dict[str, Any] | None:
+        """The allocated passives of ``build_xml`` and those up to ``depth`` points away (``poa_tree_state``)."""
+        if not build_xml or not self.available():
+            return None
+        return self._run_item_op(build_xml, {"op": "tree_state", "depth": depth}, TREE_TIMEOUT_S, "read the tree with")
+
+    def try_tree(
+        self, build_xml: str, variants: list[dict[str, Any]], budget_s: float, weapon_set: int | None = None
+    ) -> list[dict[str, Any] | None] | None:
+        """PoB2's stats of ``build_xml`` with each change of its passives; the loaded build stays as it is.
+
+        A variant is ``{"add": [{"id", "mode", "attribute"}], "remove": [id]}``. One answer per variant;
+        None for one PoB2 could not calculate or did not get to within ``budget_s``.
+        """
+        if not build_xml or not variants or not self.available():
+            return None
+        payload = {"op": "try_tree", "variants": variants, "budget_ms": int(budget_s * 1000), "weapon_set": weapon_set}
+        result = self._run_item_op(build_xml, payload, budget_s + TREE_TIMEOUT_S, "try passives with")
+        results = (result or {}).get("results")
+        if not isinstance(results, list) or len(results) != len(variants):
+            return None
+        return [r if isinstance(r, dict) else None for r in results]
+
+    def apply_tree(
+        self, build_xml: str, add: list[dict[str, Any]], remove: list[int], other_sets: list[int]
+    ) -> dict[str, Any] | None:
+        """``build_xml`` before and after a passive change, both calculated from scratch, and the changed XML.
+
+        The worker loads the original build again before it answers (see headless.lua ``poa_tree_apply``).
+        """
+        if not build_xml or not self.available():
+            return None
+        payload = {"op": "tree_apply", "xml": build_xml, "add": add, "remove": remove, "other_sets": other_sets}
+        return self._run_item_op(build_xml, payload, TREE_TIMEOUT_S, "apply passives with")
 
     def equip_item(self, build_xml: str, item_text: str, slot: str) -> dict[str, Any] | None:
         """Put ``item_text`` into ``slot`` (a PoB2 slot name such as "Ring 2") of ``build_xml``.

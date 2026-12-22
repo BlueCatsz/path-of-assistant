@@ -372,7 +372,7 @@ def _parse_pob_player_stats(build_el: ET.Element | None) -> dict[str, Any]:
             minion_stats[(ms.attrib.get("stat") or "").strip()] = num
     minion_dps = next((minion_stats[k] for k in ("CombinedDPS", "TotalDPS") if minion_stats.get(k, 0) > 0), None)
     if minion_dps is not None and not dps_source:
-        dps, dps_source = minion_dps, "MinionCombinedDPS"
+        dps, dps_source = minion_dps, "MinionDPS"
 
     structured: dict[str, Any] = {
         "offence": {
@@ -1002,7 +1002,7 @@ def _xml_matches_build(xml_text: str, loaded_build: dict[str, Any]) -> bool:
 
     def _key(stats: dict[str, Any]) -> tuple[Any, Any]:
         offence = stats.get("offence") or {}
-        by_minions = before_minions and offence.get("dps_source") == "MinionCombinedDPS"
+        by_minions = before_minions and offence.get("dps_source") == "MinionDPS"
         return (
             0 if by_minions else offence.get("dps"),
             (stats.get("defence") or {}).get("life"),
@@ -1052,7 +1052,7 @@ def add_minion_damage(loaded_build: dict[str, Any]) -> dict[str, Any]:
         now = _parse_pob_player_stats(ET.fromstring(xml_text).find("Build")).get("offence") or {}
     except ET.ParseError:
         return loaded_build
-    if now.get("dps_source") != "MinionCombinedDPS":
+    if now.get("dps_source") != "MinionDPS":
         return loaded_build
     added = {key: now[key] for key in ("dps", "dps_source", "minion_dps")}
     return {**loaded_build, "pob_stats": {**stats, "offence": {**offence, **added}}}

@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import CliModelPicker from "./CliModelPicker";
+import CliUsagePanel from "./CliUsagePanel";
 import OverlaySettingsPanel from "./OverlaySettingsPanel";
 import {
   AppSettings,
@@ -55,6 +56,8 @@ interface SettingsModalProps {
   initialSection?: "ai" | "price" | "general";
   returnLabel?: string;
   onClose: () => void;
+  /** Open at the AI usage panel instead of the top */
+  showUsage?: boolean;
 }
 
 const GAMING_LOCAL_MODELS = [
@@ -63,7 +66,7 @@ const GAMING_LOCAL_MODELS = [
   { id: "qwen2.5-coder:14b", vram: "~9.0 GB", note: "16 GB+ GPUs — deeper reasoning (heavier VRAM)" },
 ];
 
-export default function SettingsModal({ isOpen, initialSection, returnLabel, onClose }: SettingsModalProps) {
+export default function SettingsModal({ isOpen, initialSection, returnLabel, onClose, showUsage = false }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -103,6 +106,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
   }, [isOpen, initialSection, settings]);
 
   const cli = settings?.cli;
+  const cliLabel = (id: string) => cli?.options.find((o) => o.id === id)?.label ?? id;
 
   if (!isOpen) return null;
 
@@ -355,7 +359,7 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                 <CliModelPicker
                   key={id}
                   cli={id}
-                  cliLabel={cli.options.find((o) => o.id === id)?.label ?? id}
+                  cliLabel={cliLabel(id)}
                   selected={cli.models?.[id] ?? ""}
                   disabled={saving}
                   onSelect={(model) => void save(() => setCliModel(id, model))}
@@ -450,6 +454,14 @@ export default function SettingsModal({ isOpen, initialSection, returnLabel, onC
                 </div>
               )}
             </div>
+          )}
+
+          {cli && (
+            <CliUsagePanel
+              clis={[cli.provider, cli.fallback].filter(Boolean).map((id) => ({ id, label: cliLabel(id) }))}
+              labelOf={cliLabel}
+              scrollIntoView={showUsage}
+            />
           )}
 
           {!settings && !error && (

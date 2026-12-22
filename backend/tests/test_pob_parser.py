@@ -299,7 +299,7 @@ def test_minion_damage_is_read_when_the_character_deals_none():
         return parse_pob_xml(xml)["pob_stats"]["offence"]
 
     minions = offence("0")
-    assert (minions["dps"], minions["dps_source"], minions["minion_dps"]) == (122656.55, "MinionCombinedDPS", 122656.55)
+    assert (minions["dps"], minions["dps_source"], minions["minion_dps"]) == (122656.55, "MinionDPS", 122656.55)
     # A character that deals damage keeps its own number as the headline
     own = offence("5000")
     assert (own["dps"], own["dps_source"], own["minion_dps"]) == (5000, "CombinedDPS", 122656.55)
@@ -328,7 +328,7 @@ def test_builds_saved_before_minion_damage_was_read_are_repaired(tmp_path):
     store = SessionStore(tmp_path / "sessions.db")
     session = store.create_session(title="t", loaded_build={**old, "pob_xml_path": str(xml)})
     offence = store.get_session(session["id"], include_build=True)["loaded_build"]["pob_stats"]["offence"]
-    assert (offence["dps"], offence["dps_source"], offence["minion_dps"]) == (122656.55, "MinionCombinedDPS", 122656.55)
+    assert (offence["dps"], offence["dps_source"], offence["minion_dps"]) == (122656.55, "MinionDPS", 122656.55)
 
     # Nothing to read, a build that is up to date, and one with its own damage stay as they are
     for build in (old, {"pob_stats": stats, "pob_xml_path": str(xml)}, {"title": "guide"},

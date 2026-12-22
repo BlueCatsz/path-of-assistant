@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -32,7 +34,7 @@ def settings_client(monkeypatch, tmp_path):
 def test_ui_language_defaults_to_en_persists_and_rejects_invalid(settings_client):
     assert settings_client.get("/api/settings").json()["ui_language"] == "en"
 
-    for lang in ("tr", "de", "fr", "es", "pt", "ru", "ja", "zh-TW", "en"):
+    for lang in ("tr", "de", "fr", "es", "pt", "ru", "ja", "ko", "zh-TW", "en"):
         res = settings_client.put("/api/settings", json={"ui_language": lang})
         assert res.status_code == 200
         assert res.json()["ui_language"] == lang
@@ -94,3 +96,24 @@ def test_gem_localization_table_names_tiers_and_descriptions():
     assert "Hedefe yüklü bir ok" in desc
     assert gt.localize_stat("Cost: 6 Mana") == "Bedel: 6 Mana"
     assert load_gem_table("en") is None
+
+
+def test_korean_ui_table_has_every_english_key_and_placeholder():
+    source = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "i18n.tsx"
+    if not source.is_file():
+        pytest.skip("frontend sources are not in this checkout")
+    text = source.read_text(encoding="utf-8")
+
+    def table(start: str, end: str) -> dict[str, str]:
+        body = text.split(start, 1)[1].split(end, 1)[0]
+        entries = re.findall(r'^\s*"([a-z_.]+)":\s*"((?:[^"\\]|\\.)*)"', body, re.MULTILINE)
+        assert len(entries) == len({key for key, _ in entries}), "duplicate key"
+        return dict(entries)
+
+    en = table("const EN = {", "\n} as const;")
+    ko = table("\n  ko: {", "\n  },")
+    assert len(en) > 100
+    assert ko.keys() == en.keys()
+    for key, value in en.items():
+        assert ko[key].strip(), key
+        assert sorted(re.findall(r"\{\w+\}", ko[key])) == sorted(re.findall(r"\{\w+\}", value)), key

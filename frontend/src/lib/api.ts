@@ -91,6 +91,7 @@ export interface StoredMessage {
   content: string;
   sources: SourceCitation[];
   comparisons?: ChatComparison[];
+  passive_plan?: PassivePlan | null;
   statuses?: string[];
   created_at: number;
 }
@@ -133,12 +134,14 @@ export interface MobalyticsPassives {
   selected_ids: string[];
   /** PoB2 imports: main-tree nodes shared across all weapon sets (allocMode = 0). */
   shared_ids?: string[];
-  /** PoB2 imports: weapon-set-specific nodes keyed by set number ("1", "2", "3"). */
-  weapon_set_nodes?: Record<string, string[]>;
   keystones: { id?: string; name: string; stats: string[] }[];
   notables: { id?: string; name: string; stats: string[] }[];
   /** PoB2 imports: ids of "+5 to any Attribute" nodes by the attribute picked for them. */
   attribute_overrides?: Record<string, string[]>;
+  /** PoB2 imports: passives taken with weapon set points, by set number ("1"-"3"). */
+  weapon_set_nodes?: Record<string, string[]>;
+  /** PoB2 imports: the set whose passives count in `selected_ids`. */
+  active_weapon_set?: number;
   /** PoB2 imports: jewels socketed in the tree. */
   jewels?: (MobalyticsItem & { node_id?: string })[];
 }
@@ -242,6 +245,8 @@ export interface PoBConfigSummary {
 }
 
 export interface MobalyticsBuild {
+  /** PoB2 imports: the stored PoB2 file of this build */
+  pob_xml_path?: string;
   url: string;
   title: string;
   author: string;
@@ -275,7 +280,8 @@ export type StreamEvent =
   | { type: "token"; text: string }
   | { type: "citations"; sources: SourceCitation[] }
   | { type: "comparisons"; comparisons: ChatComparison[] }
-  | { type: "tree_diff"; tree_diff: TreeDiffPayload }
+  /** The assistant used the respec helper for this answer */
+  | { type: "passive_plan"; plan: PassivePlan }
   | { type: "session_updated"; session: SessionSummary }
   /** The assistant equipped the compared item during this turn: the session build changed. */
   | {
@@ -912,7 +918,8 @@ export interface ItemUpgrade {
   res_warnings?: string[];
   advice: { action: "now" | "wait"; level: number; text: string };
   trade_url: string | null;
-  weighted_trade_url?: string | null;
+  /** "pob2_weighted": ranked by PoB2's weights for this build; "mod_filters": the first three mods */
+  trade_link_type?: "pob2_weighted" | "mod_filters" | null;
 }
 
 export interface FindBestLiveItem {
@@ -1067,103 +1074,7 @@ export async function parseMobalyticsHtml(
   );
 }
 
-export interface PassiveRespecNode {
-  id: string;
-  name: string;
-  type: string;
-  alloc_mode: number;
-  alloc_mode_label: string;
-  stats: string[];
-  step?: number;
-}
-
-export interface PassiveRespecStats {
-  dps_stat: string;
-  dps: number;
-  ehp: number;
-  life: number;
-  energy_shield: number;
-  spirit: number;
-  spirit_unreserved: number;
-  fire_res: number;
-  cold_res: number;
-  lightning_res: number;
-  chaos_res: number;
-  str: number;
-  dex: number;
-  int: number;
-}
-
-export interface PassiveRespecOption {
-  target_id: string;
-  target_name: string;
-  target_type: string;
-  guide_aligned: boolean;
-  mode: "respec" | "next";
-  goal: "no_loss" | "dps" | "ehp";
-  follow_guide: boolean;
-  weapon_set: number;
-  weapon_set_label: string;
-  points_refunded: number;
-  points_added: number;
-  net_points: number;
-  dps_pct: number;
-  ehp_pct: number;
-  score: number;
-  remove_ids: string[];
-  add_ids: string[];
-  remove_nodes: PassiveRespecNode[];
-  add_nodes: PassiveRespecNode[];
-  before: PassiveRespecStats;
-  after: PassiveRespecStats;
-  summary: string;
-}
-
-export interface TreeDiffPayload extends PassiveRespecOption {
-  options?: PassiveRespecOption[];
-  /** Custom (AI follow-up) diffs only: false when PoB2 could not score the change. */
-  evaluated?: boolean;
-  /** Custom diffs only: node names the AI mentioned that could not be found or reached. */
-  unresolved?: string[];
-  /** Custom diffs only: allocated nodes a removal would disconnect from the class start. */
-  orphaned_ids?: string[];
-  warnings?: string[];
-}
-
-export interface PassiveRespecPlan {
-  ok: boolean;
-  error?: string;
-  message?: string | null;
-  mode?: "respec" | "next";
-  points?: number;
-  weapon_set?: number;
-  weapon_set_label?: string;
-  calc_weapon_set?: number;
-  goal?: "no_loss" | "dps" | "ehp";
-  follow_guide?: boolean;
-  dps_stat?: string;
-  base?: PassiveRespecStats;
-  evaluated_branches?: number;
-  evaluated_targets?: number;
-  evaluated_swaps?: number;
-  recommendations?: PassiveRespecOption[];
-  tree_diff?: TreeDiffPayload | null;
-}
-
 /** Run headless PoB2 passive tree respec or next-points optimization (0 AI tokens). */
-export async function analyzePassiveRespec(
-  sessionId: string,
-  opts: {
-    mode?: "respec" | "next";
-    points?: number;
-    weapon_set?: number;
-    goal?: "no_loss" | "dps" | "ehp";
-    follow_guide?: boolean;
-  } = {}
-): Promise<PassiveRespecPlan> {
-  return postItemCheck("/api/passive-respec", { session_id: sessionId, ...opts }, "Could not analyze the passive tree");
-}
-
 /** Direct deterministic PoB2 Trader live listing search & comparison (0 LLM tokens). */
 export async function findBestLiveUpgrade(
   sessionId: string,
@@ -1193,6 +1104,63 @@ export async function generatePobTradeQuery(
   }
 ): Promise<PobTradeQueryResult> {
   return postItemCheck("/api/pob-trade-query", { session_id: sessionId, ...opts }, "Could not build the PoB2 trade query");
+}
+
+export type RespecGoal = "no_loss" | "dps" | "ehp";
+export type RespecMode = "next" | "respec";
+
+export interface PassivePlanNode {
+  id: string;
+  name: string;
+  type: string;
+  /** 0: shared by all weapon sets */
+  weapon_set: number;
+  /** 1, 2, 3...: the order to do it in the game */
+  step: number;
+  stats: string[];
+  attribute?: string;
+  /** PoB2 shows no change without it */
+  no_effect?: boolean;
+  /** Its stat lines that PoB2 cannot calculate */
+  not_calculated?: string[];
+}
+
+/** Passives to refund and to take, calculated by PoB2. */
+export interface PassivePlan {
+  ok: true;
+  goal: RespecGoal;
+  mode: RespecMode;
+  points: number;
+  active_weapon_set: number;
+  build_id: string;
+  dps_stat: string;
+  main_skill: string | null;
+  remove: PassivePlanNode[];
+  add: PassivePlanNode[];
+  points_left: number;
+  before: { dps: number; ehp: number };
+  after: { dps: number; ehp: number };
+  dps_pct: number;
+  ehp_pct: number;
+  /** Every other stat that changes, what gets worse first */
+  changes: { label: string; before: number; after: number; percent: boolean; better: boolean }[];
+  other_sets: { weapon_set: number; before: { dps: number; ehp: number }; after: { dps: number; ehp: number } }[];
+  kept_not_calculated: string[];
+  search_complete: boolean;
+}
+
+export type PassiveRespecResult = PassivePlan | { ok: false; error: string; message: string };
+
+export interface PassiveRespecOptions {
+  goal: RespecGoal;
+  mode: RespecMode;
+  points: number;
+  /** 0: shared passives only, 1-3: that set only, null: what the mode allows */
+  weapon_set: number | null;
+}
+
+export async function findPassivePlan(sessionId: string, options: PassiveRespecOptions): Promise<PassiveRespecResult> {
+  return postItemCheck("/api/passive-respec", { session_id: sessionId, ...options });
 }
 
 /** What a build guide file asks for in one slot, checked against the equipped item. */

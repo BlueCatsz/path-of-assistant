@@ -32,6 +32,7 @@ from app.item_parser import (
     split_typed_text,
 )
 from app.item_translate import english_text_for_metrics, translate_item_offline
+from app.passive_respec import MAX_POINTS, take_chat_result
 from app.passive_tree import get_passive_tree
 from app.pob_parser import passives_in_use, weapon_set_node_ids
 from app.sessions import session_store
@@ -93,18 +94,11 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
    - `skills --name "<name>"` → `poe2wiki.net` Cargo structured skill DB (active skills only, it finds no support gems).
    - `gems [--name "<name>"] [--for-skill "<skill gem>"] [--query "<words>"] [--type support|skill|all]` → Every skill and support gem of the game with its exact effect, from the installed Path of Building 2. Use `--for-skill` for "which supports fit / are better for this skill": it lists only supports that can go on it, and recommend only from that list. The player's unsocketed gems are not known: say which ones to look for.
    - `pob-build --id <PoB2 build id> [--section Items|Skills|Tree|Config|Build]` → The raw PoB2 file of the loaded build, only for something the build context does not show.
-   - `pob-trade-query --id <PoB2 build id> --slot "<slot>" --weights "TotalDPS:1.0[,TotalEHP:0.4,...]" [--max-price N --currency divine|exalted|chaos] [--require-stat "<mod>"]` → Runs PoB2's **REAL** `TradeQueryGenerator` headlessly (explicit/enchant/implicit/rune stat weights trimmed to keep the link short, baseline `minWeight` cutoff, `securable` instant-buyout `H4sI...` URL, and AUTOMATIC Spirit/Resistance floor protection derived from the build so replacements never drop Spirit or break caps!). Twin stat IDs like `# to Spirit` are grouped safely automatically. Whenever returning this link or a `weighted_trade_url`, remind the user in one short line to log in on the trade site first (it refuses Weighted Sum searches otherwise), then click **`Sum` ↓** at the bottom. `direct_trade_url` and `live_search_url` need neither.
-   - `pob-respec --id <PoB2 build id> [--mode respec|next] [--points 5] [--weapon-set 0|1|2] [--goal no_loss|dps|ehp] [--free-optimize]` → Exact headless PoB2 passive tree respec & next-points calculator respecting Shared / Weapon Set 1 / Weapon Set 2, tree connectivity (`node.depends`), Spirit/Res/Attribute safety rails, and guide locks. When a `Passive Tree Respec Plan` is precomputed in context, the UI ALREADY renders a **"Show Respec on Tree"** Red/Green interactive diagram button — explain the exact removals/additions, Weapon Set labels, and Before → After PoB2 stats concisely.
-   - **Custom Red/Green Passive Tree Marking (ANY turn/follow-up):** When recommending specific nodes to add, remove, or swap, append at the end:
-     ````
-     ```tree_diff
-     {{"remove": ["Node"], "add": ["Target"], "weapon_set": 0, "summary": "Goal"}}
-     ```
-     ````
-     (`weapon_set`: `0`=Shared, `1`/`2`=Set 1/2; repeat duplicate names per removal). The app auto-paths, computes PoB2 stats, hides the block, and adds the **Show Respec on Tree** button. NEVER say you cannot mark custom nodes on the app's Passive Tree.
+   - `pob-trade-query --id <PoB2 build id> --slot "<slot>" --weights "TotalDPS:1.0[,TotalEHP:0.4,...]" [--max-price N --currency divine|exalted|chaos] [--require-stat "<mod>"]` → Runs PoB2's **REAL** `TradeQueryGenerator` headlessly (explicit/enchant/implicit/rune stat weights trimmed to keep the link short, baseline `minWeight` cutoff, `securable` instant-buyout `H4sI...` URL, and AUTOMATIC Spirit/Resistance floor protection derived from the build so replacements never drop Spirit or break caps!). Prefer it to `trade-link --id` for a slot of the loaded build when that protection or the user's own priorities matter. Twin stat IDs like `# to Spirit` are grouped safely automatically. Whenever returning this link or a `weighted_trade_url`, remind the user in one short line to log in on the trade site first (it refuses Weighted Sum searches otherwise), then click **`Sum` ↓** at the bottom. `direct_trade_url` and `live_search_url` need neither.
    - `pob-upgrades --id <PoB2 build id> [--slot <slot>] [--max-price N --currency exalted|divine|chaos] [--limit 3]` → Headless PoB2 what-if upgrade finder returning exact DPS/EHP/res gains + cap warnings (call ONCE first to see WHICH slots improve most).
    - `pob-find-best --id <PoB2 build id> --total-budget N --currency divine|exalted|chaos [--slot "<slot>"] [--weights "..."] [--require-stat "<mod>"] [--max-per-item M]` → Opt-in (requires Live price check ON in Settings): uses PoB2's real `TradeQueryGenerator` + automatic Spirit/Res protection, fetches up to 20 real `securable` instant-buyout listings capped at ~40% of total budget per slot, runs EACH listing through PoB2 and returns the **#1 winning item** (biggest gain that breaks no Spirit/Res/Attribute, or null) with compact 1-item `H4sI...` buy link + whisper + `live_search_url` (the search it checked). In `runner_ups`, `best_value` marks the most gain per currency; name what a `has_break` item breaks. For gear upgrade questions, keep tool calls tight (2–3 calls max: `pob-upgrades` once, then `pob-find-best` or `pob-trade-query` for the top 1–2 slots — do NOT call `read_file` or passive searches unless asked). When a user states a **total** budget (e.g. `22 div`), NEVER splurge it all on 1 item. If inviting the user to paste items from the trade site (Ctrl+C / Copy Item), always remind them to include each item's **price** (e.g. `4 div`) because Copy Item omits price — otherwise you cannot compare value per divine.
    - `trade-link [--category "Two-Handed Sword"] [--rarity rare] [--name "<unique or base>"] [--stat "+80 to maximum Life" ...] [--min-pdps 450] [--max-level <char level>] [--max-price 5 --currency exalted]` → Ready-to-open `pathofexile.com/trade2` search URL with filters applied (mod text is resolved to official trade stat IDs; prefix `pseudo:` for totals like `--stat "pseudo:total maximum Life 60"`). Whenever you recommend buying or upgrading an item, include the returned `url` as a Markdown link. Copy that `url` value character for character from the tool's JSON output: never retype, shorten, decode, re-encode or edit any part of it (not the league, not the `q=` query, not a price or a sort), and never build one from memory or from an earlier link. To change a search in any way, run the tool again with different filters and use the new `url`. Give exactly ONE link per search you ran; if a link you wrote looks wrong, do not write a corrected one by hand, run the tool again. NEVER hand-write trade URLs or stat IDs.
+   - `trade-link --id <PoB2 build id> --slot "<PoB2 slot, e.g. Ring 1, Weapon 2, Boots>" [--max-price 5 --currency exalted]` → PoB2-weighted search: use it when the user wants a better item for a slot of the loaded build and names no mods. PoB2 weighs every mod by how much it improves THIS build and the site ranks items by the sum. `link_type: pob2_weighted` → say the link is PoB2-weighted, name the top 3-4 `weights` in plain words, and that clicking "Sum" on the site sorts by it. `link_type: mod_filters` or `error: weighted_unavailable` → tell the user in one line why it is not weighted (`weighted_unavailable.message`) and use an ordinary `trade-link` with `--category` and `--stat`.
    - When a trade tool returns `warnings`, pass each of its `warnings` on to the user in one line (for example that a mod was matched only approximately, not by its exact stat text). Do not add filters the user did not ask for (no rarity, level or price they did not mention); if you do add a sensible default, say so in one line.
    - `trade-price <same filters as trade-link>` → Live price check on the trade site (opt-in, off by default): `summary`, `cheapest_price` (the cheapest listing, in its own currency), `price` (median asking price among the ~20 cheapest listings; not a market price), `reliability`, `cheapest` listings and the same `url`. Use it when the user asks what something costs or is worth. If it returns `error: price_check_disabled`, the user has not turned the feature on: do NOT call it again and do NOT state or guess a price; tell the user in their language that the live price check is off, that it uses the trade site's undocumented API, is not approved by Grinding Gear Games and is at the user's own risk, and that they can turn it on themselves with the "Live price check" switch in the app's Settings (the choice is saved). That switch is the only way you mention: say nothing about configuration files or environment variables even though the tool's `message` lists them, and do NOT offer to turn it on or to change any file or setting yourself. Then run `trade-link` with the same filters and give that `url` so they can look at the prices themselves. When it does return a price, mention its `disclosure` once per conversation, and pass on the caveats in `summary` whenever `reliability.low_confidence`, `reliability.partial` or `reliability.mixed_currency` is true. If it returns `error: rate_limited`, tell the user its `message` ("try again in N seconds/minutes") and give the `url`; do NOT call it again in this turn. If it returns `error: fuzzy_filters`, a mod was only matched approximately: call it once more with the exact mod text from its `fuzzy` list if one clearly is what the user meant, otherwise ask the user which mod they mean; never give a price for a near match. For `unknown_league` use one of its `valid_leagues` (or drop `--league`); for `no_filters` ask what item to price. For any other `error` (`network_error`, `trade_site_blocked`, `unexpected_response`, `trade_http_error`, `state_unavailable`, `busy`, `trade_data_unavailable`) relay its `message`, give the `url` if present, and do NOT retry in this turn. If it returns `error: unresolved_filters`, correct the listed filters (English names / mod text) and call it once more. If the retry still returns `unresolved_filters`, do NOT give or guess a price: tell the user, in their language, which filter could not be found, suggest writing the item/mod name in English or pasting the item copied with Ctrl+C in game, and give the returned `url` as a search without that filter.
    - Both trade tools leave a filter they cannot match OUT of the search and list it in `unresolved`; mod text that could mean several stats also comes back in `stat_candidates`. When a result has `stat_candidates`, run the tool once more with `--stat` set to the exact `text` of the candidate the user meant, its `#` replaced by the wanted number and its `type` as prefix when it is not explicit (`--stat "implicit:+30 to maximum Life"`, `--stat "rune:+12% to Fire Resistance"`); ask the user only if two candidates are equally plausible. Never present a link as complete while its `unresolved` is non-empty: say which filter was left out.
@@ -153,32 +147,60 @@ _RESET_IN_RE = re.compile(
 )
 DEFAULT_QUOTA_COOLDOWN_S = 30 * 60
 MAX_QUOTA_COOLDOWN_S = 7 * 24 * 3600
-# (provider, model) -> time.monotonic() deadline; only consulted when a fallback CLI is configured
-_quota_cooldowns: dict[tuple[str, str], float] = {}
+# (provider, model) -> (time.monotonic() deadline, whether the CLI itself gave the reset time).
+# Turns only consult it when a fallback CLI is configured; the Settings dialog always shows it.
+_quota_cooldowns: dict[tuple[str, str], tuple[float, bool]] = {}
 
 
 def _is_quota_error(message: str | None) -> bool:
     return bool(message and _QUOTA_ERROR_RE.search(message))
 
 
-def _quota_cooldown_seconds(message: str | None) -> float:
-    """Use the CLI's own "Resets in 62h52m14s" hint when present, else a short default."""
+def _reset_hint_seconds(message: str | None) -> float | None:
+    """The CLI's own "Resets in 62h52m14s" hint, when the error has one."""
     m = _RESET_IN_RE.search(message or "")
     if m and any(m.groups()):
         h, mi, sec = (int(x or 0) for x in m.groups())
         total = h * 3600 + mi * 60 + sec
         if total > 0:
             return float(min(total, MAX_QUOTA_COOLDOWN_S))
-    return float(DEFAULT_QUOTA_COOLDOWN_S)
+    return None
+
+
+def _quota_cooldown_seconds(message: str | None) -> float:
+    """Use the CLI's reset hint when present, else a short default."""
+    return _reset_hint_seconds(message) or float(DEFAULT_QUOTA_COOLDOWN_S)
 
 
 def _mark_quota_cooldown(provider: str, model: str, message: str | None) -> None:
-    _quota_cooldowns[(provider, model or "")] = time.monotonic() + _quota_cooldown_seconds(message)
+    _quota_cooldowns[(provider, model or "")] = (
+        time.monotonic() + _quota_cooldown_seconds(message),
+        _reset_hint_seconds(message) is not None,
+    )
 
 
 def _quota_cooldown_left(provider: str, model: str) -> float:
-    deadline = _quota_cooldowns.get((provider, model or ""), 0.0)
+    deadline, _exact = _quota_cooldowns.get((provider, model or ""), (0.0, False))
     return max(0.0, deadline - time.monotonic())
+
+
+def active_quota_cooldowns() -> list[dict[str, Any]]:
+    """Models whose last request hit a quota that has not reset yet, soonest reset first."""
+    active = [
+        {"provider": provider, "model": model, "seconds_left": round(left), "estimated": not exact}
+        for (provider, model), (_deadline, exact) in list(_quota_cooldowns.items())
+        if (left := _quota_cooldown_left(provider, model)) > 0
+    ]
+    return sorted(active, key=lambda c: c["seconds_left"])
+
+
+def _note_answered_request(provider: str, model: str) -> None:
+    """Count an answered request for the usage panel; the model evidently has quota again."""
+    _quota_cooldowns.pop((provider, model or ""), None)
+    try:
+        session_store.record_cli_request(provider, model or "")
+    except Exception:  # statistics must never cost the user their answer
+        logger.warning("Could not record CLI usage", exc_info=True)
 
 
 def _format_duration(seconds: float) -> str:
@@ -523,7 +545,7 @@ def _format_pob_calculated_stats(
         off_parts: list[str] = []
         if off.get("dps") is not None:
             src = f" ({off['dps_source']})" if off.get("dps_source") else ""
-            if off.get("dps_source") == "MinionCombinedDPS":
+            if off.get("dps_source") == "MinionDPS":
                 src = " (dealt by minions: the character itself does no damage)"
             off_parts.append(f"DPS: {off['dps']:,.1f}{src}" if isinstance(off["dps"], float) else f"DPS: {off['dps']:,}{src}")
         if off.get("speed") is not None:
@@ -1206,6 +1228,8 @@ def _describe_agy_tool(tool_name: str, params: dict[str, Any]) -> str:
         cmd = str(params.get("CommandLine") or params.get("command") or "")
         if "equip-compared" in cmd:
             return "Equipping the compared item in the session build..."
+        if "passive-respec" in cmd:
+            return "Trying passives in Path of Building 2..."
         if "tree-path" in cmd:
             return "Calculating passive tree path & point cost..."
         if "tree-search" in cmd or "tree-nearby" in cmd:
@@ -1238,7 +1262,8 @@ def _trade_url_is_tool_shaped(url: str) -> bool:
     """Whether a trade link can be one the `trade-link` tool returned.
 
     The tool always emits ``?q=`` + percent-encoded JSON of exactly
-    ``{"query": {...}, "sort": {"price": "asc"}}``. A link the model retyped tends to break that
+    ``{"query": {...}, "sort": {"price": "asc"}}`` (``{"statgroup.0": "desc"}`` for a PoB2-weighted
+    search). A link the model retyped tends to break that
     (unencoded JSON, a filter moved into ``sort``, extra keys). A link without ``q`` (a league page
     or a saved-search id) cannot be judged and is left alone.
     """
@@ -1253,7 +1278,7 @@ def _trade_url_is_tool_shaped(url: str) -> bool:
         isinstance(payload, dict)
         and set(payload) == {"query", "sort"}
         and isinstance(payload["query"], dict)
-        and payload["sort"] == {"price": "asc"}
+        and payload["sort"] in ({"price": "asc"}, {"statgroup.0": "desc"})
     )
 
 
@@ -1343,6 +1368,8 @@ _SPANISH_WORDS_RE = re.compile(
 # CJK Unified Ideographs without Japanese Kana reliably indicates Chinese; Kana indicates Japanese.
 _CJK_CHARS_RE = re.compile(r"[\u4e00-\u9fff]")
 _KANA_CHARS_RE = re.compile(r"[\u3040-\u30ff]")
+# Hangul syllables, plus single letters ('ㅇㅇ', 'ㅋㅋ') and the decomposed form macOS produces
+_HANGUL_CHARS_RE = re.compile(r"[\uac00-\ud7a3\u3131-\u318e\u1100-\u11ff]")
 _PORTUGUESE_CHARS_RE = re.compile(r"[ãõÃÕ]")
 _PORTUGUESE_WORDS_RE = re.compile(
     r"\b(ol[aá]|obrigado|obrigada|voc[eê]|quais|preciso|quero|posso|tenho|melhor|dano|"
@@ -1362,6 +1389,10 @@ _FRENCH_WORDS_RE = re.compile(
 
 def _looks_japanese(text: str) -> bool:
     return bool(_KANA_CHARS_RE.search(text or ""))
+
+
+def _looks_korean(text: str) -> bool:
+    return bool(_HANGUL_CHARS_RE.search(text or ""))
 
 
 def _looks_chinese(text: str) -> bool:
@@ -1401,6 +1432,11 @@ def _language_directive(latest_user_text: str) -> str:
             "IMPORTANT: The user wrote in Japanese. Write your entire answer in Japanese. "
             "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
         )
+    if _looks_korean(latest_user_text):
+        return (
+            "IMPORTANT: The user wrote in Korean. Write your entire answer in Korean. "
+            "Keep official PoE 2 item, skill, ascendancy, passive node and league names in English."
+        )
     if _looks_chinese(latest_user_text):
         return (
             "IMPORTANT: The user wrote in Chinese. Write your entire answer in Chinese "
@@ -1438,6 +1474,7 @@ Use the provided native function tools directly (do NOT output shell commands or
 - `poe2_wiki_search`, `poe2_wiki_page`, `poe2_query_items`, `poe2_query_skills`: official `poe2wiki.net` MediaWiki & Cargo data.
 - `poe2_search_gems`: skill & support gems from the user's installed PoB2 (use `for_skill` to list only legal supports).
 - `poe2_pob_build_section`: raw section (`Items`, `Skills`, `Tree`, `Config`, `Build`, `Notes`) from the loaded build's `PoB2 build id`.
+- `poe2_passive_respec`: next passive points or a respec, measured in PoB2. Report only its passives and numbers; the app shows the plan on the tree.
 - `poe2_pob_upgrades`: headless PoB2 what-if upgrade finder + budget-capped `trade2` links (use when asked for gear upgrades).
 - `poe2_list_local_pob_builds`, `poe2_read_local_pob_build`: browse and read saved local PoB2 XML builds on this PC (newest first) even if none is loaded in chat yet.
 - `poe2_trade_search_link`: build exact `pathofexile.com/trade2` search URLs using official stat IDs. Copy returned `url` verbatim; never hand-write trade URLs or stat IDs. Never present a link as complete if `unresolved` is non-empty.
@@ -3024,6 +3061,7 @@ async def _stream_cli_attempt(
             state["response"] = full_resp_text
             state["usage"] = ev.get("usage") or {}
             state["tool_calls"] = ev.get("tool_calls") or []
+            _note_answered_request(provider, model)
             if not ev.get("streamed_any_delta") and full_resp_text:
                 collected_tokens.append(full_resp_text)
                 yield {"type": "token", "text": full_resp_text}
@@ -3402,6 +3440,31 @@ def _equip_tool_wanted(session_id: str | None, latest_user_text: str) -> bool:
         return False
 
 
+def _format_respec_tool_block(session_id: str, api_base_url: str | None) -> str:
+    """Prompt block for the passive respec tool, given with every loaded PoB2 build. The model decides, in any language."""
+    command = f"{_python_for_shell()} scripts/poe2_tool.py passive-respec --session {session_id}"
+    if api_base_url:
+        command += f" --api {api_base_url}"
+    return (
+        "### PASSIVE RESPEC TOOL (measured by the user's Path of Building 2)\n"
+        "Use it when the user asks where their next passive points should go for damage or survival, which passives are "
+        "wasted or can be refunded, or how to respec. Not for questions about one named passive or a path to it, and "
+        "do not mention it otherwise. Run once per goal (it can take around 20 seconds):\n"
+        f"`{command} --goal <no_loss|dps|ehp> --mode <next|respec> --points <1-{MAX_POINTS}>`\n"
+        "- `next` spends N new points; `respec` refunds up to N passives and spends those points again. `no_loss`: "
+        "neither DPS nor EHP may fall. Take N from the user's message, else 5. Add `--weapon-set 1` (2, 3) only for "
+        "weapon set points.\n"
+        "- Report only passives and numbers from the result: `remove`, `add` (in that order), DPS and EHP before and "
+        "after, and what gets lower in `changes`. Say \"no DPS/EHP loss\", never that a passive is free or useless, and "
+        "that this is the best result found, not a guaranteed optimum. Pass on `no_effect` (PoB2 sees no change, often "
+        "because a condition is off in its Config) and `not_calculated`.\n"
+        "- The app shows the last result with your answer, with a button that opens it on the passive tree. Do not draw "
+        "the tree or list node ids.\n"
+        "- `ok: false`: relay `message` in the user's language and do not invent numbers.\n"
+        f"- {_NO_WORKING_NOTES}"
+    )
+
+
 def _format_equip_tool_block(session_id: str, api_base_url: str | None) -> str:
     """Prompt block for the one tool that changes the session build (see /api/overlay/equip-last-compared)."""
     command = f"{_python_for_shell()} scripts/poe2_tool.py equip-compared --session {session_id}"
@@ -3567,36 +3630,6 @@ async def _answer_chat_turn(
                 )
             )
 
-    # Pre-compute exact PoB2 passive respec / next-points plan + visual Red/Green tree_diff event
-    if loaded_build and isinstance(loaded_build, dict):
-        from app.passive_respec import analyze_passive_respec, detect_respec_intent, format_respec_for_prompt
-
-        respec_intent = detect_respec_intent(latest_user_text)
-        if respec_intent:
-            xml_path = _snapshot_path(loaded_build.get("pob_xml_path"))
-            if xml_path is None and active_session:
-                stored_build = session_store.get_session(session_id, include_messages=False, include_build=True) if session_id else None
-                xml_path = _snapshot_path(((stored_build or {}).get("loaded_build") or {}).get("pob_xml_path"))
-            if xml_path is not None:
-                yield {"type": "status", "tool": "pob2", "label": "Calculating exact passive tree respec options in PoB2..."}
-                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-                respec_guide = session_store.get_guide(active_session) if active_session else None
-                plan = await asyncio.to_thread(
-                    analyze_passive_respec,
-                    build_xml,
-                    mode=respec_intent["mode"],
-                    points=respec_intent["points"],
-                    weapon_set=respec_intent["weapon_set"],
-                    goal=respec_intent["goal"],
-                    follow_guide=respec_intent["follow_guide"],
-                    loaded_build=loaded_build,
-                    guide=respec_guide,
-                )
-                if plan.get("ok"):
-                    if plan.get("tree_diff"):
-                        yield {"type": "tree_diff", "tree_diff": plan["tree_diff"]}
-                    precomputed_blocks.append(format_respec_for_prompt(plan))
-
     parsed_items: list[dict[str, Any]] = []
     if is_poe_item_text(latest_user_text):
         parsed_items.extend(_parse_items_for_chat(latest_user_text))
@@ -3691,6 +3724,14 @@ async def _answer_chat_turn(
     if equip_tool_offered and session_id:
         precomputed_blocks.append(_format_equip_tool_block(session_id, api_base_url))
         build_marker_before = _session_build_marker(session_id)
+
+    respec_tool_offered = bool(active_session and session_id and (loaded_build or {}).get("pob_xml_path"))
+    if respec_tool_offered:
+        # The local provider has no shell: it calls its own poe2_passive_respec tool, which stores by build id
+        respec_result_key = Path(str(loaded_build["pob_xml_path"])).stem if provider == "ollama" else session_id
+        if provider != "ollama":
+            precomputed_blocks.append(_format_respec_tool_block(session_id, api_base_url))
+        take_chat_result(respec_result_key)  # left over from an answer that was stopped
 
     upload_dir: Path | None = None
     saved_image_paths: list[str] = []
@@ -3967,37 +4008,6 @@ async def _answer_chat_turn(
 
     sources = _dedupe_sources(sources)
     final_answer = "".join(collected_tokens).strip()
-
-    # If the assistant emitted a ```tree_diff JSON directive on any turn (including follow-ups),
-    # resolve it deterministically against the local tree + PoB2 and stream a live Red/Green diagram.
-    if loaded_build and final_answer:
-        from app.passive_respec import build_custom_tree_diff, extract_tree_diff_directive
-
-        cleaned_answer, tree_directive = extract_tree_diff_directive(final_answer)
-        if tree_directive is not None:
-            eval_xml: str | None = None
-            eval_xml_path = _snapshot_path(loaded_build.get("pob_xml_path"))
-            if eval_xml_path is None and active_session and session_id:
-                stored_for_diff = session_store.get_session(session_id, include_messages=False, include_build=True)
-                eval_xml_path = _snapshot_path(((stored_for_diff or {}).get("loaded_build") or {}).get("pob_xml_path"))
-            if eval_xml_path is not None:
-                eval_xml = eval_xml_path.read_text(encoding="utf-8", errors="replace")
-            try:
-                custom_diff = await asyncio.to_thread(
-                    build_custom_tree_diff,
-                    tree_directive,
-                    loaded_build=loaded_build,
-                    build_xml=eval_xml,
-                )
-            except Exception as exc:  # noqa: BLE001 - the answer is already streamed; never fail the turn here
-                logger.warning("Could not resolve tree_diff directive: %s", exc)
-                custom_diff = None
-            if custom_diff:
-                yield {"type": "tree_diff", "tree_diff": custom_diff}
-            # The UI already hides the directive; never persist the raw JSON block either, or it is
-            # replayed to the model as history on the next turn (even when nothing resolved).
-            final_answer = cleaned_answer
-
     if trace_enabled:
         debug_trace.record_turn(
             {
@@ -4021,6 +4031,9 @@ async def _answer_chat_turn(
                 "duration_ms": debug_trace.elapsed_ms(trace_timer),
             }
         )
+    passive_plan = take_chat_result(respec_result_key) if respec_tool_offered else None
+    if passive_plan and not (passive_plan["remove"] or passive_plan["add"]):
+        passive_plan = None
     if session_id and active_session and final_answer:
         session_store.append_message(
             session_id,
@@ -4029,7 +4042,10 @@ async def _answer_chat_turn(
             sources=sources,
             comparisons=_cards_to_store(comparison_cards),
             statuses=statuses,
+            passive_plan=passive_plan,
         )
+    if passive_plan:
+        yield {"type": "passive_plan", "plan": passive_plan}
 
     # The agent equipped the compared item during this turn: hand the updated build to the UI
     if equip_tool_offered and session_id and _session_build_marker(session_id) != build_marker_before:

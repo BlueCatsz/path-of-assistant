@@ -23,6 +23,7 @@ import httpx
 from app.passive_tree import get_passive_tree
 from app.pob_details import build_section
 from app.pob_gems import search_gems
+from app.passive_respec import GOALS, MAX_POINTS, MODES, passive_respec, remember_for_chat
 from app.tools import trade_price
 from app.tools.trade import build_trade_search_link
 from app.tools.wiki import (
@@ -428,6 +429,23 @@ def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict
         {
             "type": "function",
             "function": {
+                "name": "poe2_passive_respec",
+                "description": "Which passives to take next, or to refund and spend again, measured in PoB2 (about 20 seconds).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "build_id": {"type": "string", "description": "PoB2 build id from build context."},
+                        "mode": {"type": "string", "enum": list(MODES), "description": "next: spend new points."},
+                        "goal": {"type": "string", "enum": list(GOALS)},
+                        "points": {"type": "integer", "minimum": 1, "maximum": MAX_POINTS},
+                    },
+                    "required": ["build_id"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "poe2_pob_upgrades",
                 "description": (
                     "Run headless PoB2 what-if calculations to find the best item upgrades and build "
@@ -593,6 +611,26 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
                 ],
                 "keystones": [k.get("name") for k in ((variant.get("passives") or {}).get("keystones") or [])],
             }
+        if name == "poe2_passive_respec":
+            from app.pob_details import stored_build_xml
+            from app.pob_engine import pob_engine
+
+            bid = str(args.get("build_id") or "").strip().lower()
+            build_xml, error = stored_build_xml(bid)
+            if error:
+                return error
+            result = await asyncio.to_thread(
+                passive_respec,
+                build_xml,
+                pob_engine,
+                goal=args.get("goal") if args.get("goal") in GOALS else "no_loss",
+                mode=args.get("mode") if args.get("mode") in MODES else "respec",
+                points=max(1, min(int(args.get("points") or 5), MAX_POINTS)),
+            )
+            if result["ok"]:
+                result["build_id"] = bid
+                remember_for_chat(bid, result)
+            return result
         if name == "poe2_pob_upgrades":
             import functools
             import re as _re

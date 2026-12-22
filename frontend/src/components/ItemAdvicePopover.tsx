@@ -16,6 +16,7 @@ import {
   openTradeLink,
 } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
+import { useI18n } from "@/lib/i18n";
 import { CARD_MARGIN, CARD_WIDTH, cardLeft, ratingColors } from "./ItemHoverCard";
 
 const BUDGET_STORAGE_KEY = "poa_upgrade_budget";
@@ -136,7 +137,8 @@ function RatingBreakdownCard({ rating }: { rating: ItemRating }) {
 }
 
 function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) {
-  const bestUrl = upgrade.weighted_trade_url || upgrade.trade_url;
+  const { t } = useI18n();
+  const linkKind = t(upgrade.trade_link_type === "pob2_weighted" ? "trade.pob2_weighted" : "trade.by_mods");
   return (
     <Card title="Replace it with" tone="border-[#3f6b47]">
       <div className="mb-0.5 text-xs text-[#a5928c]">
@@ -174,14 +176,14 @@ function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) 
         })}
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-        {bestUrl && (
+        {upgrade.trade_url && (
           <a
-            href={bestUrl}
-            onClick={(e) => void openTradeLink(e, bestUrl)}
+            href={upgrade.trade_url}
+            onClick={(e) => void openTradeLink(e, upgrade.trade_url ?? undefined)}
             target="_blank"
             rel="noopener noreferrer"
-            title="Opens the official trade site with weighted PoB2 filters"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#6b5230] px-2.5 py-1 font-medium text-[#ecc987] transition hover:border-[#dfba78]"
+            title={linkKind}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#6b5230] px-3 py-1.5 font-medium text-[#ecc987] transition hover:border-[#dfba78]"
           >
             Find {noun === "gloves" || noun === "boots" || noun === "body armour" ? "better" : "a better"} {noun}
             <ExternalLink className="h-3 w-3" />
@@ -194,7 +196,8 @@ function ReplaceCard({ upgrade, noun }: { upgrade: ItemUpgrade; noun: string }) 
           {upgrade.advice.action === "wait" ? `Better to wait for level ${upgrade.advice.level}` : "Worth buying now"}
         </span>
       </div>
-      {upgrade.advice.action === "wait" && <div className="mt-1.5 text-[11px] text-[#a5928c]">{upgrade.advice.text}</div>}
+      {upgrade.trade_url && <div className="mt-1.5 text-xs text-[#a5928c]">{linkKind}</div>}
+      {upgrade.advice.action === "wait" && <div className="mt-1.5 text-xs text-[#a5928c]">{upgrade.advice.text}</div>}
     </Card>
   );
 }

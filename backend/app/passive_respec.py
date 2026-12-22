@@ -1,650 +1,697 @@
-"""Deterministic PoB2 passive tree respec & next-points optimizer service.
+"""Which passives to take next, and which to refund, measured with the user's own PoB2.
 
-Wraps the headless LuaJIT ``poa_passive_respec`` evaluator with:
-- Guide guardrail alignment (locks guide keystones/notables & prioritizes missing targets when enabled)
-- Human-readable Weapon Set labels (Shared / Weapon Set 1 / Weapon Set 2)
-- Exact node stats from the local PoE 2 passive tree JSON
-- Compact ``tree_diff`` payload shared by both the chat SSE stream and the in-app Red/Green canvas
-- Lightweight intent detection for chat questions about respeccing or spending next passive points
+``find_plan`` searches; PoB2 calculates every number (``pob_engine.try_tree``). The plan it returns was
+then put into a copy of the build and calculated again from scratch (``pob_engine.apply_tree``), and
+only those numbers are reported. The search is a bounded greedy one: it returns the best plan it
+found, which need not be the best one there is.
+
+Weapon sets follow PoB2's ``CanPathThroughAllocMode``: a shared passive needs a path of shared
+passives, one of a weapon set may also use its own set's. Only shared passives and those of the set
+PoB2 calculates with are changed, and a refunded point is only spent again in the pool it came from.
 """
 
 from __future__ import annotations
 
-import json
-import re
+import math
+import time
+from collections import deque
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from typing import Any
 
-from app.passive_tree import get_passive_tree
-from app.pob_engine import pob_engine
+from app.item_compare import character_unavailable
 
-_ALLOC_MODE_LABELS = {
-    0: "Shared",
-    1: "Weapon Set 1",
-    2: "Weapon Set 2",
-}
+GOALS = ("no_loss", "dps", "ehp")
+MODES = ("next", "respec")
+MAX_POINTS = 15
+SHARED = 0
 
-_RESPEC_WORDS_RE = re.compile(
-    r"\b(respec|re-?spec|reallocate|refund|unspec|swap\s+(?:my\s+)?passives?|rework\s+(?:my\s+)?tree|"
-    r"optimize\s+(?:my\s+)?(?:passive\s+)?tree|fix\s+(?:my\s+)?(?:passive\s+)?tree|"
-    r"change\s+(?:my\s+)?(?:passive\s+)?tree)\b",
-    re.I,
-)
-_NEXT_POINTS_RE = re.compile(
-    r"\b(next\s+(?:few|couple(?:\s+of)?|\d+)\s+(?:passive\s+)?points?|"
-    r"where\s+(?:should|do)\s+i\s+put\s+(?:my\s+)?(?:next\s+)?(?:\d+\s+|few\s+|couple(?:\s+of)?\s+)?points?|"
-    r"what\s+should\s+i\s+(?:put\s+my\s+points|spec|level)\s+into|"
-    r"spend\s+(?:my\s+)?(?:next\s+)?(?:\d+\s+)?(?:passive\s+)?points?)\b",
-    re.I,
-)
-_POINT_COUNT_RE = re.compile(r"\b(\d{1,2})\s*(?:passive\s+)?(?:points?|pts?)\b", re.I)
-_WS_RE = re.compile(r"\bweapon\s*set\s*(1|2)\b", re.I)
-_IGNORE_GUIDE_RE = re.compile(
-    r"\b(ignore\s+(?:the\s+)?guide|without\s+(?:the\s+)?guide|no\s+guardrails?|free\s+optimi[sz]e|off[- ]guide)\b",
-    re.I,
-)
-_GOAL_DPS_RE = re.compile(r"\b(max\s+dps|more\s+dps|dps\s+focus|pure\s+dps|more\s+damage)\b", re.I)
-_GOAL_EHP_RE = re.compile(r"\b(max\s+ehp|tankier|more\s+ehp|survivability|defence\s+focus|defense\s+focus)\b", re.I)
+SEARCH_SECONDS = 15.0
+MAX_EVALUATIONS = 3000
+_CHUNK = 60  # variants per engine request, so an overlay compare never waits long
+# How many passives a round tries: ones not measured yet, and the best of those measured before
+_FIRST_CANDIDATES = 350
+_NEW_CANDIDATES = 30
+_KNOWN_CANDIDATES = 70
+_SWAP_SIDE = 10
+_CHECKS_PER_STEP = 8
+_FALLBACK_PLANS = 5
 
+# "No loss" allows for rounding only
+_NO_LOSS_PCT = -0.001
+# With the goal DPS (or EHP), how much of the other one may be given up at most, in percent
+OTHER_STAT_FLOOR_PCT = -2.0
+_TIE_BREAK = 0.05
+_MIN_GAIN = 0.1
 
-def detect_respec_intent(user_text: str) -> dict[str, Any] | None:
-    """Detect whether a chat message asks for passive respec or next-point recommendations."""
-    text = (user_text or "").strip()
-    if not text or len(text) > 1200:
-        return None
-    is_respec = bool(_RESPEC_WORDS_RE.search(text))
-    is_next = bool(_NEXT_POINTS_RE.search(text))
-    if not is_respec and not is_next:
-        return None
+_RESISTS = ("FireResist", "ColdResist", "LightningResist", "ChaosResist")
+_POOLS = ("SpiritUnreserved", "ManaUnreserved", "LifeUnreserved")
+_ATTRIBUTES = (("Str", "ReqStr"), ("Dex", "ReqDex"), ("Int", "ReqInt"))
 
-    mode = "respec" if is_respec else "next"
-    points = 5 if mode == "respec" else 4
-    m_pts = _POINT_COUNT_RE.search(text)
-    if m_pts:
-        points = max(1, min(12, int(m_pts.group(1))))
-
-    weapon_set = 0
-    m_ws = _WS_RE.search(text)
-    if m_ws:
-        weapon_set = int(m_ws.group(1))
-
-    goal = "no_loss"
-    if _GOAL_DPS_RE.search(text):
-        goal = "dps"
-    elif _GOAL_EHP_RE.search(text):
-        goal = "ehp"
-
-    follow_guide = not bool(_IGNORE_GUIDE_RE.search(text))
-    return {
-        "mode": mode,
-        "points": points,
-        "weapon_set": weapon_set,
-        "goal": goal,
-        "follow_guide": follow_guide,
-    }
+Stats = dict[str, Any]
+TryTree = Callable[..., "list[Stats | None] | None"]
 
 
-def _extract_guide_constraints(
-    loaded_build: dict[str, Any] | None,
-    guide: dict[str, Any] | None,
-) -> tuple[list[str], list[str]]:
-    """Collect locked (allocated) and preferred (unallocated) node IDs from build/guide metadata.
+class RespecError(Exception):
+    """No plan can be made; ``code`` is stable, the message is for the player."""
 
-    Note: PoE 2 `.build` JSON guides carry gear & skills (not passive IDs), while imported
-    Mobalytics HTML builds carry full passive node lists on `loaded_build`.
-    """
-    locked: list[str] = []
-    preferred: list[str] = []
-    passives = (loaded_build or {}).get("passives") if isinstance(loaded_build, dict) else None
-    if not isinstance(passives, dict):
-        variants = (loaded_build or {}).get("variants") if isinstance(loaded_build, dict) else None
-        if isinstance(variants, list) and variants and isinstance(variants[0], dict):
-            passives = variants[0].get("passives") if isinstance(variants[0].get("passives"), dict) else None
-    allocated_set = {str(n) for n in ((passives or {}).get("selected_ids") or [])}
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
 
-    # If a guide payload ever carries explicit passive IDs (e.g. Mobalytics variant/stage), honor them.
-    if isinstance(guide, dict):
-        raw_guide_ids: list[str] = []
-        stages = guide.get("stages") or []
-        stage_idx = min(int(guide.get("stage") or 0), len(stages) - 1) if stages else -1
-        if stage_idx >= 0 and isinstance(stages[stage_idx], dict):
-            gp = stages[stage_idx].get("passives") or {}
-            if isinstance(gp, dict):
-                raw_guide_ids.extend(str(n) for n in (gp.get("selected_ids") or []))
-            elif isinstance(gp, list):
-                raw_guide_ids.extend(str(n) for n in gp)
-        for nid in raw_guide_ids:
-            if not nid.isdigit():
+
+class _OutOfBudget(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Plan:
+    """A change of the loaded tree: added passives with their weapon set, in pick order, and refunded ones."""
+
+    add: tuple[tuple[int, int], ...] = ()
+    remove: frozenset[int] = field(default_factory=frozenset)
+
+    def with_added(self, path: Iterable[int], mode: int) -> Plan:
+        return Plan(self.add + tuple((nid, mode) for nid in path), self.remove)
+
+    def with_removed(self, ids: Iterable[int]) -> Plan:
+        return Plan(self.add, self.remove | frozenset(ids))
+
+    @property
+    def key(self) -> tuple[frozenset[tuple[int, int]], frozenset[int]]:
+        return frozenset(self.add), self.remove
+
+
+class Tree:
+    """The passives around the build and which weapon set each allocated one belongs to (0: shared)."""
+
+    def __init__(self, state: dict[str, Any]) -> None:
+        self.nodes: dict[int, dict[str, Any]] = {int(n["id"]): n for n in state["nodes"]}
+        self.links: dict[int, set[int]] = {nid: set() for nid in self.nodes}
+        for nid, node in self.nodes.items():
+            for other in node.get("links") or []:
+                if other in self.nodes:
+                    self.links[nid].add(other)
+                    self.links[other].add(nid)
+        self.allocated = {nid: int(n.get("mode") or 0) for nid, n in self.nodes.items() if n.get("alloc")}
+        self.starts = {nid for nid in self.allocated if self.nodes[nid].get("start")}
+        # Passives only a jewel or an item keeps allocated: never judged by their path
+        self.loose = set(self.allocated) - self._connected(self.allocated)
+
+    def _connected(self, taken: dict[int, int]) -> set[int]:
+        out = set(self.starts & taken.keys())
+        for mode in sorted(set(taken.values()) | {SHARED}):
+            seen = {nid for nid in self.starts if nid in taken}
+            queue = deque(seen)
+            while queue:
+                for other in self.links[queue.popleft()]:
+                    if other not in seen and taken.get(other) in (SHARED, mode):
+                        seen.add(other)
+                        queue.append(other)
+            out |= {nid for nid in seen if taken[nid] == mode}
+        return out
+
+    def taken(self, plan: Plan) -> dict[int, int]:
+        out = {nid: mode for nid, mode in self.allocated.items() if nid not in plan.remove}
+        out.update(plan.add)
+        return out
+
+    def is_connected(self, taken: dict[int, int]) -> bool:
+        return not (set(taken) - self.loose - self._connected(taken))
+
+    def is_playable(self, plan: Plan) -> bool:
+        """Connected at the end and also in between, when everything is refunded and nothing added yet."""
+        return self.is_connected(self.taken(Plan(remove=plan.remove))) and self.is_connected(self.taken(plan))
+
+    def branches(self, plan: Plan, pools: set[int], limit: int) -> list[frozenset[int]]:
+        """Every refundable passive of the build with the ones that lose their connection without it.
+
+        Refunds come before additions in the game, so an added passive never counts as the connection.
+        """
+        kept = {nid: mode for nid, mode in self.allocated.items() if nid not in plan.remove}
+        out: dict[frozenset[int], None] = {}
+        for nid, mode in sorted(kept.items()):
+            if nid in self.loose or mode not in pools or self.nodes[nid].get("lock"):
                 continue
-            if nid in allocated_set:
-                locked.append(nid)
-            else:
-                preferred.append(nid)
+            branch = frozenset({nid})
+            while True:  # a shared passive cut off here may itself have connected a weapon set's passives
+                rest = {k: v for k, v in kept.items() if k not in branch}
+                cut_off = set(rest) - self.loose - self._connected(rest)
+                if not cut_off or len(branch) > limit:
+                    break
+                branch |= cut_off
+            if (
+                len(branch) <= limit
+                and all(not self.nodes[b].get("lock") and kept[b] in pools for b in branch)
+                and (not plan.add or self.is_connected(self.taken(plan.with_removed(branch))))
+            ):
+                out[branch] = None
+        return list(out)
 
-    return sorted(set(locked)), sorted(set(preferred))
+    def paths(self, plan: Plan, mode: int, limit: int) -> dict[int, tuple[int, ...]]:
+        """The shortest path of new passives to each one within ``limit`` points, in the order to take them."""
+        taken = self.taken(plan)
+        sources = [
+            nid for nid, m in taken.items()
+            if m in (SHARED, mode) and nid not in self.loose and self.nodes[nid].get("lock") != "ascendancy"
+            and self.nodes[nid].get("type") != "AscendClassStart"
+        ]
+        found: dict[int, tuple[int, ...]] = {nid: () for nid in sorted(sources)}
+        queue = deque(found)
+        while queue:
+            nid = queue.popleft()
+            if len(found[nid]) >= limit:
+                continue
+            for other in sorted(self.links[nid]):
+                node = self.nodes[other]
+                # Keystones and jewel sockets are always shared: a weapon set cannot path through them
+                if other in found or other in taken or node.get("alloc") or (mode != SHARED and node.get("global_only")):
+                    continue
+                found[other] = (*found[nid], other)
+                queue.append(other)
+        return {nid: path for nid, path in found.items() if path}
 
+    def add_order(self, plan: Plan) -> list[tuple[int, int]]:
+        """The added passives so that each one is connected when it is taken, after all refunds."""
+        have = {nid: mode for nid, mode in self.allocated.items() if nid not in plan.remove}
+        left, out = list(plan.add), []
+        while left:
+            pick = next((a for a in left if a[0] in self._connected({**have, a[0]: a[1]})), left[0])
+            left.remove(pick)
+            have[pick[0]] = pick[1]
+            out.append(pick)
+        return out
 
-def _enrich_nodes(nodes: list[dict[str, Any]], tree_nodes: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    enriched: list[dict[str, Any]] = []
-    for node in nodes or []:
-        nid = str(node.get("id") or "")
-        meta = tree_nodes.get(nid) or {}
-        mode_num = int(node.get("alloc_mode") or 0)
-        enriched.append(
-            {
-                "id": nid,
-                "name": str(node.get("name") or meta.get("name") or nid),
-                "type": str(node.get("type") or "Normal"),
-                "alloc_mode": mode_num,
-                "alloc_mode_label": _ALLOC_MODE_LABELS.get(mode_num, f"Weapon Set {mode_num}"),
-                "stats": [str(s) for s in (meta.get("stats") or [])],
-                **({"step": int(node["step"])} if "step" in node else {}),
-            }
-        )
-    return enriched
-
-
-def _compact_stats(stats: dict[str, Any] | None, dps_stat: str) -> dict[str, Any]:
-    s = stats or {}
-    return {
-        "dps_stat": dps_stat,
-        "dps": round(float(s.get(dps_stat) or 0), 1),
-        "ehp": round(float(s.get("TotalEHP") or 0), 1),
-        "life": round(float(s.get("Life") or 0)),
-        "energy_shield": round(float(s.get("EnergyShield") or 0)),
-        "spirit": round(float(s.get("Spirit") or 0)),
-        "spirit_unreserved": round(float(s.get("SpiritUnreserved") or 0)),
-        "fire_res": round(float(s.get("FireResist") or 0)),
-        "cold_res": round(float(s.get("ColdResist") or 0)),
-        "lightning_res": round(float(s.get("LightningResist") or 0)),
-        "chaos_res": round(float(s.get("ChaosResist") or 0)),
-        "str": round(float(s.get("Str") or 0)),
-        "dex": round(float(s.get("Dex") or 0)),
-        "int": round(float(s.get("Int") or 0)),
-    }
-
-
-def _build_option(
-    raw: dict[str, Any],
-    *,
-    mode: str,
-    goal: str,
-    follow_guide: bool,
-    dps_stat: str,
-    tree_nodes: dict[str, dict[str, Any]],
-) -> dict[str, Any]:
-    rem = _enrich_nodes(raw.get("remove_nodes") or [], tree_nodes)
-    add = _enrich_nodes(raw.get("add_nodes") or [], tree_nodes)
-    ws = int(raw.get("weapon_set") or 0)
-    ws_label = _ALLOC_MODE_LABELS.get(ws, f"Weapon Set {ws}")
-    dps_pct = float(raw.get("dps_pct") or 0.0)
-    ehp_pct = float(raw.get("ehp_pct") or 0.0)
-    pts_rem = int(raw.get("points_refunded") or len(rem))
-    pts_add = int(raw.get("points_added") or len(add))
-    if mode == "next":
-        summary = f"Add {raw.get('target_name')} ({pts_add} pt, {ws_label}): DPS {dps_pct:+.1f}% · EHP {ehp_pct:+.1f}%"
-    else:
-        summary = (
-            f"Swap {pts_rem} pt → {raw.get('target_name')} ({pts_add} pt, {ws_label}): "
-            f"DPS {dps_pct:+.1f}% · EHP {ehp_pct:+.1f}%"
-        )
-    return {
-        "target_id": str(raw.get("target_id") or ""),
-        "target_name": str(raw.get("target_name") or ""),
-        "target_type": str(raw.get("target_type") or "Notable"),
-        "guide_aligned": bool(raw.get("guide_aligned")),
-        "mode": mode,
-        "goal": goal,
-        "follow_guide": follow_guide,
-        "weapon_set": ws,
-        "weapon_set_label": ws_label,
-        "points_refunded": pts_rem,
-        "points_added": pts_add,
-        "net_points": int(raw.get("net_points") or (pts_add - pts_rem)),
-        "dps_pct": round(dps_pct, 2),
-        "ehp_pct": round(ehp_pct, 2),
-        "score": float(raw.get("score") or 0.0),
-        "remove_ids": [n["id"] for n in rem],
-        "add_ids": [n["id"] for n in add],
-        "remove_nodes": rem,
-        "add_nodes": add,
-        "before": _compact_stats(raw.get("before"), dps_stat),
-        "after": _compact_stats(raw.get("after"), dps_stat),
-        "summary": summary,
-    }
+    def remove_order(self, plan: Plan) -> list[int]:
+        """The refunded passives from the outside in: the game refuses to refund one others depend on."""
+        have, left, out = dict(self.allocated), sorted(plan.remove), []
+        while left:
+            pick = next(
+                (nid for nid in left if self.is_connected({k: v for k, v in have.items() if k != nid})), left[0]
+            )
+            left.remove(pick)
+            del have[pick]
+            out.append(pick)
+        return out
 
 
-def analyze_passive_respec(
-    build_xml: str,
-    *,
-    mode: str = "respec",
-    points: int = 5,
-    weapon_set: int = 0,
-    goal: str = "no_loss",
-    follow_guide: bool = True,
-    loaded_build: dict[str, Any] | None = None,
-    guide: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Run headless PoB2 passive tree analysis and return ranked visual diff options."""
-    if not build_xml:
-        return {"ok": False, "error": "No PoB2 build XML is loaded for this session."}
-    safe_mode = "next" if mode == "next" else "respec"
-    safe_points = max(1, min(12, int(points)))
-    safe_ws = weapon_set if weapon_set in (1, 2) else 0
-    safe_goal = goal if goal in ("no_loss", "dps", "ehp") else "no_loss"
+def pct(before: Any, after: Any) -> float:
+    before, after = float(before or 0), float(after or 0)
+    return (after / before - 1) * 100 if before > 0 else 0.0
 
-    locked_ids: list[str] = []
-    preferred_ids: list[str] = []
-    if follow_guide:
-        locked_ids, preferred_ids = _extract_guide_constraints(loaded_build, guide)
 
-    raw = pob_engine.passive_respec(
-        build_xml,
-        mode=safe_mode,
-        points=safe_points,
-        weapon_set=safe_ws,
-        goal=safe_goal,
-        locked_ids=locked_ids,
-        preferred_ids=preferred_ids,
-        lock_keystones=follow_guide,
+def keeps_limits(base: Stats, stats: Stats) -> bool:
+    """No resistance falls, nothing becomes over-reserved, no attribute requirement breaks."""
+    def num(source: Stats, key: str) -> float:
+        return float(source.get(key) or 0)
+
+    if any(num(stats, key) < num(base, key) - 1e-6 for key in _RESISTS):
+        return False
+    if any(num(stats, key) < min(0.0, num(base, key)) - 1e-6 for key in _POOLS):
+        return False
+    return all(
+        num(stats, need) - num(stats, have) <= max(0.0, num(base, need) - num(base, have)) + 1e-6
+        for have, need in _ATTRIBUTES
     )
-    if not raw or not raw.get("ok"):
-        return {
-            "ok": False,
-            "error": (raw or {}).get("error") or "PoB2 could not evaluate passive tree changes.",
-        }
 
-    tree_nodes: dict[str, dict[str, Any]] = {}
-    try:
-        tree_nodes = _tree_for_build(loaded_build).nodes
-    except Exception:
-        tree_nodes = {}
 
-    dps_stat = str(raw.get("dps_stat") or "CombinedDPS")
-    options = [
-        _build_option(
-            rec,
-            mode=safe_mode,
-            goal=safe_goal,
-            follow_guide=follow_guide,
-            dps_stat=dps_stat,
-            tree_nodes=tree_nodes,
+def dps_stat(state: dict[str, Any]) -> str:
+    """The damage number that describes this build: Full DPS, the main skill's, or its minions'."""
+    base = state["base"]
+    if state.get("full_dps"):
+        return "FullDPS"
+    if not base.get("CombinedDPS") and base.get("MinionDPS"):
+        return "MinionDPS"
+    return "CombinedDPS"
+
+
+class _Search:
+    def __init__(
+        self, state: dict[str, Any], try_tree: TryTree, goal: str, *, seconds: float, max_evaluations: int
+    ) -> None:
+        self.tree = Tree(state)
+        self.base: Stats = state["base"]
+        self.goal = goal
+        self.dps = dps_stat(state)
+        self.other_sets = [int(s) for s in state.get("other_weapon_sets") or []]
+        self.other_base: dict[int, Stats] = {}
+        self._try_tree = try_tree
+        self._deadline = time.monotonic() + seconds
+        self._left = max_evaluations
+        self._known: dict[tuple[Any, int], Stats | None] = {(Plan().key, 0): self.base}
+        self.evaluations = 0
+        self.complete = True
+        self.attribute: int | None = None
+        # Every plan that kept all limits on the way, in case the final ones do not hold up
+        self.accepted: list[Plan] = []
+        # What each passive (with the path to it) gained when it was last measured
+        self._gains: dict[tuple[int, int], float] = {}
+
+    # -- calculating -----------------------------------------------------------
+    def variant(self, plan: Plan, attribute: int | None = None) -> dict[str, Any]:
+        choice = attribute or self.attribute
+        add = []
+        for nid, mode in plan.add:
+            entry: dict[str, Any] = {"id": nid, "mode": mode}
+            if choice and self.tree.nodes[nid].get("attribute"):
+                entry["attribute"] = choice
+            add.append(entry)
+        return {"add": add, "remove": sorted(plan.remove)}
+
+    def _ask(self, variants: list[dict[str, Any]], weapon_set: int) -> list[Stats | None]:
+        out: list[Stats | None] = []
+        for start in range(0, len(variants), _CHUNK):
+            chunk = variants[start : start + _CHUNK]
+            seconds = self._deadline - time.monotonic()
+            if seconds <= 0 or self._left < len(chunk):
+                self.complete = False
+                raise _OutOfBudget
+            answers = self._try_tree(chunk, seconds, weapon_set or None)
+            if answers is None:
+                raise RespecError("calculation_failed", "PoB2 could not calculate changes of this passive tree.")
+            self._left -= len(chunk)
+            self.evaluations += len(chunk)
+            out.extend(answers)
+        return out
+
+    def stats(self, plans: list[Plan], weapon_set: int = 0) -> list[Stats | None]:
+        new = list({p.key: p for p in plans if (p.key, weapon_set) not in self._known}.values())
+        if new:
+            for plan, answer in zip(new, self._ask([self.variant(p) for p in new], weapon_set), strict=True):
+                self._known[(plan.key, weapon_set)] = answer
+        return [self._known[(p.key, weapon_set)] for p in plans]
+
+    # -- judging ---------------------------------------------------------------
+    def value(self, stats: Stats) -> float:
+        dps, ehp = pct(self.base.get(self.dps), stats.get(self.dps)), pct(self.base.get("TotalEHP"), stats.get("TotalEHP"))
+        if self.goal == "no_loss":
+            return dps + ehp
+        return dps + _TIE_BREAK * ehp if self.goal == "dps" else ehp + _TIE_BREAK * dps
+
+    def allowed(self, stats: Stats, base: Stats | None = None, *, other_set: bool = False) -> bool:
+        """Whether ``stats`` keeps every limit. ``other_set``: of a weapon set the plan is not made for."""
+        base = base or self.base
+        if not keeps_limits(base, stats):
+            return False
+        dps, ehp = pct(base.get(self.dps), stats.get(self.dps)), pct(base.get("TotalEHP"), stats.get("TotalEHP"))
+        dps_may_fall = self.goal != "no_loss" and (other_set or self.goal == "ehp")
+        ehp_may_fall = self.goal != "no_loss" and (other_set or self.goal == "dps")
+        if self.dps == "MinionDPS" and self.goal == "no_loss":
+            # EHP is the player's: minions that die sooner are a loss too
+            if pct(base.get("MinionLife"), stats.get("MinionLife")) < _NO_LOSS_PCT:
+                return False
+        return dps >= (OTHER_STAT_FLOOR_PCT if dps_may_fall else _NO_LOSS_PCT) and ehp >= (
+            OTHER_STAT_FLOOR_PCT if ehp_may_fall else _NO_LOSS_PCT
         )
-        for rec in (raw.get("recommendations") or [])
-        if isinstance(rec, dict)
-    ]
 
-    top = options[0] if options else None
-    tree_diff = (
-        {
-            **top,
-            "options": options,
-        }
-        if top
-        else None
-    )
-    return {
-        "ok": True,
-        "mode": safe_mode,
-        "points": safe_points,
-        "weapon_set": safe_ws,
-        "weapon_set_label": _ALLOC_MODE_LABELS.get(safe_ws, "Shared"),
-        "calc_weapon_set": int(raw.get("calc_weapon_set") or 1),
-        "goal": safe_goal,
-        "follow_guide": follow_guide,
-        "dps_stat": dps_stat,
-        "base": _compact_stats(raw.get("base"), dps_stat),
-        "evaluated_branches": int(raw.get("evaluated_branches") or 0),
-        "evaluated_targets": int(raw.get("evaluated_targets") or 0),
-        "evaluated_swaps": int(raw.get("evaluated_swaps") or 0),
-        "recommendations": options,
-        "tree_diff": tree_diff,
-        "message": (
-            None
-            if options
-            else f"No connected {safe_goal.replace('_', '-')} {'upgrade' if safe_mode == 'next' else 'respec'} found within {safe_points} point(s) without lowering stats/caps. Try increasing points or switching goal to DPS/EHP."
-        ),
-    }
+    def allowed_everywhere(self, plan: Plan) -> bool:
+        """Also with the build's other weapon sets, which use the shared passives too."""
+        stats = self.stats([plan])[0]
+        if not stats or not self.allowed(stats):
+            return False
+        for number in self.other_sets:
+            if number not in self.other_base:
+                base = self._ask([self.variant(Plan())], number)[0]
+                if not base:
+                    raise RespecError("calculation_failed", f"PoB2 could not calculate weapon set {number}.")
+                self.other_base[number] = base
+            other = self.stats([plan], number)[0]
+            if not other or not self.allowed(other, self.other_base[number], other_set=True):
+                return False
+        return True
 
+    def _best(self, current: Plan, options: list[tuple[Plan, int]], min_gain: float, strict: bool, by_total: bool) -> Plan | None:
+        """The option with the most value gained per point (or in total) that keeps every limit."""
+        if not options:
+            return None
+        now = self.value(self.stats([current])[0] or self.base)
+        ranked = []
+        for (plan, cost), stats in zip(options, self.stats([p for p, _ in options]), strict=True):
+            if stats and (not strict or self.allowed(stats)):
+                gain = self.value(stats) - now
+                if gain >= min_gain:
+                    ranked.append((gain if by_total else gain / max(cost, 1), plan))
+        ranked.sort(key=lambda r: -r[0])
+        if not strict:
+            return ranked[0][1] if ranked else None
+        return next((plan for _, plan in ranked[:_CHECKS_PER_STEP] if self.allowed_everywhere(plan)), None)
 
-def format_respec_for_prompt(plan: dict[str, Any]) -> str:
-    """Compact deterministic PoB2 passive respec block injected into the LLM prompt."""
-    recs = plan.get("recommendations") or []
-    lines = [
-        "### Deterministic PoB2 Passive Tree Respec Plan (UI visual Red/Green diff button is ALREADY attached)",
-        f"- Mode: `{plan['mode']}` | Budget: `{plan['points']}` pts | Target set: `{plan['weapon_set_label']}` (calculated on Weapon Set `{plan['calc_weapon_set']}`) | Goal: `{plan['goal']}` | Follow guide: `{plan['follow_guide']}`",
-    ]
-    if not recs:
-        lines.append(f"- Result: {plan.get('message') or 'No qualifying swaps found.'}")
-        return "\n".join(lines)
+    # -- moves -----------------------------------------------------------------
+    def choose_attribute(self, options: list[dict[str, Any]], modes: Iterable[int]) -> None:
+        """Travel passives give one attribute of choice: take the one that helps this build most."""
+        if not options:
+            return
+        self.attribute = int(options[0]["index"])
+        for mode in modes:
+            near = self.tree.paths(Plan(), mode, MAX_POINTS)
+            nid = min((n for n in near if self.tree.nodes[n].get("attribute")), key=lambda n: len(near[n]), default=None)
+            if nid is None:
+                continue
+            plan = Plan(((nid, mode),))
+            answers = self._ask([self.variant(plan, int(o["index"])) for o in options], 0)
+            scored = [(self.value(s), -i) for i, s in enumerate(answers) if s]
+            if scored:
+                self.attribute = int(options[-max(scored)[1]]["index"])
+            return
 
-    for idx, opt in enumerate(recs[:3], 1):
-        rem_text = ", ".join(
-            f"{n['name']} [{n['alloc_mode_label']}]" for n in opt["remove_nodes"]
-        ) or "None"
-        add_text = " → ".join(
-            f"{n['step']}. {n['name']} [{n['alloc_mode_label']}]" for n in opt["add_nodes"]
-        )
-        b, a = opt["before"], opt["after"]
-        lines.append(
-            f"- **Option #{idx} — {opt['target_name']}** "
-            f"(DPS {b['dps']:,.0f} → {a['dps']:,.0f} [{opt['dps_pct']:+.2f}%], "
-            f"EHP {b['ehp']:,.0f} → {a['ehp']:,.0f} [{opt['ehp_pct']:+.2f}%], "
-            f"net {opt['net_points']:+d} pt)"
-        )
-        if opt["remove_nodes"]:
-            lines.append(f"  - Remove (RED): {rem_text}")
-        lines.append(f"  - Add (GREEN): {add_text}")
-    lines.append(
-        "- Note: Tell the player to click **Show Respec on Tree** below this reply to inspect the Red (remove) / Green (add) / Weapon Set diagram in the Passive Tree tab."
-    )
-    return "\n".join(lines)
+    def candidates(self, plan: Plan, points: dict[int, int]) -> list[tuple[int, int, tuple[int, ...]]]:
+        """(passive, weapon set, path) of what is worth trying next: a bounded number, most promising first."""
+        reach = [
+            (nid, mode, path)
+            for mode, left in points.items() if left > 0
+            for nid, path in self.tree.paths(plan, mode, left).items()
+            if self.tree.nodes[nid].get("stats") and not self.tree.nodes[nid].get("granted")
+        ]
+        new = [c for c in reach if c[:2] not in self._gains]
+        new.sort(key=lambda c: (self.tree.nodes[c[0]].get("type") != "Notable", len(c[2])))
+        known = [c for c in reach if c[:2] in self._gains]
+        known.sort(key=lambda c: -self._gains[c[:2]] / len(c[2]))
+        return new[: _NEW_CANDIDATES if self._gains else _FIRST_CANDIDATES] + known[:_KNOWN_CANDIDATES]
 
+    def measure(self, plan: Plan, chosen: list[tuple[int, int, tuple[int, ...]]]) -> list[tuple[Plan, int]]:
+        """``plan`` with each candidate, remembering what it gained."""
+        options = [(plan.with_added(path, mode), len(path)) for _, mode, path in chosen]
+        now = self.value(self.stats([plan])[0] or self.base)
+        for (nid, mode, _), stats in zip(chosen, self.stats([p for p, _ in options]), strict=True):
+            self._gains[nid, mode] = self.value(stats) - now if stats else -math.inf
+        return options
 
-_TREE_DIFF_BLOCK_RE = re.compile(r"```tree_diff\s*(\{.*?\})\s*```", re.I | re.S)
+    def spend(self, plan: Plan, points: dict[int, int], *, strict: bool = True, by_total: bool = False) -> Plan:
+        """Take helpful passives, best first, until the points of each pool are used or nothing helps."""
+        points = dict(points)
+        while any(points.values()):
+            best = self._best(plan, self.measure(plan, self.candidates(plan, points)), _MIN_GAIN, strict, by_total)
+            if best is None:
+                return plan
+            points[best.add[-1][1]] -= len(best.add) - len(plan.add)
+            plan = best
+            if strict:
+                self.accepted.append(plan)
+        return plan
 
+    def free_refunds(self, plan: Plan, pools: set[int], limit: int) -> Plan:
+        """Refund passives that do not lower the goal at all."""
+        while (left := limit - len(plan.remove)) > 0:
+            options = [(plan.with_removed(b), 1) for b in self.tree.branches(plan, pools, left)]
+            best = self._best(plan, options, _NO_LOSS_PCT, True, True)
+            if best is None:
+                return plan
+            plan = best
+            self.accepted.append(plan)
+        return plan
 
-def extract_tree_diff_directive(text: str) -> tuple[str, dict[str, Any] | None]:
-    """Extract and remove a fenced `` ```tree_diff `` JSON directive from an assistant reply."""
-    raw = text or ""
-    matches = list(_TREE_DIFF_BLOCK_RE.finditer(raw))
-    if not matches:
-        return raw, None
-    parsed: dict[str, Any] | None = None
-    for m in reversed(matches):
-        try:
-            obj = json.loads(m.group(1))
-            if isinstance(obj, dict):
-                parsed = obj
+    def cheapest_refunds(self, plan: Plan, pools: set[int], limit: int) -> list[Plan]:
+        """``plan`` with more and more of the passives refunded that cost the least per point."""
+        out = []
+        while (left := limit - len(plan.remove)) > 0:
+            options = [(plan.with_removed(b), len(b)) for b in self.tree.branches(plan, pools, left)]
+            now = self.value(self.stats([plan])[0] or self.base)
+            scored = [
+                ((self.value(s) - now) / cost, -i)
+                for i, ((_, cost), s) in enumerate(zip(options, self.stats([p for p, _ in options]), strict=True)) if s
+            ]
+            if not scored:
                 break
-        except ValueError:
+            plan = options[-max(scored)[1]][0]
+            out.append(plan)
+        return out
+
+    def open_points(self, plan: Plan, pools: set[int]) -> dict[int, int]:
+        """Refunded points of each pool that the plan has not spent again."""
+        out = {pool: sum(self.tree.allocated[nid] == pool for nid in plan.remove) for pool in pools}
+        for _, mode in plan.add:
+            out[mode] -= 1
+        return out
+
+    def swaps(self, plan: Plan, pools: set[int], limit: int) -> Plan:
+        """Trade weak passives for better ones while a trade improves the goal."""
+        while (left := limit - len(plan.remove)) > 0:
+            branches = self.tree.branches(plan, pools, left)
+            now = self.value(self.stats([plan])[0] or self.base)
+            removals = [plan.with_removed(b) for b in branches]
+            weakest = sorted(
+                ((now - self.value(s)) / max(len(p.remove) - len(plan.remove), 1), i)
+                for i, (p, s) in enumerate(zip(removals, self.stats(removals), strict=True)) if s
+            )
+            sources = [removals[i] for _, i in weakest[:_SWAP_SIDE]] + self.cheapest_refunds(plan, pools, limit)
+            options: list[tuple[Plan, int]] = []
+            for source in {p.key: p for p in sources}.values():
+                cost = len(source.remove) - len(plan.remove)
+                open_points = {k: v for k, v in self.open_points(source, pools).items() if v > 0}
+                usable = [
+                    c for c in self.candidates(source, open_points)
+                    if self.tree.is_connected(self.tree.taken(plan.with_added(c[2], c[1])))
+                ]
+                self.measure(plan, usable)
+                usable.sort(key=lambda c: -self._gains[c[:2]] / len(c[2]))
+                options += [(source.with_added(path, mode), cost) for _, mode, path in usable[:_SWAP_SIDE]]
+            best = self._best(plan, options, _MIN_GAIN, True, False)
+            if best is None:
+                return plan
+            plan = best
+            self.accepted.append(plan)
+            plan = self.spend(plan, self.open_points(plan, pools))
+        return plan
+
+    def without_needless_refunds(self, plan: Plan, pools: set[int]) -> Plan:
+        """Keep a passive when the point its refund frees is not used for anything."""
+        changed = True
+        while changed:
+            changed = False
+            open_points = self.open_points(plan, pools)
+            for nid in reversed(self.tree.remove_order(plan)):
+                kept = Plan(plan.add, plan.remove - {nid})
+                if open_points[self.tree.allocated[nid]] > 0 and self.tree.is_playable(kept) and self.allowed_everywhere(kept):
+                    plan, changed = kept, True
+                    break
+        return plan
+
+    # -- the two modes -----------------------------------------------------------
+    def run(self, mode: str, points: int, pools: set[int], attributes: list[dict[str, Any]]) -> list[Plan]:
+        """Plans worth reporting, best first."""
+        finals: list[Plan] = []
+        try:
+            self.choose_attribute(attributes, sorted(pools))
+            if mode == "next":
+                pool = max(pools)
+                finals.append(self.spend(Plan(), {pool: points}))
+                finals.append(self.spend(Plan(), {pool: points}, by_total=True))
+            else:
+                free = self.free_refunds(Plan(), pools, points)
+                plan = self.spend(free, self.open_points(free, pools))
+                plan = self.swaps(plan, pools, points)
+                finals.append(plan if self.goal == "no_loss" else self.without_needless_refunds(plan, pools))
+                for source in self.cheapest_refunds(Plan(), pools, points)[-3:]:
+                    plan = self.spend(source, self.open_points(source, pools), strict=False)
+                    if self.goal != "no_loss":
+                        plan = self.without_needless_refunds(plan, pools)
+                    if self.allowed_everywhere(plan):
+                        finals.append(plan)
+        except _OutOfBudget:
+            pass  # report the best of what was finished
+        plans = {p.key: p for p in [*finals, *reversed(self.accepted)] if p.add or p.remove}
+        known = [(p, self._known.get((p.key, 0))) for p in plans.values()]
+        if self.goal != "no_loss":
+            known = [(p, s) for p, s in known if s and self.value(s) >= _MIN_GAIN]
+        # Among equals the plan that frees more points wins
+        known.sort(key=lambda ps: (-round(self.value(ps[1]), 3) if ps[1] else math.inf, len(ps[0].add) - len(ps[0].remove)))
+        return [p for p, s in known if s]
+
+
+def _changes(before: list[dict[str, Any]], after: list[dict[str, Any]], hidden: set[str]) -> list[dict[str, Any]]:
+    """Every other stat of PoB2's side bar the plan changes, what gets worse first."""
+    old = {(r["stat"], r["label"]): r for r in before}
+    new = {(r["stat"], r["label"]): r for r in after}
+    out, seen = [], set()
+    for key in [*old, *(k for k in new if k not in old)]:
+        row = old.get(key) or new[key]
+        was, now = (float((side.get(key) or {}).get("value") or 0) for side in (old, new))
+        if key[0] in hidden or key[0].startswith("Req") or abs(now - was) <= 0.001 or row["label"] in seen:
             continue
-    if parsed is None:
-        return raw, None
-    cleaned = _TREE_DIFF_BLOCK_RE.sub("", raw).strip()
-    return cleaned, parsed
+        seen.add(row["label"])
+        out.append({
+            "label": row["label"], "before": round(was, 2), "after": round(now, 2),
+            "percent": bool(row.get("percent")), "better": (now > was) == (row.get("better") != "lower"),
+        })
+    return sorted(out, key=lambda c: c["better"])
 
 
-def _tree_for_build(loaded_build: dict[str, Any] | None) -> Any:
-    """The passive tree as this character sees it (class/ascendancy switchable nodes resolved)."""
-    tree = get_passive_tree()
-    if not isinstance(loaded_build, dict):
-        return tree
-    return tree.for_character(
-        str(loaded_build.get("class_name") or ""),
-        str(loaded_build.get("ascendancy") or ""),
+def _canonical(nid: int) -> str:
+    from app.passive_tree import get_passive_tree
+
+    return get_passive_tree().canonical_id(str(nid))
+
+
+def _summary(result: dict[str, Any]) -> str:
+    """The result in plain English, for the chat model and the command line."""
+    if not result["remove"] and not result["add"]:
+        return result["message"]
+    parts = []
+    if result["remove"]:
+        parts.append(f"refund {len(result['remove'])}: " + ", ".join(n["name"] for n in result["remove"]))
+    if result["add"]:
+        parts.append(f"take {len(result['add'])}: " + " -> ".join(n["name"] for n in result["add"]))
+    skill = f" of {result['main_skill']}" if result.get("main_skill") and result["dps_stat"] != "FullDPS" else ""
+    text = (
+        "; ".join(parts) + f". DPS{skill} {result['before']['dps']:,.0f} -> {result['after']['dps']:,.0f} "
+        f"({result['dps_pct']:+.2f}%), EHP {result['before']['ehp']:,.0f} -> {result['after']['ehp']:,.0f} "
+        f"({result['ehp_pct']:+.2f}%)."
     )
+    worse = [c["label"] for c in result["changes"] if not c["better"]]
+    if worse:
+        text += " Lower: " + ", ".join(worse) + "."
+    silent = [n["name"] for n in result["remove"] if n.get("no_effect")]
+    if silent:
+        text += (
+            " PoB2 shows no change at all without " + ", ".join(silent)
+            + ": check whether its condition is only switched off in PoB2's Config."
+        )
+    return text + " Best result found, not a proven optimum."
 
 
-def _get_passives_dict(loaded_build: dict[str, Any] | None) -> dict[str, Any]:
-    if not isinstance(loaded_build, dict):
-        return {}
-    if isinstance(loaded_build.get("passives"), dict):
-        return loaded_build["passives"]
-    variants = loaded_build.get("variants")
-    if isinstance(variants, list) and variants and isinstance(variants[0], dict):
-        p = variants[0].get("passives")
-        if isinstance(p, dict):
-            return p
-    return {}
-
-
-# PoB2-style node type labels, so custom diffs match what ``poa_passive_respec`` returns.
-_TREE_TYPE_LABELS = {
-    "keystone": "Keystone",
-    "notable": "Notable",
-    "small": "Normal",
-    "jewel_socket": "Socket",
-    "ascendancy": "Ascendancy",
-    "class_start": "ClassStart",
-}
-_MIN_PARTIAL_NAME_LEN = 3
-
-
-def _class_start_id(tree: Any, loaded_build: dict[str, Any] | None) -> str | None:
-    if not isinstance(loaded_build, dict):
-        return None
-    for key in ("class_name", "ascendancy"):
-        name = str(loaded_build.get(key) or "").strip().lower()
-        if not name:
-            continue
-        cls = tree.ascendancy_to_class.get(name, name)
-        start = tree.class_start_ids.get(cls)
-        if start:
-            return str(start)
-    return None
-
-
-def _unreached_from_start(tree: Any, start_id: str, node_ids: set[str]) -> set[str]:
-    """Main-tree nodes in ``node_ids`` that are no longer connected to the class start."""
-    main = {nid for nid in node_ids if tree._is_traversable_main(nid)}
-    seen = {start_id}
-    stack = [start_id]
-    while stack:
-        cur = stack.pop()
-        for nb in (tree.nodes.get(cur) or {}).get("neighbors") or []:
-            nb = str(nb)
-            if nb in main and nb not in seen:
-                seen.add(nb)
-                stack.append(nb)
-    return main - seen
-
-
-def _orphaned_after_change(
-    tree: Any,
-    loaded_build: dict[str, Any] | None,
-    allocated: set[str],
-    kept: set[str],
-) -> list[str]:
-    """Nodes a removal would disconnect from the class start (empty when that can't be judged)."""
-    start = _class_start_id(tree, loaded_build)
-    if not start or start not in tree.nodes:
-        return []
-    # If the stored tree isn't fully traceable before the change (older tree data, unknown ids),
-    # don't guess: a false "orphaned" warning is worse than none.
-    if _unreached_from_start(tree, start, allocated):
-        return []
-    return sorted(_unreached_from_start(tree, start, kept))
-
-
-def build_custom_tree_diff(
-    directive: dict[str, Any],
+def find_plan(
+    build_xml: str,
+    engine: Any,
     *,
-    loaded_build: dict[str, Any] | None,
-    build_xml: str | None = None,
-) -> dict[str, Any] | None:
-    """Resolve an arbitrary AI-recommended passive diff onto the real tree with PoB2 math."""
-    tree = _tree_for_build(loaded_build)
-    tree_nodes = tree.nodes
-    passives = _get_passives_dict(loaded_build)
-    allocated_ids = [str(n) for n in (passives.get("selected_ids") or []) if str(n).isdigit()]
-    allocated_set = set(allocated_ids)
+    goal: str = "no_loss",
+    points: int = 5,
+    mode: str = "respec",
+    weapon_set: int | None = None,
+    seconds: float = SEARCH_SECONDS,
+    max_evaluations: int = MAX_EVALUATIONS,
+) -> dict[str, Any]:
+    """The best passive change found for ``build_xml``; raises RespecError when none can be calculated.
 
-    ws_map = passives.get("weapon_set_nodes") if isinstance(passives.get("weapon_set_nodes"), dict) else {}
-    ws1_set = {str(n) for n in (ws_map.get("1") or [])}
-    ws2_set = {str(n) for n in (ws_map.get("2") or [])}
-
-    def alloc_mode_of(nid: str) -> int:
-        if nid in ws1_set:
-            return 1
-        if nid in ws2_set:
-            return 2
-        return 0
-
-    try:
-        req_ws = int(directive.get("weapon_set") or 0)
-    except (TypeError, ValueError):
-        req_ws = 0
-    if req_ws not in (0, 1, 2):
-        req_ws = 0
-
-    raw_remove = directive.get("remove") or directive.get("remove_nodes") or []
-    raw_add = directive.get("add") or directive.get("add_nodes") or []
-    if not isinstance(raw_remove, list):
-        raw_remove = []
-    if not isinstance(raw_add, list):
-        raw_add = []
-
-    # Resolve removals against actually allocated nodes (supports duplicate names like "Projectile Speed").
-    remove_ids: list[str] = []
-    used_rem: set[str] = set()
-    unresolved: list[str] = []
-    warnings: list[str] = []
-    for entry in raw_remove:
-        token = str(entry.get("id") or entry.get("name") or "") if isinstance(entry, dict) else str(entry or "")
-        token = token.strip()
-        if not token:
-            continue
-        if token.isdigit() and token in allocated_set and token not in used_rem:
-            remove_ids.append(token)
-            used_rem.add(token)
-            continue
-        low = token.lower()
-        exact = [nid for nid in allocated_ids if nid not in used_rem and (tree_nodes.get(nid, {}).get("name") or "").strip().lower() == low]
-        # Partial matches only for meaningful tokens: "a" or "of" would otherwise hit any node.
-        cands = exact or (
-            [nid for nid in allocated_ids if nid not in used_rem and low in (tree_nodes.get(nid, {}).get("name") or "").strip().lower()]
-            if len(low) >= _MIN_PARTIAL_NAME_LEN
-            else []
+    ``mode`` "next" spends ``points`` new points; "respec" refunds up to ``points`` and spends them again.
+    ``weapon_set`` 0 means shared passives only, 1-3 that set only (it must be the one PoB2 calculates
+    with). Without it "next" takes shared passives and "respec" changes both kinds.
+    """
+    if goal not in GOALS or mode not in MODES or not 1 <= points <= MAX_POINTS:
+        raise RespecError("bad_request", f"Use goal {'/'.join(GOALS)}, mode {'/'.join(MODES)} and 1-{MAX_POINTS} points.")
+    started = time.monotonic()
+    state = engine.tree_state(build_xml, points)
+    if not state:
+        raise RespecError(
+            "calculation_failed", str(getattr(engine, "last_error", "") or "") or "PoB2 could not read this passive tree."
         )
-        if not cands:
-            unresolved.append(token)
-        if cands:
-            if req_ws in (1, 2):
-                cands.sort(key=lambda nid: (alloc_mode_of(nid) != req_ws, nid))
-            pick = cands[0]
-            remove_ids.append(pick)
-            used_rem.add(pick)
+    active = int(state["active_weapon_set"])
+    if weapon_set not in (None, SHARED, active):
+        raise RespecError(
+            "wrong_weapon_set",
+            f"PoB2 calculates this build with weapon set {active}, so only that set and shared passives can be measured. "
+            f"Select weapon set {weapon_set} in PoB2 and load the build again.",
+        )
+    dps_key = dps_stat(state)
+    if goal != "ehp" and not state["base"].get(dps_key):
+        raise RespecError(
+            "no_dps",
+            "PoB2 shows no DPS for this build's main skill, so passives that add damage would look useless. "
+            "Choose the main skill in PoB2 and load the build again, or use the EHP goal.",
+        )
+    pools = {weapon_set} if weapon_set is not None else {SHARED} if mode == "next" else {SHARED, active}
 
-    # Resolve additions with automatic shortest-path travel routing from remaining allocated tree.
-    remaining_allocated = allocated_set - set(remove_ids)
-    anchor_set = remaining_allocated if remaining_allocated else allocated_set
-    add_tokens: list[str] = []
-    for entry in raw_add:
-        token = str(entry.get("id") or entry.get("name") or "") if isinstance(entry, dict) else str(entry or "")
-        token = token.strip()
-        if token:
-            add_tokens.append(token)
-
-    add_ids: list[str] = []
-    if add_tokens and anchor_set:
-        routed = tree.plan_from_allocated(anchor_set, add_tokens)
-        unresolved.extend(str(t) for t in (routed.get("not_found") or []))
-        if routed.get("error") and not routed.get("path"):
-            unresolved.extend(t for t in add_tokens if t not in unresolved)
-        for step_entry in routed.get("path") or []:
-            nid = str(step_entry.get("id") or "")
-            if not nid or nid in add_ids:
-                continue
-            if nid in remove_ids:
-                # The shortest route to a new target runs through a node the plan removes: removing
-                # it would leave the new nodes disconnected, so keep it instead of re-buying it.
-                remove_ids.remove(nid)
-                warnings.append(
-                    f"Kept {(tree_nodes.get(nid) or {}).get('name') or nid}: the path to the new nodes runs through it."
-                )
-                continue
-            if nid not in allocated_set:
-                add_ids.append(nid)
-    elif add_tokens:
-        for tok in add_tokens:
-            nid = tok if tok.isdigit() and tok in tree_nodes else tree.resolve_node_id(tok, main_tree_only=True)
-            if not nid:
-                unresolved.append(tok)
-            elif nid not in add_ids:
-                add_ids.append(nid)
-
-    orphaned = (
-        _orphaned_after_change(tree, loaded_build, allocated_set, (allocated_set - set(remove_ids)) | set(add_ids))
-        if remove_ids
-        else []
+    search = _Search(
+        state, lambda variants, budget, chosen_set: engine.try_tree(build_xml, variants, budget, chosen_set), goal,
+        seconds=seconds, max_evaluations=max_evaluations,
     )
-    if orphaned:
-        names = ", ".join(str((tree_nodes.get(n) or {}).get("name") or n) for n in orphaned[:6])
-        more = f" (+{len(orphaned) - 6} more)" if len(orphaned) > 6 else ""
-        warnings.append(
-            f"Removing these nodes disconnects {len(orphaned)} allocated node(s) from your class start: {names}{more}. "
-            "PoB2 won't count them until the path is reconnected."
-        )
+    applied = chosen = None
+    for plan in search.run(mode, points, pools, state.get("attribute_options") or [])[:_FALLBACK_PLANS]:
+        fresh = _recalculated(search, plan, build_xml, engine)
+        if fresh:
+            applied, chosen = fresh, plan
+            break
 
-    if not remove_ids and not add_ids:
-        return None
-
-    remove_nodes = [
-        {
-            "id": nid,
-            "name": str((tree_nodes.get(nid) or {}).get("name") or nid),
-            "type": _TREE_TYPE_LABELS.get(tree._node_type(tree_nodes[nid]), "Normal") if nid in tree_nodes else "Normal",
-            "alloc_mode": alloc_mode_of(nid),
-            "alloc_mode_label": _ALLOC_MODE_LABELS.get(alloc_mode_of(nid), "Shared"),
-            "stats": [str(s) for s in ((tree_nodes.get(nid) or {}).get("stats") or [])],
-        }
-        for nid in remove_ids
+    other_sets = [] if not applied else [
+        {"weapon_set": number, **{
+            side: {"dps": float(s.get(dps_key) or 0), "ehp": float(s.get("TotalEHP") or 0)}
+            for side, s in ((k, applied[k]["other_sets"][str(number)]) for k in ("before", "after"))
+        }}
+        for number in search.other_sets
     ]
-    add_nodes = [
-        {
-            "id": nid,
-            "name": str((tree_nodes.get(nid) or {}).get("name") or nid),
-            "type": _TREE_TYPE_LABELS.get(tree._node_type(tree_nodes[nid]), "Normal") if nid in tree_nodes else "Normal",
-            "alloc_mode": req_ws,
-            "alloc_mode_label": _ALLOC_MODE_LABELS.get(req_ws, "Shared"),
-            "stats": [str(s) for s in ((tree_nodes.get(nid) or {}).get("stats") or [])],
-            "step": idx,
+    before = applied["before"]["stats"] if applied else state["base"]
+    after = applied["after"]["stats"] if applied else state["base"]
+    choice = next((o["name"] for o in state.get("attribute_options") or [] if o["index"] == search.attribute), None)
+
+    def entry(nid: int, node_mode: int, step: int, added: bool) -> dict[str, Any]:
+        node = search.tree.nodes[nid]
+        picks_attribute = added and node.get("attribute") and choice
+        return {
+            "id": _canonical(nid), "name": choice if picks_attribute else node["name"], "type": node["type"],
+            "weapon_set": SHARED if node.get("global_only") else node_mode, "step": step,
+            "stats": [] if picks_attribute else node.get("stats") or [],
+            **({"attribute": choice} if picks_attribute else {}),
+            # PoB2 shows no change without it: its condition may just be off in PoB2's Config
+            **({"no_effect": True} if not added and nid in applied["without_effect"] else {}),
+            **({"not_calculated": node["unsupported"]} if node.get("unsupported") else {}),
         }
-        for idx, nid in enumerate(add_ids, 1)
-    ]
 
-    eval_res: dict[str, Any] | None = None
-    if build_xml and pob_engine.available():
-        eval_res = pob_engine.passive_eval(
-            build_xml,
-            add_ids=add_ids,
-            remove_ids=remove_ids,
-            weapon_set=req_ws,
-        )
-
-    dps_stat = str((eval_res or {}).get("dps_stat") or "CombinedDPS")
-    before = _compact_stats((eval_res or {}).get("before"), dps_stat)
-    after = _compact_stats((eval_res or {}).get("after"), dps_stat)
-    dps_pct = round(float((eval_res or {}).get("dps_pct") or 0.0), 2)
-    ehp_pct = round(float((eval_res or {}).get("ehp_pct") or 0.0), 2)
-
-    ws_label = _ALLOC_MODE_LABELS.get(req_ws, "Shared")
-    target_names = [n["name"] for n in add_nodes if n["type"] in ("Keystone", "Notable")]
-    title = str(directive.get("summary") or "").strip() or (
-        " → ".join(target_names[:3]) if target_names else "Custom Passive Plan"
-    )
-    mode = "respec" if remove_ids else "next"
-    pts_rem = len(remove_ids)
-    pts_add = len(add_ids)
-    evaluated = bool(eval_res and eval_res.get("ok", True) and eval_res.get("after"))
-    stats_text = f"DPS {dps_pct:+.1f}% · EHP {ehp_pct:+.1f}%" if evaluated else "PoB2 stats unavailable"
-
-    return {
-        "target_id": add_ids[-1] if add_ids else remove_ids[0],
-        "target_name": title,
-        "target_type": "Custom",
-        "guide_aligned": False,
-        "mode": mode,
-        "goal": "no_loss",
-        "follow_guide": True,
-        "weapon_set": req_ws,
-        "weapon_set_label": ws_label,
-        "points_refunded": pts_rem,
-        "points_added": pts_add,
-        "net_points": pts_add - pts_rem,
-        "dps_pct": dps_pct,
-        "ehp_pct": ehp_pct,
-        "score": round(dps_pct + ehp_pct, 2),
-        "remove_ids": remove_ids,
-        "add_ids": add_ids,
-        "remove_nodes": remove_nodes,
-        "add_nodes": add_nodes,
-        "before": before,
-        "after": after,
-        "summary": f"{title} ({pts_rem} rem / {pts_add} add, {ws_label}): {stats_text}",
-        "evaluated": evaluated,
-        "unresolved": list(dict.fromkeys(unresolved)),
-        "orphaned_ids": orphaned,
-        "warnings": warnings,
-        "options": [],
+    remove = [
+        entry(nid, search.tree.allocated[nid], i, False) for i, nid in enumerate(search.tree.remove_order(chosen), 1)
+    ] if chosen else []
+    add = [entry(nid, m, i, True) for i, (nid, m) in enumerate(search.tree.add_order(chosen), 1)] if chosen else []
+    result: dict[str, Any] = {
+        "ok": True, "goal": goal, "mode": mode, "points": points, "weapon_set": weapon_set,
+        "active_weapon_set": active,
+        "dps_stat": dps_key, "main_skill": state.get("main_skill"),
+        "remove": remove, "add": add,
+        "points_left": (points if mode == "next" else len(remove)) - len(add),
+        "before": {"dps": float(before.get(dps_key) or 0), "ehp": float(before.get("TotalEHP") or 0)},
+        "after": {"dps": float(after.get(dps_key) or 0), "ehp": float(after.get("TotalEHP") or 0)},
+        "dps_pct": round(pct(before.get(dps_key), after.get(dps_key)), 2),
+        "ehp_pct": round(pct(before.get("TotalEHP"), after.get("TotalEHP")), 2),
+        "changes": _changes(applied["before"]["rows"], applied["after"]["rows"], {dps_key, "TotalEHP"}) if applied else [],
+        "other_sets": other_sets,
+        "kept_not_calculated": [
+            n["name"] for n in search.tree.nodes.values() if n.get("lock") == "not_calculated"
+        ],
+        "evaluations": search.evaluations, "search_complete": search.complete,
+        "seconds": round(time.monotonic() - started, 2),
+        "message": "" if chosen else "No passive change was found that helps this goal within the points and limits.",
     }
+    result["summary"] = _summary(result)
+    return result
+
+
+def passive_respec(build_xml: str, engine: Any, **options: Any) -> dict[str, Any]:
+    """``find_plan``, with every reason for having no result as ``{"ok": false, "error", "message"}``."""
+    if not engine.available():
+        why = engine.unavailable_reason() or {"code": "pob2_not_installed"}
+        reason = character_unavailable(why["code"], detail=why.get("error"), retry_in_s=why.get("retry_in_s"))
+        return {"ok": False, "error": reason["code"], "message": reason["message"]}
+    try:
+        return find_plan(build_xml, engine, **options)
+    except RespecError as exc:
+        return {"ok": False, "error": exc.code, "message": exc.message}
+
+
+def _recalculated(search: _Search, plan: Plan, build_xml: str, engine: Any) -> dict[str, Any] | None:
+    """PoB2's own before/after of the plan, or None when the changed build is not what the search expected."""
+    variant = search.variant(plan)
+    applied = engine.apply_tree(build_xml, variant["add"], variant["remove"], search.other_sets)
+    if not applied:
+        return None
+    before, after = applied["before"], applied["after"]
+    expected = {nid: mode for nid, mode in before["allocated"].items() if int(nid) not in plan.remove}
+    for nid, mode in plan.add:
+        expected[str(nid)] = SHARED if search.tree.nodes[nid].get("global_only") else mode
+    if after["allocated"] != expected or not search.allowed(after["stats"], before["stats"]):
+        return None
+    if not all(
+        search.allowed(after["other_sets"][str(s)], before["other_sets"][str(s)], other_set=True)
+        for s in search.other_sets
+    ):
+        return None
+    return applied
+
+
+# The last result the chat tool made in each session, until the answer it belongs to is finished
+_chat_results: dict[str, dict[str, Any]] = {}
+
+
+def remember_for_chat(session_id: str, result: dict[str, Any]) -> None:
+    _chat_results[session_id] = result
+
+
+def take_chat_result(session_id: str | None) -> dict[str, Any] | None:
+    return _chat_results.pop(session_id or "", None)

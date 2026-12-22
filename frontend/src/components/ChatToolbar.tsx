@@ -26,6 +26,8 @@ interface ChatToolbarProps {
   onSuggestUpgrades?: (budget: { amount: string; currency: string }) => void;
   /** Ask the AI for exact PoB2 passive respec / next-points advice with Red/Green tree diff. */
   onRespec?: () => void;
+  /** Shown at the end of the row */
+  children?: ReactNode;
 }
 
 /** Item and build questions, one click away from the chat input. */
@@ -142,6 +144,7 @@ export default function ChatToolbar(props: ChatToolbarProps) {
             props.onUndo,
             props.undoing
           )}
+        {props.children}
       </div>
       {budgetOpen && props.hasBuild && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#3a1e20] bg-[#12090b] px-2.5 py-1.5 text-[11px]">

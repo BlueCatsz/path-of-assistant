@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app import agent, app_settings, cli_models, local_llm
+from app import agent, app_settings, cli_models, local_llm, passive_respec
 from app.config import Settings
 from app.tools import trade_price
 
@@ -480,3 +480,25 @@ def test_tool_call_index_keeps_fragments_of_one_call_together():
     # A continuation fragment (no id, no name) stays on the same call.
     assert local_llm._tool_call_index({"function": {"arguments": "\": 1}"}}, acc) == 0
     assert local_llm._tool_call_index({"index": 3, "function": {}}, acc) == 3
+
+
+@pytest.mark.anyio
+async def test_local_respec_tool_measures_and_hands_the_plan_to_the_chat(monkeypatch):
+    """The local provider has no shell for the passive-respec command: its own tool must do the same."""
+    build_id = "a" * 40
+    asked: dict = {}
+
+    def fake_respec(xml, _engine, **options):
+        asked.update(options, xml=xml)
+        return {"ok": True, "remove": [], "add": [{"id": "1"}]}
+
+    monkeypatch.setattr("app.pob_details.stored_build_xml", lambda bid: ("<x/>", None) if bid == build_id else ("", {"error": "no"}))
+    monkeypatch.setattr(local_llm, "passive_respec", fake_respec)
+    assert "poe2_passive_respec" in {t["function"]["name"] for t in local_llm.get_local_llm_tools()}
+    result = await local_llm.dispatch_local_tool(
+        "poe2_passive_respec", {"build_id": build_id, "mode": "next", "goal": "bogus", "points": 99}
+    )
+    assert result["build_id"] == build_id
+    assert (asked["mode"], asked["goal"], asked["points"]) == ("next", "no_loss", 15)
+    assert passive_respec.take_chat_result(build_id) == result
+    assert await local_llm.dispatch_local_tool("poe2_passive_respec", {"build_id": "nope"}) == {"error": "no"}

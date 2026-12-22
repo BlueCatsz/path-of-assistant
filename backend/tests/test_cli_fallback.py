@@ -214,3 +214,27 @@ def test_language_directive_japanese_french_and_portuguese():
     assert "Turkish" in agent._language_directive("güç sınavı diye bi şey açıldı o ne")
 
 
+def test_language_directive_korean():
+    question = "이 투구가 내 빌드에 좋아?"
+    assert "Write your entire answer in Korean" in agent._language_directive(question)
+    assert "official PoE 2" in agent._language_directive(question)
+    assert "Korean" in agent._language_directive("ㅇㅇ")  # chat shorthand is typed in single letters
+    # A Chinese character inside Korean text does not make it Chinese
+    assert "Korean" in agent._language_directive("이 활의 物理 피해는?")
+    for other, text in (
+        ("Japanese", "このヘルメットは強いですか？"),
+        ("Chinese", "這個頭盔適合我的流派嗎？"),
+        ("Turkish", "bu yay iyi mi, ne alayım"),
+    ):
+        assert other in agent._language_directive(text)
+    assert "Korean" not in agent._language_directive("Is this helmet good for my build?")
+
+
+def test_korean_item_under_another_language_follows_the_rule_of_the_other_scripts():
+    """The directive reads the whole message, item included, exactly as for Japanese and Chinese copies."""
+    for language, item in (
+        ("Japanese", "アイテムクラス：指輪\nレアリティ：レア"),
+        ("Chinese", "物品種類：戒指\n稀有度：稀有"),
+        ("Korean", "아이템 종류: 반지\n아이템 희귀도: 희귀"),
+    ):
+        assert f"wrote in {language}" in agent._language_directive(f"Is this any good?\n{item}")

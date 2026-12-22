@@ -565,10 +565,10 @@ def _live_lookup(monkeypatch, request, *, wait=lambda policy: 0.0):
         def wait_needed(self, policy, _c=1): return wait(policy)
         def record_check(self): pass
 
-    base = {"MinionCombinedDPS": 1000, "TotalEHP": 20000}
+    base = {"MinionDPS": 1000, "TotalEHP": 20000}
     monkeypatch.setattr(trade_price, "GUARD", FakeGuard())
     monkeypatch.setattr(trade_price, "price_check_enabled", lambda: True)
-    audit = {"dps_stat": "MinionCombinedDPS", "level": 80, "base": base, "slots": []}
+    audit = {"dps_stat": "MinionDPS", "level": 80, "base": base, "slots": []}
     monkeypatch.setattr(live_upgrades.pob_engine, "audit_items", lambda _x: audit)
     monkeypatch.setattr(live_upgrades, "find_upgrades", lambda *_a, **_k: [])
 
@@ -587,8 +587,8 @@ def _live_lookup(monkeypatch, request, *, wait=lambda policy: 0.0):
     monkeypatch.setattr(trade_price, "_request", request)
     monkeypatch.setattr(live_upgrades.pob_engine, "compare_item", lambda _x, _t: {
         "base": base, "slots": [
-            {"slot": "Ring 1", "stats": {**base, "MinionCombinedDPS": 9000}},
-            {"slot": "Ring 2", "stats": {**base, "MinionCombinedDPS": 1100}},
+            {"slot": "Ring 1", "stats": {**base, "MinionDPS": 9000}},
+            {"slot": "Ring 2", "stats": {**base, "MinionDPS": 1100}},
         ],
     })
     return asyncio.run(live_upgrades.find_best_live_upgrades("<PathOfBuilding2/>", total_budget=20, slot="Ring 2"))
@@ -615,7 +615,7 @@ def test_live_lookup_mixes_cheap_and_dear_listings_and_reads_only_its_own_slot(m
     assert [f.split("?", 1)[0].split(",")[0] for f in fetched] == ["asc0", "desc0"]
     assert ["q1" in fetched[0], "q2" in fetched[1]] == [True, True]  # a listing is read through its own search
     assert res["evaluated_count"] == 20
-    assert res["dps_stat"] == "MinionCombinedDPS"
+    assert res["dps_stat"] == "MinionDPS"
     assert res["winner"]["dps_pct"] == 10.0  # Ring 2, not the +800% of the other ring slot
 
 
@@ -646,15 +646,15 @@ def test_live_lookup_asks_for_less_when_the_site_says_too_complex(monkeypatch):
 
 def test_slot_floors_keep_skill_levels_and_skip_ignored_resistance():
     audit = {
-        "dps_stat": "MinionCombinedDPS",
-        "base": {"MinionCombinedDPS": 100, "LightningResist": 75, "IgnoredResists": []},
+        "dps_stat": "MinionDPS",
+        "base": {"MinionDPS": 100, "LightningResist": 75, "IgnoredResists": []},
         "slots": [
             # The item shows +4 with its catalyst; the floor is the roll a listing can have
             {"slot": "Amulet", "explicits": ["+4 to Level of all Minion Skills", "+40 to maximum Life"],
              "skill_levels": ["+3 to Level of all Minion Skills"],
-             "without": {"MinionCombinedDPS": 60, "LightningResist": 40, "IgnoredResists": ["LightningResist"]}},
+             "without": {"MinionDPS": 60, "LightningResist": 40, "IgnoredResists": ["LightningResist"]}},
             {"slot": "Gloves", "skill_levels": ["+2 to Level of all Melee Skills"],
-             "without": {"MinionCombinedDPS": 100, "LightningResist": 75}},
+             "without": {"MinionDPS": 100, "LightningResist": 75}},
         ],
     }
     assert [(c["text"], c["min"]) for c in live_upgrades.compute_slot_constraints(audit, "Amulet")] == [

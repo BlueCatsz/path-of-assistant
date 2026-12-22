@@ -24,12 +24,13 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator, ValidationError
 
-from app.agent import stream_poe2_chat
+from app.agent import active_quota_cooldowns, stream_poe2_chat
 from app.app_settings import apply_saved_cli_choices, router as app_settings_router
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
 from app.build_guardrails import evaluate_build_guardrails
 from app.cache import cache
 from app.cli_models import list_cli_models
+from app.cli_quota import cli_quota
 from app.config import CliProvider, get_settings
 from app.item_compare import (
     SLOT_LABELS,
@@ -48,6 +49,7 @@ from app.item_translate import (
     translate_item_to_english,
 )
 from app.item_upgrades import find_upgrades
+from app.passive_respec import MAX_POINTS, passive_respec, remember_for_chat
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build, parse_mobalytics_html
 from app.overlay_state import overlay_hub
 from app.passive_tree import get_passive_tree
@@ -73,6 +75,7 @@ from app.updater import (
     schedule_update_on_close,
     trigger_restart,
 )
+from app.weighted_trade import slot_trade_link
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -110,7 +113,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="PoE 2 Live Build & Wiki Assistant API",
-    version="1.8.8",
+    version="1.9.0",
     lifespan=lifespan,
 )
 
@@ -234,14 +237,6 @@ class ItemFindBestRequest(ItemRatingsRequest):
     auto_constraints: bool = True
 
 
-class PassiveRespecRequest(ItemRatingsRequest):
-    mode: Literal["respec", "next"] = "respec"
-    points: int = Field(default=5, ge=1, le=12)
-    weapon_set: int = Field(default=0, ge=0, le=2)
-    goal: Literal["no_loss", "dps", "ehp"] = "no_loss"
-    follow_guide: bool = True
-
-
 class PobTradeQueryRequest(ItemRatingsRequest):
     slot: str = Field(..., min_length=1, max_length=40)
     weights: str = Field(default="TotalDPS:1.0", max_length=200)
@@ -257,6 +252,17 @@ class ParseMobalyticsHtmlRequest(BaseModel):
     html: str = Field(..., min_length=1, max_length=8_000_000)
     filename: str = Field(default="mobalytics-build.html", max_length=255)
     session_id: str | None = None
+
+
+class PassiveRespecRequest(ItemRatingsRequest):
+    goal: Literal["no_loss", "dps", "ehp"] = "no_loss"
+    points: int = Field(default=5, ge=1, le=MAX_POINTS)
+    # "next" spends new points, "respec" refunds passives and spends their points again
+    mode: Literal["next", "respec"] = "respec"
+    # 0: shared passives only, 1-3: that weapon set only, None: whatever the mode allows
+    weapon_set: int | None = Field(default=None, ge=0, le=3)
+    # Set by the chat tool: the result is then shown with the answer being written
+    from_chat: bool = False
 
 
 class GuideUploadRequest(BaseModel):
@@ -337,6 +343,28 @@ async def health():
 async def list_models_endpoint(cli: CliProvider):
     """Models to choose from for one CLI; empty when it cannot list them."""
     return {"models": await asyncio.to_thread(list_cli_models, cli)}
+
+
+@app.get("/api/usage")
+async def cli_usage_endpoint():
+    """AI requests made through this app, and the models waiting for their quota to reset."""
+    return {"requests": session_store.cli_request_counts(), "cooldowns": active_quota_cooldowns()}
+
+
+@app.delete("/api/usage")
+async def clear_cli_usage_endpoint():
+    session_store.clear_cli_requests()
+    return {"cleared": True}
+
+
+@app.get("/api/usage/quota")
+async def cli_quota_endpoint(cli: CliProvider):
+    """What the CLI says is left of the account's quota (takes seconds).
+
+    No groups when it cannot say; ``unavailable`` when it normally can but the reading failed.
+    """
+    groups = await asyncio.to_thread(cli_quota, cli)
+    return {"groups": groups or [], "unavailable": groups is None}
 
 
 class LocalizeGameTextRequest(BaseModel):
@@ -543,9 +571,16 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
     if not found:
         return {"upgrade": None}
     upgrade = found[0]
-    link = await build_trade_search_link(upgrade.pop("trade_spec"))
+    spec = upgrade.pop("trade_spec")
+    upgrade.pop("weighted_trade_spec", None)  # PoB2 weighs the slot itself below
+    link = await slot_trade_link(
+        build_xml, upgrade["pob_slot"], {"max_level": spec["max_level"]}, spec, build_trade_search_link
+    )
     # A search that lost a filter would show items that do not fit: better no link
     upgrade["trade_url"] = None if link.get("unresolved") else link.get("url")
+    # "pob2_weighted", or "mod_filters" (the first mods above) with the reason PoB2 could not weigh the slot
+    upgrade["trade_link_type"] = link.get("link_type") if upgrade["trade_url"] else None
+    upgrade["weighted_unavailable"] = link.get("weighted_unavailable")
     return {"upgrade": upgrade}
 
 
@@ -610,28 +645,6 @@ async def item_find_best_endpoint(req: ItemFindBestRequest):
     )
 
 
-@app.post("/api/passive-respec")
-async def passive_respec_endpoint(req: PassiveRespecRequest):
-    """Run headless PoB2 passive tree respec or next-points optimization (0 AI tokens)."""
-    from app.passive_respec import analyze_passive_respec
-
-    build_xml = _session_build_xml(req.session_id)
-    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
-    loaded_build = session.get("loaded_build") if session else None
-    guide = session_store.get_guide(session) if session else None
-    return await asyncio.to_thread(
-        analyze_passive_respec,
-        build_xml,
-        mode=req.mode,
-        points=req.points,
-        weapon_set=req.weapon_set,
-        goal=req.goal,
-        follow_guide=req.follow_guide,
-        loaded_build=loaded_build,
-        guide=guide,
-    )
-
-
 @app.post("/api/pob-trade-query")
 async def pob_trade_query_endpoint(req: PobTradeQueryRequest):
     """Run PoB2's own TradeQueryGenerator headlessly and return the compact H4sI... trade2 URL."""
@@ -651,6 +664,32 @@ async def pob_trade_query_endpoint(req: PobTradeQueryRequest):
     )
     res.pop("query", None)
     return res
+
+
+@app.post("/api/passive-respec")
+async def passive_respec_endpoint(req: PassiveRespecRequest):
+    """The best passives found to take next or to swap, measured with the user's installed PoB2.
+
+    Always answers 200 for a known session; without a result it is ``{"ok": false, "error": <code>, "message"}``.
+    """
+    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
+    if not session:
+        raise HTTPException(status_code=404, detail="That session does not exist.")
+    loaded_build = session.get("loaded_build")
+    build_xml = read_build_xml(loaded_build)
+    if not build_xml:
+        code = "no_build" if not loaded_build else "no_pob2_snapshot" if _is_pob2_build(loaded_build) else "not_pob2_build"
+        return {"ok": False, "error": code, "message": character_unavailable(code)["message"]}
+    result = await asyncio.to_thread(
+        passive_respec, build_xml, pob_engine,
+        goal=req.goal, points=req.points, mode=req.mode, weapon_set=req.weapon_set,
+    )
+    if result["ok"]:
+        # The app compares it with the loaded build, so an outdated result is not taken for a current one
+        result["build_id"] = Path(str(loaded_build.get("pob_xml_path") or "")).stem
+    if req.from_chat and result["ok"]:
+        remember_for_chat(req.session_id, result)
+    return result
 
 
 def _guide_session(session_id: str) -> dict[str, Any]:
