@@ -241,3 +241,70 @@ def test_doryanis_prototype_makes_negative_lightning_res_a_note_not_a_warning():
     # In the second weapon set / stash the item does nothing
     unequipped = evaluate_build_guardrails({"pob_stats": stats, "items": [], "swap_items": [prototype]})
     assert any(w["severity"] == "critical" and "-181%" in w["message"] for w in unequipped["warnings"])
+
+
+def test_guide_check_reads_the_open_variant_as_the_web_app_sends_it(monkeypatch, tmp_path):
+    """The chat gets gear and skills at the top level; the session keeps them under ``variants``."""
+    data = tmp_path / "Data"
+    data.mkdir()
+    (data / "Gems.lua").write_text(
+        """return {
+\t["Metadata/Items/Gems/SkillGemLightningArrow"] = {
+\t\tname = "Lightning Arrow",
+\t},
+\t["Metadata/Items/Gems/SkillGemTornadoShot"] = {
+\t\tname = "Tornado Shot",
+\t},
+}""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(guide_mod, "find_pob2_install", lambda: tmp_path)
+    guide = _sample_guide()
+    variant = {
+        "title": "Main",
+        "items": [
+            {"slot": "amulet", "name": "Astramentis", "modifiers": ["+100 to all Attributes"]},
+            {"slot": "belt", "name": "Old Belt", "modifiers": ["+50 to maximum Life"]},
+        ],
+        "skills": [{"name": "Lightning Arrow", "supports": []}],
+    }
+    character = {"title": "Test Deadeye", "level": 80, "pob_stats": {"resistances": {"fire": 50}}}
+    stored = {**character, "variants": [variant]}
+    # The fields ChatInterface.tsx puts in ``loadedBuildContext``
+    sent = {
+        **character,
+        "active_variant_title": variant["title"],
+        "items": variant["items"],
+        "swap_items": [],
+        "skills": variant["skills"],
+        "passives": {},
+    }
+
+    report = evaluate_build_guardrails(sent, guide)
+    assert report == evaluate_build_guardrails(stored, guide)
+    assert report["guide"]["skills"]["missing"] == ["Tornado Shot"]
+    assert report["guide"]["slot_gaps"] == [{"slot": "belt", "missing": ["Fire Resistance"]}]
+
+    def guardrails(build: dict) -> str:
+        return agent._format_compact_build(build, build_guide=guide).split("### Build Guardrails")[1]
+
+    assert guardrails(sent) == guardrails(stored)
+    assert "Missing guide active skill: Tornado Shot" in guardrails(sent)
+    assert "Missing guide active skill: Lightning Arrow" not in guardrails(sent)
+    assert "Missing guide unique on amulet" not in guardrails(sent)
+
+
+def test_prompt_checks_the_guide_against_the_open_variant():
+    guide = _sample_guide()
+    build = {
+        "title": "Two variants",
+        "level": 80,
+        "active_variant_title": "Endgame",
+        "variants": [
+            {"title": "Leveling", "items": [{"slot": "amulet", "name": "Old Amulet"}], "skills": []},
+            {"title": "Endgame", "items": [{"slot": "amulet", "name": "Astramentis"}], "skills": []},
+        ],
+    }
+    prompt = agent._format_compact_build(build, build_guide=guide)
+    assert "Astramentis (amulet)" in prompt
+    assert "Missing guide unique on amulet" not in prompt
