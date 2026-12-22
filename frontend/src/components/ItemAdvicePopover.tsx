@@ -220,7 +220,10 @@ function LiveItemRow({ item, primary = false }: { item: FindBestLiveItem; primar
   return (
     <div className={`rounded border p-2 text-[11px] ${primary ? "border-[#3f6b47] bg-[#101812]" : "border-[#2f201b] bg-[#120c0b]"}`}>
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 font-semibold text-[#f3e4b2]">{item.name}</div>
+        <div className="min-w-0 font-semibold text-[#f3e4b2]">
+          {item.name}
+          {item.best_value && <span className="ml-1.5 text-[10px] font-medium text-[#86d996]">Best value</span>}
+        </div>
         <span
           className="shrink-0 rounded bg-[#24170c] px-1.5 py-0.5 font-mono text-[10px] text-[#f2d291]"
           title={convertedText || undefined}
@@ -629,6 +632,7 @@ export default function ItemAdvicePopover(props: ItemAdvicePopoverProps) {
           ) : (
             <div className="space-y-1.5">
               <p className="text-[11px] text-[#c3b092]">{liveResult.message || "No matching listings found."}</p>
+              {liveResult.runner_ups?.map((ru, i) => <LiveItemRow key={`${ru.name}-${i}`} item={ru} />)}
               {liveResult.retry_options && liveResult.retry_options.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {liveResult.retry_options.map((opt) => (

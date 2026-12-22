@@ -10,8 +10,8 @@ deterministic Spirit/Resistance constraints from ``pob_engine.audit_items``, and
 PoB2's exact ``TradeQueryGenerator`` weighted query. The trade site refuses every weighted-sum
 search without a login, so the player gets that query as a link and the live lookup turns it into
 "at least N of the mods PoB2 values most" searches. It fetches up to 20 listings,
-scores every real listing with ``pob_engine.compare_item``, rejects Spirit/Res/Attribute
-breaks, and returns the #1 winning item with its exact price, PoB2 delta, gain-per-currency,
+scores every real listing with ``pob_engine.compare_item``, never picks one that breaks
+Spirit/Res/Attributes, and returns the #1 winning item with its exact price, PoB2 delta, gain-per-currency,
 and compact 1-item ``H4sI...`` buy link matching desktop PoB2 Trader.
 """
 
@@ -23,13 +23,14 @@ import functools
 import json
 import math
 import re
+import time
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 
 from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
-from app.item_upgrades import RESIST_CAP, find_upgrades, res_ignored, score, trade_spec, wearable_mods
+from app.item_upgrades import MIN_GAIN, RESIST_CAP, find_upgrades, res_ignored, score, trade_spec, wearable_mods
 from app.pob_engine import pob_engine
 from app.tools import trade_price
 from app.tools.trade import (
@@ -117,6 +118,13 @@ _LIVE_MIN_FILTERS = 3
 _LIVE_SEARCHES = 2
 # Mods worth less than this share of the best one only dilute the search
 _LIVE_MIN_SHARE = 0.05
+# A second lookup right after the first one waits out the rate guard's short window (10 seconds)
+# instead of failing; anything longer is reported to the player
+_MAX_RATE_WAIT_SECONDS = 15.0
+# Listings this close to the biggest gain count as equally good: the cheaper one wins
+_NEAR_BEST_SHARE = 0.9
+_RATES_TIMEOUT_SECONDS = 8.0
+_RATES_RETRY_SECONDS = 300.0
 
 DEFAULT_PER_SLOT_SHARE = 0.40
 DEFAULT_MAX_CANDIDATES = 20
@@ -136,6 +144,21 @@ def resolve_pob_slot(slot: str | None) -> str:
         return "Weapon 1"
     key = raw.lower()
     return _SLOT_ALIASES.get(key) or _PAPERDOLL_TO_POB.get(key) or raw
+
+
+def active_weapon_slot(audit: dict[str, Any] | None, pob_slot: str) -> str:
+    """``pob_slot`` under the name PoB2 uses for the weapon set the build is calculated with.
+
+    A character on weapon set 2 has its bow in "Weapon 1 Swap", and PoB2 only compares items there.
+    """
+    if pob_slot not in ("Weapon 1", "Weapon 2"):
+        return pob_slot
+    for entry in (audit or {}).get("slots") or []:
+        # The audit lists the weapons of the active set only
+        in_use = re.fullmatch(r"Weapon \d( Swap| Set 3)?", str(entry.get("slot") or ""))
+        if in_use:
+            return pob_slot + (in_use.group(1) or "")
+    return pob_slot
 
 
 def parse_stat_weights(raw: str | list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -177,8 +200,40 @@ def parse_stat_weights(raw: str | list[dict[str, Any]] | None) -> list[dict[str,
     return parsed or [{"stat": "TotalDPS", "weightMult": 1.0}]
 
 
-def compute_slot_constraints(audit: dict[str, Any] | None, pob_slot: str) -> list[dict[str, Any]]:
-    """Deterministically derive Spirit & elemental resistance floors when replacing ``pob_slot``."""
+def _idle_skill_levels(build_xml: str, audit: dict[str, Any] | None, pob_slot: str) -> set[str]:
+    """The "+N to Level of all ... Skills" lines in ``pob_slot`` that add no damage to this build.
+
+    PoB2 calculates the item once more without each line. A line it cannot judge is not in the set.
+    """
+    entry = next((s for s in (audit or {}).get("slots") or [] if s.get("slot") == pob_slot), None) or {}
+    levels, lines = list(entry.get("skill_levels") or []), list(entry.get("explicits") or [])
+    if not levels or not lines:
+        return set()
+
+    def template(line: str) -> str:
+        # The shown line can have a catalyst's extra level: compare without the number
+        return _NUMBER_RE.sub("#", str(line)).strip().lower()
+
+    variants = [lines] + [[ln for ln in lines if template(ln) != template(level)] for level in levels]
+    results = pob_engine.try_mods(build_xml, pob_slot, variants)
+    if not results or not results[0]:
+        return set()
+    dps_stat = str((audit or {}).get("dps_stat") or "CombinedDPS")
+    full = float(results[0].get(dps_stat) or 0)
+    return {
+        level
+        for level, variant, without in zip(levels, variants[1:], results[1:])
+        if full > 0 and without and len(variant) < len(lines) and float(without.get(dps_stat) or 0) >= full * 0.9995
+    }
+
+
+def compute_slot_constraints(
+    audit: dict[str, Any] | None, pob_slot: str, *, idle_levels: set[str] | None = None
+) -> list[dict[str, Any]]:
+    """Deterministically derive Spirit, skill level & elemental resistance floors when replacing ``pob_slot``.
+
+    ``idle_levels``: skill level lines that do nothing for this build (see ``_idle_skill_levels``).
+    """
     if not isinstance(audit, dict):
         return []
     base = audit.get("base") or {}
@@ -212,6 +267,8 @@ def compute_slot_constraints(audit: dict[str, Any] | None, pob_slot: str) -> lis
     dps_stat = str(audit.get("dps_stat") or "CombinedDPS")
     if float(without.get(dps_stat) or 0) < float(base.get(dps_stat) or 0):
         for line in entry.get("skill_levels") or []:
+            if line in (idle_levels or ()):
+                continue
             levels = _SKILL_LEVEL_RE.match(str(line).strip())
             if levels:
                 constraints.append(
@@ -354,10 +411,14 @@ async def generate_pob_trade_link(
     data = await load_trade_data()
     stats_data = data.get("stats") or []
 
+    if audit is None and (auto_constraints or pob_slot.startswith("Weapon")):
+        audit = await asyncio.to_thread(pob_engine.audit_items, build_xml)
+    pob_slot = active_weapon_slot(audit, pob_slot)
+
     req_specs: list[dict[str, Any] | str] = []
     if auto_constraints:
-        slot_audit = audit if audit is not None else await asyncio.to_thread(pob_engine.audit_items, build_xml)
-        req_specs.extend(compute_slot_constraints(slot_audit, pob_slot))
+        idle_levels = await asyncio.to_thread(_idle_skill_levels, build_xml, audit, pob_slot)
+        req_specs.extend(compute_slot_constraints(audit, pob_slot, idle_levels=idle_levels))
     if required_stats:
         req_specs.extend(required_stats)
 
@@ -726,14 +787,94 @@ def _extract_spirit_breaks(before: dict[str, Any], after: dict[str, Any]) -> lis
     return []
 
 
-def _extract_attr_breaks(after: dict[str, Any]) -> list[str]:
+def _extract_attr_breaks(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """Attribute requirements the swap leaves unmet; a shortage the build already has only counts when it grows."""
     breaks: list[str] = []
     for val_key, req_key, label in (("Str", "ReqStr", "Str"), ("Dex", "ReqDex", "Dex"), ("Int", "ReqInt", "Int")):
         val = after.get(val_key)
         req = after.get(req_key)
-        if isinstance(val, (int, float)) and isinstance(req, (int, float)) and val < req:
+        if not isinstance(val, (int, float)) or not isinstance(req, (int, float)):
+            continue
+        short_before = max(0.0, float(before.get(req_key) or 0) - float(before.get(val_key) or 0))
+        if req - val > short_before:
             breaks.append(f"Short on {label}: {round(val)} / {round(req)} required")
     return breaks
+
+
+_rates_failed_at = -math.inf
+
+
+async def _refresh_exchange_rates(listings: list[dict[str, Any]], budget_currency: str, league: str) -> bool:
+    """Get exchange rates when a listing has another currency than the budget and the cached ones do not fit.
+
+    False when the cached rates are another league's: a divine is worth 300 exalted in one and 14 in
+    the next. Best effort: without rates the ranking still works, other currencies stay unconverted.
+    """
+    global _rates_failed_at
+    from app.economy_cache import economy_cache
+
+    if all(_extract_price(entry)[1] in ("", budget_currency) for entry in listings):
+        return True
+    same_league = economy_cache.league == league
+    if same_league and not economy_cache.is_stale or time.monotonic() - _rates_failed_at < _RATES_RETRY_SECONDS:
+        return same_league
+    try:
+        ok, _ = await asyncio.wait_for(economy_cache.refresh(league=league), _RATES_TIMEOUT_SECONDS)
+    except Exception:  # noqa: BLE001 - a missing price source must not cost the player the lookup
+        ok = False
+    if not ok:
+        _rates_failed_at = time.monotonic()
+    return ok or same_league
+
+
+async def _wait_for_rate_limit(guard: Any, fetches: int) -> None:
+    """Sit out a short pause of the rate guard before a lookup.
+
+    It sleeps without holding the locks and gives up on a longer pause; the lookup reports that one.
+    """
+    left = _MAX_RATE_WAIT_SECONDS
+    while True:
+        async with trade_price._lock, trade_price._process_lock(guard):
+            guard.load()
+            wait = max(guard.wait_needed("search", _LIVE_SEARCHES), guard.wait_needed("fetch", fetches))
+        if not 0 < wait <= left:
+            return
+        await asyncio.sleep(wait + 0.05)
+        left -= wait + 0.05
+
+
+def _rank_listings(evaluated: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """(winner, up to 3 runner-ups) of the listings PoB2 calls an upgrade.
+
+    The biggest gain wins, not the best gain per currency: that is always some nearly free item that
+    changes nothing. Of listings about as good as the biggest one the cheapest wins. The best value
+    comes right behind it (``best_value``). An item that breaks a cap or requirement never wins; it is
+    listed last, with its ``*_breaks``.
+    """
+    upgrades = [r for r in evaluated if r["gain"] > 0]
+    clean = [r for r in upgrades if not r["has_break"]]
+    worthwhile = [r for r in clean if not r["marginal_warning"]] or clean
+
+    def price(row: dict[str, Any]) -> float:
+        amount = row["price_amount"] if row["price_in_budget_currency"] is None else row["price_in_budget_currency"]
+        # No exchange rate: the price cannot be compared
+        return math.inf if row["gain_per_unit"] is None or amount is None else float(amount)
+
+    winner: dict[str, Any] | None = None
+    ranked: list[dict[str, Any]] = []
+    if worthwhile:
+        enough = max(r["gain"] for r in worthwhile) * _NEAR_BEST_SHARE
+        winner = min(
+            (r for r in worthwhile if r["gain"] >= enough),
+            key=lambda r: (not r["helps_spirit_deficit"], price(r), -r["gain"]),
+        )
+        value = max(worthwhile, key=lambda r: -math.inf if r["gain_per_unit"] is None else r["gain_per_unit"])
+        if value is not winner and value["gain_per_unit"] is not None:
+            value["best_value"] = True
+            ranked.append(value)
+    rest = [r for r in upgrades if r is not winner and not any(r is x for x in ranked)]
+    rest.sort(key=lambda r: (r["has_break"], bool(r["marginal_warning"]), -r["gain"], price(r)))
+    return winner, (ranked + rest)[:3]
 
 
 async def find_best_live_upgrades(
@@ -796,7 +937,7 @@ async def find_best_live_upgrades(
     target: dict[str, Any] | None = None
     found = await asyncio.to_thread(find_upgrades, audit, functools.partial(pob_engine.try_mods, build_xml), None)
     if slot:
-        resolved_slot = resolve_pob_slot(slot)
+        resolved_slot = active_weapon_slot(audit, resolve_pob_slot(slot))
         target = next((u for u in found if u.get("pob_slot") == resolved_slot), None)
         if not target:
             target = {
@@ -876,11 +1017,12 @@ async def find_best_live_upgrades(
     listings: list[dict[str, Any]] = []
     live_search_url: str | None = None
     partial = False
+    fetches_needed = math.ceil(cand_limit / trade_price.FETCH_BATCH)
     try:
+        await _wait_for_rate_limit(guard, fetches_needed)
         async with trade_price._lock, trade_price._process_lock(guard):
             guard.load()
             try:
-                fetches_needed = math.ceil(cand_limit / trade_price.FETCH_BATCH)
                 wait = max(guard.wait_needed("search", _LIVE_SEARCHES), guard.wait_needed("fetch", fetches_needed))
                 if wait > 0:
                     return {
@@ -1021,11 +1163,14 @@ async def find_best_live_upgrades(
             "message": "Another trade lookup is currently running. Try again in a few seconds.",
         }
 
+    rates_fit = await _refresh_exchange_rates(listings, budget_currency, link["league"])
     evaluated: list[dict[str, Any]] = []
+    engine_error = ""
     for entry in listings:
         item_text = listing_to_item_text(entry)
         cmp = await asyncio.to_thread(pob_engine.compare_item, build_xml, item_text)
         if not cmp:
+            engine_error = str(getattr(pob_engine, "last_error", "") or "").strip()
             continue
         # Only the slot being upgraded: a ring's numbers in the other ring slot answer another question
         after_stats = next(
@@ -1038,13 +1183,17 @@ async def find_best_live_upgrades(
         price_amt, price_cur = _extract_price(entry)
         # Sellers price in whatever they like (exalted / chaos / divine). Normalize to the budget
         # currency via the cached poe.ninja rates so value ranking isn't limited to exact matches.
-        price_in_budget = _price_in_budget_currency(price_amt, price_cur, budget_currency)
+        price_in_budget = (
+            _price_in_budget_currency(price_amt, price_cur, budget_currency)
+            if rates_fit or price_cur == budget_currency
+            else None
+        )
         same_cur = price_in_budget is not None and price_in_budget > 0
         gain_per_unit = round(gain / price_in_budget, 2) if same_cur else None
 
         res_breaks = _extract_res_cap_breaks(before_stats, after_stats)
         spirit_breaks = _extract_spirit_breaks(before_stats, after_stats)
-        attr_breaks = _extract_attr_breaks(after_stats)
+        attr_breaks = _extract_attr_breaks(before_stats, after_stats)
         has_break = bool(res_breaks or spirit_breaks or attr_breaks)
 
         dps_before = float(before_stats.get(dps_stat) or 0)
@@ -1078,6 +1227,8 @@ async def find_best_live_upgrades(
                 f"Marginal upgrade ({dps_pct:+.1f}% DPS / {ehp_pct:+.1f}% EHP) "
                 f"for {price_amt:g} {price_cur} — likely overpriced for this slot."
             )
+        elif 0 < gain < MIN_GAIN:
+            marginal_warning = f"Small upgrade only ({dps_pct:+.1f}% DPS / {ehp_pct:+.1f}% EHP)."
 
         # Log LOCAL_VS_LIVE_MISMATCH when a unique's cached poe.ninja price diverges sharply from live trade2.
         if item_obj.get("rarity") == "Unique" or item_obj.get("frameType") == 3:
@@ -1134,20 +1285,30 @@ async def find_best_live_upgrades(
             }
         )
 
-    # Strict quality gate: never recommend a downgrade over what the user currently wears.
-    strict_upgrades = [r for r in evaluated if r["gain"] > 0]
-    strict_upgrades.sort(
-        key=lambda r: (
-            r["has_break"],
-            bool(r["marginal_warning"]),
-            -(r["gain_per_unit"] if r["gain_per_unit"] is not None else -1e9),
-            not r["helps_spirit_deficit"],
-            -r["gain"],
-        )
-    )
-    winner = strict_upgrades[0] if strict_upgrades else None
+    if not evaluated:
+        # Listings were found but none could be judged: that is a failure, not "nothing for sale"
+        if listings:
+            reason = engine_error or f"PoB2 has no {target['pob_slot']} slot for these items in this build"
+            message = f"Found {len(listings)} listing(s), but PoB2 could not compare any of them: {reason}"
+        else:
+            message = "The matching listings were sold or removed before PoB2 could check them. Try again."
+        return {
+            "error": "comparison_failed" if listings else "listings_gone",
+            "slot": target["slot"],
+            "weighted_trade_url": link.get("url"),
+            "live_search_url": live_search_url,
+            "applied_constraints": applied_constraints,
+            "message": message,
+        }
+
+    winner, runner_ups = _rank_listings(evaluated)
     empty_message = None
-    if not winner and evaluated:
+    if not winner and runner_ups:
+        empty_message = (
+            f"Checked {len(evaluated)} listing(s): every upgrade among them breaks a resistance cap, Spirit or an "
+            "attribute requirement, so there is no winner. The runner-ups say what each one breaks."
+        )
+    elif not winner:
         empty_message = (
             f"Checked {len(evaluated)} listing(s), but none were a net PoB2 upgrade over your current item."
         )
@@ -1182,7 +1343,7 @@ async def find_best_live_upgrades(
         "evaluated_count": len(evaluated),
         "dps_stat": dps_stat,
         "winner": winner,
-        "runner_ups": strict_upgrades[1:4],
+        "runner_ups": runner_ups,
         "message": empty_message,
         "disclosure": trade_price.DISCLOSURE,
     }

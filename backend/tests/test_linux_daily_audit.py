@@ -210,6 +210,7 @@ def test_find_best_ranks_listings_priced_in_other_currencies(monkeypatch):
         return {"base": base, "slots": [{"slot": "Ring 1", "stats": {**base, "CombinedDPS": 11000}}]}
 
     _patch_find_best(monkeypatch, listings, compare)
+    monkeypatch.setattr(economy_cache, "league", "Standard")
     monkeypatch.setattr(economy_cache, "convert", lambda amt, frm, to: amt / 400.0 if frm == "exalted" else None)
     res = asyncio.run(live_upgrades.find_best_live_upgrades("<x/>", total_budget=20, slot="Ring 1"))
     # 100 ex == 0.25 div for the same gain beats 4 div; before, the ex listing had no value score at all.
