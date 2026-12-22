@@ -42,7 +42,7 @@ export interface CliSetting {
   options: { id: string; label: string; installed: boolean }[];
 }
 
-export type UiLanguage = "en" | "tr" | "de" | "fr" | "es" | "pt" | "ru" | "ja" | "zh-TW";
+export type UiLanguage = "en" | "tr" | "de" | "fr" | "es" | "pt" | "ru" | "ja" | "ko" | "zh-TW";
 
 export interface AppSettings {
   cli: CliSetting;
@@ -63,6 +63,57 @@ async function readError(res: Response, fallback: string): Promise<string> {
 export async function getAppSettings(): Promise<AppSettings> {
   const res = await fetch(`${API_BASE}/api/settings`);
   if (!res.ok) throw new Error(await readError(res, "Could not load settings."));
+  return res.json();
+}
+
+export interface CliUsage {
+  /** Answered requests of the last 7 days */
+  requests: { provider: string; model: string; today: number; week: number }[];
+  /** Models whose quota ran out; "estimated" when the CLI did not say when it resets */
+  cooldowns: { provider: string; model: string; seconds_left: number; estimated: boolean }[];
+  /** When this was read (ms), the moment `seconds_left` counts from */
+  loaded_at: number;
+}
+
+export interface QuotaGroup {
+  name: string;
+  limits: { window: string; name: string; remaining: number; resets_at: string | null }[];
+  /** The app's models for this CLI draw from this group */
+  in_use: boolean;
+}
+
+export interface CliQuota {
+  /** Empty when the CLI does not report its quota */
+  groups: QuotaGroup[];
+  /** The CLI does report it, but it could not be read just now */
+  unavailable: boolean;
+}
+
+/** Below this share of a limit the app warns about it */
+export const LOW_QUOTA = 0.2;
+
+export const formatResetTime = (lang: string, at: string | number) =>
+  new Date(at).toLocaleString(lang, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+export async function getCliUsage(): Promise<CliUsage> {
+  const res = await fetch(`${API_BASE}/api/usage`);
+  if (!res.ok) throw new Error(await readError(res, "Could not load the AI usage."));
+  return { ...(await res.json()), loaded_at: Date.now() };
+}
+
+export async function clearCliUsage(): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/usage`, { method: "DELETE" });
+  if (!res.ok) throw new Error(await readError(res, "Could not clear the AI usage."));
+}
+
+export async function getCliQuota(cli: string): Promise<CliQuota> {
+  const res = await fetch(`${API_BASE}/api/usage/quota?cli=${encodeURIComponent(cli)}`);
+  if (!res.ok) throw new Error(await readError(res, "Could not load the quota."));
   return res.json();
 }
 

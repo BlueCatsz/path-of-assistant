@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from app import local_llm, passive_respec
+from app import local_llm
 from app.passive_tree import PassiveTreeEngine
 
 
@@ -39,37 +39,8 @@ def switch_tree(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     tree = PassiveTreeEngine(path)
-    monkeypatch.setattr(passive_respec, "get_passive_tree", lambda: tree)
     monkeypatch.setattr(local_llm, "get_passive_tree", lambda: tree)
     return tree
-
-
-def _build(class_name: str, ascendancy: str = "") -> dict[str, Any]:
-    return {"class_name": class_name, "ascendancy": ascendancy, "passives": {"selected_ids": ["2", "3"]}}
-
-
-def test_custom_diff_uses_the_characters_class_tree(switch_tree):
-    diff = passive_respec.build_custom_tree_diff({"remove": ["Witch Bridge"]}, loaded_build=_build("Witch"))
-    assert diff is not None
-    assert diff["remove_ids"] == ["3"]
-    assert diff["remove_nodes"][0]["name"] == "Witch Bridge"
-    assert diff["unresolved"] == []
-
-
-def test_custom_diff_resolves_class_from_ascendancy(switch_tree):
-    diff = passive_respec.build_custom_tree_diff(
-        {"remove": ["Witch Bridge"]}, loaded_build=_build("", "Infernalist")
-    )
-    assert diff is not None
-    assert diff["remove_ids"] == ["3"]
-
-
-def test_custom_diff_other_class_does_not_see_witch_names(switch_tree):
-    # A Ranger's node 3 is plain "Bridge": nothing resolves, so there is no diff to draw.
-    assert passive_respec.build_custom_tree_diff({"remove": ["Witch Bridge"]}, loaded_build=_build("Ranger")) is None
-    diff = passive_respec.build_custom_tree_diff({"remove": ["Bridge"]}, loaded_build=_build("Ranger"))
-    assert diff is not None
-    assert diff["remove_ids"] == ["3"]
 
 
 @pytest.mark.anyio

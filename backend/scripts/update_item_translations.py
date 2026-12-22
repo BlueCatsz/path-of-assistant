@@ -44,6 +44,9 @@ LABEL_IDS = {
     "ItemRequirementsLabel", "Level", "SupportGemCountShortStrength", "SupportGemCountShortDexterity",
     "SupportGemCountShortIntelligence", "EssenceCorrupted", "SortMethodQuality",
 }
+# The two header labels of every copy. They win when another label has the same text: Korean
+# writes '아이템 희귀도' for both 'Rarity' and the waystone's 'Item Rarity'.
+HEADER_LABEL_IDS = {"ItemDisplayStringClass", "ItemDisplayStringRarity"}
 # Defence labels the game takes from elsewhere; same wording as app/item_parser.py knows them.
 EXTRA_LABELS = {
     "Turkish": {"Kaçınma Puanı": "Evasion Rating", "Kaçınma": "Evasion Rating", "Blok Şansı": "Block chance", "Ruh": "Spirit"},
@@ -108,6 +111,21 @@ EXTRA_LABELS = {
         "フラクチャー": "fractured",
         "冒涜": "desecrated",
         "クラフト": "crafted",
+    },
+    # Every word below is official text; the ClientStrings id (or table) it comes from is noted.
+    # The game has no Korean word for the '(augmented)' tag, so none is listed. That a Korean
+    # client localises the other tags on a copy is NOT confirmed: English ones work regardless.
+    "Korean": {
+        "요구사항": "Requirements",  # ItemPopupRequirements
+        "복제": "Mirrored",  # ItemPopupMirrored
+        "축성": "Sanctified",  # ItemPopupSanctified
+        "두 번 타락": "Twice Corrupted",  # ItemPopupDoubleCorrupted
+        "고정 속성": "implicit",  # UnifiedCraftingCategoryImplicit
+        "룬": "rune",  # the word in the BaseItemTypes rune names
+        "인챈트": "enchant",  # UnifiedCraftingCategoryEnchant
+        "분열된": "fractured",  # ModDescriptionLineFractured
+        "훼손된": "desecrated",  # ModDescriptionLineDesecrated
+        "제작된": "crafted",  # ModDescriptionLineCrafted
     },
 }
 
@@ -194,7 +212,11 @@ def build(export: Path, language: str) -> dict:
             continue
         e, l = clean_game_text(str(a.get("Text") or "")), clean_game_text(str(b.get("Text") or ""))
         if e and l and e != l and "{" not in e and len(e) < 60:
-            labels.setdefault(l.rstrip(":： ").strip(), e.rstrip(":： ").strip())
+            l, e = l.rstrip(":： ").strip(), e.rstrip(":： ").strip()
+            if cid in HEADER_LABEL_IDS:
+                labels[l] = e
+            else:
+                labels.setdefault(l, e)
 
     for loc, en in EXTRA_LABELS.get(language, {}).items():
         labels.setdefault(loc, en)

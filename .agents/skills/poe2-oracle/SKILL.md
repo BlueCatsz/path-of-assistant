@@ -63,6 +63,8 @@ Run from the `backend/` directory using the project's virtual environment Python
 - **Raw PoB2 file of a loaded build**, part by part (the id is the "PoB2 build id" in the build context):
   ```bash
   python scripts/poe2_tool.py pob-build --id <build id> --section Items
+  # Next passive points / respec measured by the installed PoB2 (--goal no_loss|dps|ehp, --mode next|respec)
+  python scripts/poe2_tool.py passive-respec --build <build id> --goal dps --points 5 --mode next
   ```
 
 ### Official `pathofexile.com/trade2` Search Links
@@ -79,6 +81,11 @@ Run from the `backend/` directory using the project's virtual environment Python
   - **A mod is never guessed.** Shorthand is used only when it can mean one stat (`"fire res 30"`, `"movement speed 30%"`, `"life 80"`). Anything that could mean several (`"physical damage"`, `"life"`, `"crit chance"`) is left **out** of the link, named in `unresolved`, and `stat_candidates` lists `{requested, candidates: [{id, text, type}]}`. Run the command again with the exact `text` (or `id`) of the candidate that is meant, or ask the user which one; never hand over a link while `unresolved` is not empty without saying what is missing.
   - `resolved_stats[].same_text_stats`: the trade site lists a few mods under several IDs (`# to Spirit`, `#% increased Spirit`, `#% increased Critical Hit Chance`, `# to all Attributes`); the link then accepts an item with any one of them. Nothing to fix.
   - Numeric filters: `--min-`/`--max-` for `pdps`, `edps`, `dps`, `aps`, `crit`, `armour`, `evasion`, `energy-shield`, `spirit`, `block`, `rune-sockets`; plus `--max-level`, `--min-item-level`, `--max-price` (not negative). `--league` ignores case.
+- **PoB2-weighted search for one slot** (needs Path of Building 2; still only a link): PoB2 weighs every mod by how much it improves that build and the site ranks items by the sum.
+  ```bash
+  python scripts/poe2_tool.py trade-link --id <build id> --slot "Ring 1" --max-price 5 --currency exalted
+  ```
+  `link_type: pob2_weighted` comes with `weights` (most helpful mod first). `link_type: mod_filters` or `error: weighted_unavailable` means PoB2 could not weigh the slot (`weighted_unavailable.message` says why): tell the user, and use `--category` and `--stat`. Slots: weapons and off-hands of the weapon set PoB2 calculates with, armour, amulet, rings, belt; an item must be equipped there.
 - **Live price check** (same filters; 1 search + up to 2 fetch requests, cached 5 min). **Opt-in, off by default:** it uses the trade site's undocumented API (`api/trade2`), which is not approved by Grinding Gear Games and is used at the user's own risk. It runs only when `TRADE_PRICE_CHECK_ENABLED=true` is set in `backend/.env` (or in the environment of the process, e.g. the MCP client's `env` block); `trade-link` works either way.
   ```bash
   python scripts/poe2_tool.py trade-price --name "Greentusk"

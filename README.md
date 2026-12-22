@@ -176,7 +176,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, Linux) or [`mcp-setup
       Works with <code>agy</code> (free Google account), <code>codex</code>, <code>opencode</code> (free or <a href="LOCAL-AI-GUIDE.md">100% local Ollama</a>), <code>cursor</code>, <code>copilot</code>, <code>qwen</code>, <code>amp</code>, <code>goose</code>, and <code>claude</code>. Switch main/fallback CLIs &amp; models anytime in <strong>Settings</strong>.
     </td>
     <td width="50%" valign="top">
-      <strong>Standalone MCP Server (17 Tools)</strong><br />
+      <strong>Standalone MCP Server (18 Tools)</strong><br />
       Run <code>backend/mcp_server.py</code> over <code>stdio</code> inside Antigravity, Claude Desktop/Code, Cursor, or Codex (<a href="mcp-setup.md"><code>mcp-setup.md</code></a>). Visual workspace panels remain exclusive to the full Hybrid Workspace.
     </td>
   </tr>
@@ -217,7 +217,7 @@ A frameless, always-on-top HUD over Path of Exile 2 powered by the same local se
 <summary>Overlay details: headless PoB2 calcs, non-English items, "Equipped" local changes, ToS safety &amp; Linux/macOS</summary>
 
 - **Exact PoB2 character DPS:** Runs your installed PoB2 calc engine silently in the background (no window, no auto-updates, nothing written to your PoB2 folder). When PoB2 cannot calculate a result, the card clearly explains why and labels weapon-only DPS as a fallback. Set a custom path via `POB2_INSTALL_DIR` in `backend/.env`.
-- **Any game language:** Turkish client copies translate instantly offline via the game's own text (`data/item_text_turkish.json`); unknown lines or other languages show weapon DPS right away and update with verified AI-translated PoB2 character DPS a few seconds later (accepted only when every number and weapon base damage matches).
+- **Any game language:** Turkish, Spanish, French, Portuguese, Traditional Chinese, Japanese and Korean client copies translate instantly offline via the game's own text (`data/item_text_<language>.json`); unknown lines or other languages show weapon DPS right away and update with verified AI-translated PoB2 character DPS a few seconds later (accepted only when every number and weapon base damage matches).
 - **"Equipped" keeps your build current:** Click **Equipped** on a comparison card (or tell chat *"I equipped it"* / *"taktım"*) to update the session build via PoB2 without touching your PoB2 save file. Revert anytime with **Undo all** or **Refresh PoB2**.
 - **Rebindable key &amp; sticky preferences:** Rebind the drawer toggle in **Build &amp; HUD → Overlay Controls** (captured only while PoE 2 or the overlay is focused). Saves position across monitors, opacity, Auto-Compare, Auto-Hide, and click-through lock. Zone &amp; level come from read-only tailing of `logs/Client.txt`.
 - **100% ToS-safe by design:** Never reads game memory, injects DLLs, modifies game files, or sends inputs to the game. Requires Windows 10/11, Edge WebView2 (preinstalled on Windows 11), and PoE 2 in **Windowed Fullscreen** or **Windowed** mode.
@@ -244,12 +244,13 @@ path-of-assistant/
 │   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine (5,422 nodes)
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS, rune & resistance parser
 │   │   ├── item_compare.py       # Overlay & workspace item comparison against equipped PoB2 gear
+│   │   ├── passive_respec.py     # PoB2-measured next passive points & respec
 │   │   ├── item_ratings.py       # Equipped gear mod-tier & PoB2 removal audit ratings
 │   │   ├── item_upgrades.py      # PoB2-tested best upgrade mods per slot + trade links
 │   │   ├── build_guide.py        # .build & Mobalytics .zip build guide checklist parser
 │   │   ├── pob_engine/           # Headless PoB2 calc worker (Windows lua51.dll & Linux/macOS libluajit-5.1)
 │   │   ├── item_translate.py     # Verified translation of non-English Ctrl+C items for PoB2
-│   │   ├── item_text_table.py    # Offline Turkish, Spanish & Traditional Chinese -> English game-text tables
+│   │   ├── item_text_table.py    # Offline game-text tables (Turkish, Spanish, Japanese, Korean, ...) -> English
 │   │   ├── client_log.py         # Read-only PoE 2 Client.txt tailer (zone, level)
 │   │   ├── overlay_state.py      # Live SSE event hub & HUD preferences
 │   │   ├── pob_parser.py         # PoB2 share code / pobb.in / local XML + PlayerStat & Config
@@ -257,7 +258,7 @@ path-of-assistant/
 │   │   ├── sessions.py           # SQLite Build Environments & persistent chat memory
 │   │   └── tools/                # poe2wiki.net MediaWiki/Cargo, trade2 links & opt-in price check
 │   ├── data/tree.json            # PoE 2 v1.0 Passive Skill Tree (5,422 nodes)
-│   ├── mcp_server.py             # Standalone MCP stdio server (17 PoE 2 tools)
+│   ├── mcp_server.py             # Standalone MCP stdio server (18 PoE 2 tools)
 │   ├── scripts/                  # poe2_tool.py CLI & data refresh scripts
 │   └── tests/                    # Pytest test suite (640+ tests)
 ├── frontend/                     # Next.js + Tailwind visual workspace & overlay UI

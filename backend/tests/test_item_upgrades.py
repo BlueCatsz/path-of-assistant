@@ -150,5 +150,5 @@ def test_resistance_that_changes_nothing_is_worth_nothing():
 
 
 def test_minion_damage_ranks_mods_when_the_character_deals_none():
-    base = {"CombinedDPS": 0, "MinionCombinedDPS": 1000, "TotalEHP": 1000}
-    assert round(score(base, {**base, "MinionCombinedDPS": 1100}, "MinionCombinedDPS"), 6) == 10
+    base = {"CombinedDPS": 0, "MinionDPS": 1000, "TotalEHP": 1000}
+    assert round(score(base, {**base, "MinionDPS": 1100}, "MinionDPS"), 6) == 10

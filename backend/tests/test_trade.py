@@ -379,6 +379,12 @@ def test_spanish_game_names_and_mods_translate():
     assert translate_game_name("デュアルストリングボウ", "item") == "Dualstring Bow"
     assert translate_game_mod("最大ライフ +60") == "+60 to maximum Life"
     assert translate_game_mod("火耐性 ＋30％") == "+30% to Fire Resistance"
+    # Korean
+    assert translate_game_name("투구", "category") == "Helmets"
+    assert translate_game_name("반지", "category") == "Rings"
+    assert translate_game_name("단궁", "item") == "Shortbow"
+    assert translate_game_mod("생명력 최대치 +60") == "+60 to maximum Life"
+    assert translate_game_mod("화염 저항 ＋30％") == "+30% to Fire Resistance"
 
     out = build_trade_query(
         {

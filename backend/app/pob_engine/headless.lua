@@ -176,25 +176,17 @@ local function pickStats(output)
 			stats[key] = v
 		end
 	end
-	-- A minion skill's damage is a separate output: the player's own DPS stays 0
-	for _, key in ipairs({ "CombinedDPS", "TotalDPS" }) do
-		local v = output.Minion and output.Minion[key]
-		if type(v) == "number" and v == v and v > 0 and v ~= math.huge then
-			stats["Minion" .. key] = v
-		end
-	end
+	-- What minions deal is a separate output: the character's own DPS stays 0 for a minion skill
+	local minionDPS = output.Minion and output.Minion.CombinedDPS
+	stats.MinionDPS = type(minionDPS) == "number" and minionDPS == minionDPS and minionDPS < math.huge and minionDPS or 0
 	return stats
 end
 
--- The stat that says how much damage the build does: the Full DPS roll-up when the build uses it,
--- the minions' DPS when the main skill only deals damage through them, else the main skill's DPS
-local function dpsStat(output, useFullDPS)
+-- The stat that describes the build's damage: Full DPS when the build uses it, the minions' when the
+-- character itself deals none (like dps_stat in passive_respec.py), else the main skill's
+local function dpsStat(stats, useFullDPS)
 	if useFullDPS then return "FullDPS" end
-	local minion = output and output.Minion and output.Minion.CombinedDPS
-	if type(minion) == "number" and minion > 0 and (output.CombinedDPS or 0) <= 0 then
-		return "MinionCombinedDPS"
-	end
-	return "CombinedDPS"
+	return (stats.CombinedDPS or 0) == 0 and (stats.MinionDPS or 0) > 0 and "MinionDPS" or "CombinedDPS"
 end
 
 local function currentBuild()
@@ -248,7 +240,7 @@ local function buildStats(build)
 	local stats = useFullDPS and calcFunc({ }, true) or calcBase
 	local picked = pickStats(stats)
 	picked.IgnoredResists = ignoredResists(build, stats)
-	return picked, dpsStat(stats, useFullDPS)
+	return picked, dpsStat(picked, useFullDPS)
 end
 
 -- Equip an item in one slot of the loaded build and return the new build XML.
@@ -359,7 +351,7 @@ function poa_compare(itemText)
 		ok = true,
 		item = item.name,
 		unsupported = unsupported,
-		dps_stat = dpsStat(base, useFullDPS),
+		dps_stat = dpsStat(pickStats(base), useFullDPS),
 		base = baseStats,
 		slots = slots,
 	})
@@ -464,7 +456,7 @@ function poa_audit()
 	return json.encode({
 		ok = true,
 		level = build.characterLevel,
-		dps_stat = dpsStat(base, useFullDPS),
+		dps_stat = dpsStat(pickStats(base), useFullDPS),
 		base = baseStats,
 		slots = slots,
 	})
@@ -774,509 +766,439 @@ function poa_trade_query(argJson)
 	})
 end
 
--- Exact headless PoB2 passive tree respec / next-points optimizer.
--- Never permanently mutates spec.allocNodes or node.allocMode: evaluates candidate swaps
--- strictly via calcFunc({ addNodes = ..., removeNodes = ..., weaponSet = ws }) overrides
--- and restores any temporary allocMode edits inside pcall.
-function poa_passive_respec(argJson)
+-- ---------------------------------------------------------------------------
+-- BEGIN PoB2-weighted trade search (app/weighted_trade.py)
+-- PoB2's own TradeQueryGenerator (the desktop Trader's "Find best") without its window
+-- ---------------------------------------------------------------------------
+
+-- argText is JSON: { slot, stat_weights = { { stat, weightMult }, ... }, max_level, budget_ms };
+-- max_level (of the items) is the character's level when left out.
+-- Answers { ok, query, mods = { { id, text, weight, gain }, ... } } with the most helpful mod first, or
+-- { ok, unavailable = "<code>", detail } when PoB2 cannot weigh this slot. The loaded build is not
+-- changed and nothing is downloaded.
+function poa_trade_weights(argText)
+	local function unavailable(code, detail)
+		return json.encode({ ok = true, unavailable = code, detail = detail and tostring(detail):sub(1, 300) or nil })
+	end
+	local args = json.decode(argText)
 	local build = currentBuild()
-	if not build or not build.spec or not build.calcsTab then
+	if not build or not build.itemsTab then
 		return json.encode({ ok = false, error = "No build loaded." })
 	end
-	local okArg, args = pcall(json.decode, argJson or "{}")
-	if not okArg or type(args) ~= "table" then args = { } end
+	if type(args) ~= "table" or type(args.stat_weights) ~= "table" then
+		return json.encode({ ok = false, error = "Bad trade search request." })
+	end
+	-- Without this file PoB2 downloads the trade stats and writes into the install: never let it get there
+	local queryMods = io.open("Data/QueryMods.lua", "r")
+	if not queryMods then return unavailable("missing_data") end
+	queryMods:close()
 
-	local mode = args.mode == "next" and "next" or "respec"
-	local points = math.floor(tonumber(args.points) or 5)
-	if points < 1 then points = 1 end
-	if points > 12 then points = 12 end
-	local reqWs = math.floor(tonumber(args.weaponSet) or 0)
-	if reqWs ~= 1 and reqWs ~= 2 then reqWs = 0 end
-	local goal = args.goal or "no_loss"
-	if goal ~= "dps" and goal ~= "ehp" then goal = "no_loss" end
-	local lockKeystones = args.lockKeystones ~= false
+	local slot = build.itemsTab.slots[args.slot or ""]
+	if not slot or slot.nodeId then return unavailable("unsupported_slot") end
+	-- PoB2 gives every mod on the weapon set it does not calculate with a value of zero
+	local weaponSet = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or build.itemsTab.activeItemSet.weaponSet
+	if slot.inactive or (slot.weaponSet and slot.weaponSet ~= weaponSet) then
+		return unavailable("inactive_weapon_set")
+	end
+	-- The equipped item tells which item class to search for (one- or two-handed, shield, quiver...)
+	local item = build.itemsTab.items[slot.selItemId]
+	if not item or not item.base then return unavailable("empty_slot") end
 
-	local lockedIds = { }
-	if type(args.lockedIds) == "table" then
-		for _, id in ipairs(args.lockedIds) do
-			local num = tonumber(id)
-			if num then lockedIds[num] = true end
+	local main = mainObject.main
+	local openPopup, closePopup = rawget(main, "OpenPopup"), rawget(main, "ClosePopup")
+	local query, queryError, generator
+	local timedOut, unsupported = false, false
+	local ok, err = pcall(function()
+		-- The generator shows a progress window; an instance field hides the method until it is put back
+		main.OpenPopup = function() end
+		main.ClosePopup = function() end
+		generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = build.itemsTab, build = build })
+		generator.tradeTypeIndex = 2 -- "available", like the app's other trade links
+		generator.requesterCallback = function(_, q, e) query, queryError = q, e end
+		generator:StartQuery(slot, {
+			statWeights = args.stat_weights,
+			-- Runes can be added to any item, and corruption is a gamble: weigh what the item rolled
+			includeRunes = false,
+			includeCorrupted = false,
+			includeMirrored = false,
+			jewelType = "Any",
+			maxLevel = args.max_level or build.characterLevel,
+		})
+		local co = generator.calcContext.co
+		if not co then
+			unsupported = true
+			return
 		end
-	end
-	local preferredIds = { }
-	if type(args.preferredIds) == "table" then
-		for _, id in ipairs(args.preferredIds) do
-			local num = tonumber(id)
-			if num then preferredIds[num] = true end
-		end
-	end
-
-	local spec = build.spec
-	spec:BuildAllDependsAndPaths()
-	local activeWs = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or 1
-	local ws = reqWs > 0 and reqWs or activeWs
-
-	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
-	if not calcFunc or not calcBase then
-		return json.encode({ ok = false, error = "PoB2 calculator unavailable." })
-	end
-	local useFullDPS = (calcBase.FullDPS or 0) > 0
-	local dpsKey = dpsStat(calcBase, useFullDPS)
-
-	local okBase, baseOut = pcall(calcFunc, { weaponSet = ws }, useFullDPS)
-	if not okBase or not baseOut then
-		return json.encode({ ok = false, error = "Could not compute baseline stats." })
-	end
-	local baseStats = pickStats(baseOut)
-	local baseDps = baseStats[dpsKey] or 0
-	local baseEhp = baseStats.TotalEHP or 0
-
-	local function pctDelta(before, after)
-		if before and before > 0 then
-			return ((after or 0) / before - 1) * 100
-		end
-		return 0
-	end
-
-	local function nodeInfo(node, overrideMode)
-		local m = overrideMode
-		if m == nil then m = node.allocMode or 0 end
-		return {
-			id = tostring(node.id),
-			name = node.dn or node.name or tostring(node.id),
-			type = node.type or "Normal",
-			alloc_mode = m,
-		}
-	end
-
-	local function canAllocInWs(node, targetWs)
-		if targetWs == 0 then return true end
-		if node.ascendancyName or node.type == "Keystone" or node.type == "Socket" or node.containJewelSocket then
-			return false
-		end
-		return true
-	end
-
-	local function checkRails(after)
-		-- Resistances: never drop a capped res below 75, never lower an already-uncapped res
-		for _, rk in ipairs({ "FireResist", "ColdResist", "LightningResist", "ChaosResist" }) do
-			local b = baseStats[rk]
-			local a = after[rk]
-			if type(b) == "number" and type(a) == "number" then
-				if rk ~= "ChaosResist" and b >= 75 and a < 75 then return false end
-				if (rk == "ChaosResist" or b < 75) and a < b - 0.01 then return false end
+		local deadline = GetTime() + (tonumber(args.budget_ms) or 20000)
+		while coroutine.status(co) ~= "dead" do
+			-- It hands control back every 50 ms
+			local stepOk, stepErr = coroutine.resume(co, generator)
+			if not stepOk then error(stepErr, 0) end
+			if coroutine.status(co) ~= "dead" and GetTime() > deadline then
+				timedOut = true
+				return
 			end
 		end
-		-- Spirit: never worsen negative unreserved spirit or create a new deficit
-		local bSp = baseStats.SpiritUnreserved
-		local aSp = after.SpiritUnreserved
-		if type(bSp) == "number" and type(aSp) == "number" then
-			if bSp < 0 and aSp < bSp - 0.01 then return false end
-			if bSp >= 0 and aSp < 0 then return false end
-		end
-		-- Attributes: never introduce a new req deficit or worsen an existing one
-		for _, pair in ipairs({ { "Str", "ReqStr" }, { "Dex", "ReqDex" }, { "Int", "ReqInt" } }) do
-			local ak, rk = pair[1], pair[2]
-			local bCur, bReq = baseStats[ak] or 0, baseStats[rk] or 0
-			local aCur, aReq = after[ak] or 0, after[rk] or 0
-			if aCur < aReq then
-				local bDef = math.max(0, bReq - bCur)
-				local aDef = aReq - aCur
-				if aDef > bDef + 0.01 then return false end
-			end
-		end
-		return true
-	end
-
-	local function scoreGoal(dpsPct, ehpPct, isPreferred)
-		if goal == "no_loss" then
-			if dpsPct < -0.05 or ehpPct < -0.05 then return nil end
-			if (dpsPct + ehpPct) <= 0.05 then return nil end
-			return (dpsPct + ehpPct) + (isPreferred and 15 or 0)
-		elseif goal == "dps" then
-			if dpsPct <= 0.05 or ehpPct < -2.0 then return nil end
-			return (1.5 * dpsPct + 0.5 * ehpPct) + (isPreferred and 15 or 0)
-		else
-			if ehpPct <= 0.05 or dpsPct < -2.0 then return nil end
-			return (0.5 * dpsPct + 1.5 * ehpPct) + (isPreferred and 15 or 0)
-		end
-	end
-
-	local function evalDelta(addList, removeList)
-		local addSet = { }
-		local remSet = { }
-		local savedModes = { }
-		for _, n in ipairs(addList) do
-			addSet[n] = true
-			savedModes[n] = n.allocMode
-			if reqWs > 0 and canAllocInWs(n, reqWs) then
-				n.allocMode = reqWs
-			else
-				n.allocMode = 0
-			end
-		end
-		for _, n in ipairs(removeList) do
-			remSet[n] = true
-		end
-		local ok, out = pcall(calcFunc, { addNodes = addSet, removeNodes = remSet, weaponSet = ws }, useFullDPS)
-		for n, oldMode in pairs(savedModes) do
-			n.allocMode = oldMode
-		end
-		if not ok or not out then return nil end
-		return pickStats(out)
-	end
-
-	-- Collect unallocated reachable candidate targets (preferred guide nodes first, then closest)
-	local candidates = { }
-	for _, node in pairs(spec.nodes) do
-		if not node.alloc
-			and not node.ascendancyName
-			and not node.isFreeAllocate
-			and (node.type == "Notable" or node.type == "Keystone" or node.type == "Socket")
-			and node.path
-			and node.pathDist
-			and node.pathDist >= 1
-			and node.pathDist <= points
-			and canAllocInWs(node, reqWs)
-		then
-			local revPath = { }
-			for i = #node.path, 1, -1 do
-				revPath[#revPath + 1] = node.path[i]
-			end
-			if #revPath >= 1 and #revPath <= points then
-				local pref = preferredIds[node.id] and true or false
-				candidates[#candidates + 1] = {
-					node = node,
-					path = revPath,
-					root = node.pathRoot,
-					dist = #revPath,
-					preferred = pref,
-				}
-			end
-		end
-	end
-	table.sort(candidates, function(a, b)
-		if a.preferred ~= b.preferred then return a.preferred end
-		if a.dist ~= b.dist then return a.dist < b.dist end
-		return (a.node.id or 0) < (b.node.id or 0)
+		generator:FinishQuery()
 	end)
+	main.OpenPopup, main.ClosePopup = openPopup, closePopup
 
-	local maxTargets = mode == "next" and 80 or 40
-	if #candidates > maxTargets then
-		local trimmed = { }
-		for i = 1, maxTargets do trimmed[i] = candidates[i] end
-		candidates = trimmed
+	if not ok then return unavailable("engine_error", err) end
+	if timedOut then return unavailable("timeout") end
+	if unsupported then return unavailable("unsupported_slot") end
+	if queryError or type(query) ~= "table" then return unavailable("no_weights", queryError) end
+
+	local texts = { }
+	for _, source in ipairs({ "Implicit", "Explicit" }) do
+		for _, entry in pairs(generator.modData[source] or { }) do
+			texts[entry.tradeMod.id] = entry.tradeMod.text
+		end
+	end
+	local gains = { }
+	for _, entry in ipairs(generator.modWeights) do gains[entry.tradeModId] = entry.meanStatDiff end
+	local mods = { }
+	for i, filter in ipairs(query.stats[1].filters) do
+		mods[i] = { id = filter.id, text = texts[filter.id], weight = filter.value.weight, gain = gains[filter.id] }
+	end
+	return json.encode({ ok = true, query = query, mods = mods })
+end
+-- ---------------------------------------------------------------------------
+-- END PoB2-weighted trade search
+-- ---------------------------------------------------------------------------
+
+-- >>> BEGIN passive respec (issue #38; used by app/passive_respec.py) ----------------------------
+-- The search runs in Python. This block only describes the tree, calculates tree changes without
+-- touching the loaded build (PoB2's own addNodes / removeNodes overrides), and re-calculates the
+-- final plan from scratch on a changed copy of the build before loading the original one again.
+do
+	local TREE_STAT_KEYS = {
+		"FullDPS", "CombinedDPS", "TotalEHP", "Life", "EnergyShield", "Mana",
+		"FireResist", "ColdResist", "LightningResist", "ChaosResist",
+		"Spirit", "SpiritUnreserved", "LifeUnreserved", "ManaUnreserved",
+		"Str", "ReqStr", "Dex", "ReqDex", "Int", "ReqInt", "MovementSpeedMod",
+	}
+	local MAX_VARIANTS = 400
+
+	local function finite(v)
+		return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 	end
 
-	local function serializeList(list, overrideMode)
+	local function treeStats(output)
+		local stats = { }
+		for _, key in ipairs(TREE_STAT_KEYS) do
+			if finite(output[key]) then stats[key] = output[key] end
+		end
+		if output.Minion then
+			if finite(output.Minion.CombinedDPS) then stats.MinionDPS = output.Minion.CombinedDPS end
+			if finite(output.Minion.Life) then stats.MinionLife = output.Minion.Life end
+		end
+		return stats
+	end
+
+	-- A calculator for the loaded build and what it gives without any change
+	local function treeCalculator(build, weaponSet)
+		local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+		local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
+		local function run(override)
+			override.weaponSet = weaponSet
+			return calcFunc(override, useFullDPS)
+		end
+		return run, (useFullDPS or weaponSet) and run({ }) or calcBase, useFullDPS
+	end
+
+	-- Stat lines of a passive that PoB2 cannot calculate (shown red or grey in PoB2)
+	local function unsupportedLines(node)
+		local lines = { }
+		for i, line in ipairs(node.sd or { }) do
+			local mod = node.mods and node.mods[i]
+			if not mod or not mod.list or mod.extra or (#mod.list == 0 and not mod.combined) then
+				lines[#lines + 1] = StripEscapes(tostring(line))
+			end
+		end
+		return lines
+	end
+
+	local function isGlobalOnly(node)
+		return node.type == "Keystone" or node.type == "Socket" or node.containJewelSocket and true or false
+	end
+
+	-- Why the helper leaves an allocated passive alone (nil: it may be refunded)
+	local function lockReason(build, node, unlockers)
+		if node.type == "ClassStart" or node.type == "AscendClassStart" then return "start" end
+		if node.ascendancyName then return "ascendancy" end
+		if node.type == "Keystone" then return "keystone" end
+		if node.isFreeAllocate or node.isGrantedPassive then return "granted" end
+		if node.type == "Socket" or node.containJewelSocket then
+			local slot = build.itemsTab.sockets and build.itemsTab.sockets[node.id]
+			if not slot or (slot.selItemId or 0) ~= 0 then return "jewel" end
+		end
+		if unlockers[node.id] or node.unlockConstraint or node.variantRequirement or node.type == "Mastery"
+			or node.isMultipleChoice or node.isMultipleChoiceOption or node.isMultipleChoiceVariant or node.isOnlyWeaponSet
+			or #(node.intuitiveLeapLikesAffecting or { }) > 0 then
+			return "special"
+		end
+		if #unsupportedLines(node) > 0 then return "not_calculated" end
+		return nil
+	end
+
+	-- Unallocated passives the helper never takes or walks through
+	local function canAdd(node)
+		return not (node.type == "ClassStart" or node.type == "AscendClassStart" or node.type == "Mastery"
+			or node.type == "Keystone" or node.ascendancyName or node.isFreeAllocate or node.isGrantedPassive
+			or node.unlockConstraint or node.variantRequirement or node.isMultipleChoice or node.isMultipleChoiceOption
+			or node.isMultipleChoiceVariant or node.isOnlyWeaponSet or #(node.intuitiveLeapLikesAffecting or { }) > 0)
+	end
+
+	-- The attribute choices of a travel passive that are open to every character
+	local function attributeOptions(spec, id)
+		local treeNode = spec.tree.nodes[id]
+		local options = { }
+		if treeNode and treeNode.isAttribute then
+			for index, option in ipairs(treeNode.options or { }) do
+				if not option.unlockedBy then options[#options + 1] = { index = index, name = option.dn } end
+			end
+		end
+		return options
+	end
+
+	-- The weapon sets besides the active one that this build has passives or weapons for
+	local function otherWeaponSets(build, activeSet)
+		local used = { }
+		for _, node in pairs(build.spec.allocNodes) do
+			if (node.allocMode or 0) > 0 then used[node.allocMode] = true end
+		end
+		for _, slot in pairs(build.itemsTab.slots) do
+			if slot.weaponSet and (slot.selItemId or 0) ~= 0 and not slot.nodeId then used[slot.weaponSet] = true end
+		end
+		local sets = { }
+		for set in pairs(used) do
+			if set ~= activeSet and set <= build.itemsTab:GetWeaponSetCount() then sets[#sets + 1] = set end
+		end
+		table.sort(sets)
+		return sets
+	end
+
+	-- argText is JSON: { depth = <points> }: unallocated passives further away than that are left out
+	function poa_tree_state(argText)
+		local build = currentBuild()
+		if not build or not build.spec or not build.calcsTab then
+			return json.encode({ ok = false, error = "No build loaded." })
+		end
+		local depth = math.min(tonumber(json.decode(argText).depth) or 1, 40)
+		local spec = build.spec
+		local run, base, useFullDPS = treeCalculator(build)
+		local activeSet = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or 1
+		local granted = build.calcsTab.mainEnv and build.calcsTab.mainEnv.grantedPassives or { }
+
+		local unlockers = { }
+		for _, node in pairs(spec.allocNodes) do
+			for _, id in ipairs(node.unlockConstraint and node.unlockConstraint.nodes or { }) do unlockers[id] = true end
+			for _, id in ipairs({ node.variantRequirement and node.variantRequirement.nodeId }) do unlockers[id] = true end
+		end
+		local kept = { }
+		for id, node in pairs(spec.nodes) do
+			if node.alloc or (canAdd(node) and (node.pathDist or 1000) <= depth) then kept[id] = node end
+		end
+		local nodes, options = { }, nil
+		for id, node in pairs(kept) do
+			local links = { }
+			for _, other in ipairs(node.linked) do
+				if kept[other.id] then links[#links + 1] = other.id end
+			end
+			local lines = { }
+			for _, line in ipairs(node.sd or { }) do lines[#lines + 1] = StripEscapes(tostring(line)) end
+			local unsupported = unsupportedLines(node)
+			nodes[#nodes + 1] = {
+				id = id, name = node.dn or node.name or tostring(id), type = node.type,
+				alloc = node.alloc and true or false, mode = node.alloc and node.allocMode or 0,
+				start = (node.type == "ClassStart" or node.type == "AscendClassStart") or nil,
+				lock = node.alloc and lockReason(build, node, unlockers) or nil,
+				attribute = node.isAttribute and true or nil,
+				global_only = isGlobalOnly(node) or nil,
+				granted = granted[id] and true or nil,
+				links = links, stats = lines,
+				unsupported = #unsupported > 0 and unsupported or nil,
+			}
+			if node.isAttribute and not options then options = attributeOptions(spec, id) end
+		end
+		table.sort(nodes, function(a, b) return a.id < b.id end)
+
+		local mainSkill = build.calcsTab.mainEnv and build.calcsTab.mainEnv.player.mainSkill
+		local effect = mainSkill and mainSkill.activeEffect
+		return json.encode({
+			ok = true, nodes = nodes, attribute_options = options or { },
+			active_weapon_set = activeSet, other_weapon_sets = otherWeaponSets(build, activeSet),
+			full_dps = useFullDPS, main_skill = effect and effect.grantedEffect and effect.grantedEffect.name or nil,
+			base = treeStats(base),
+		})
+	end
+
+	-- A copy of an unallocated passive as it would be when allocated: PoB2 reads the weapon set and the
+	-- chosen attribute from the node, so the real node is never changed.
+	local function nodeAsAllocated(spec, entry)
+		local node = spec.nodes[tonumber(entry.id)]
+		if not node or node.alloc or not canAdd(node) then return nil end
+		local copy = setmetatable({ }, getmetatable(node))
+		for key, value in pairs(node) do copy[key] = value end
+		copy.allocMode = isGlobalOnly(node) and 0 or tonumber(entry.mode) or 0
+		copy.grantedSkills = nil
+		local option = node.isAttribute and entry.attribute and spec.tree.nodes[node.id].options[tonumber(entry.attribute)]
+		if option then
+			local chosen = copyTableSafe(spec.tree.nodes[node.id], true, true)
+			spec:ReplaceNode(chosen, option)
+			spec.tree:ProcessStats(chosen)
+			copy.dn, copy.sd, copy.mods, copy.modKey, copy.modList = chosen.dn, chosen.sd, chosen.mods, chosen.modKey, chosen.modList
+		end
+		return copy
+	end
+
+	-- argText is JSON: { variants = { { add = { { id, mode, attribute } }, remove = { id, ... } }, ... },
+	-- weapon_set = <set, default the active one>, budget_ms = <stop after this long> }.
+	-- One answer per variant: its stats, false when PoB2 cannot calculate it, or "skipped" out of time.
+	function poa_try_tree(argText)
+		local args = json.decode(argText)
+		local build = currentBuild()
+		if not build or not build.spec or not build.calcsTab then
+			return json.encode({ ok = false, error = "No build loaded." })
+		end
+		local spec = build.spec
+		local deadline = os.clock() + (tonumber(args.budget_ms) or 10000) / 1000
+		local run, base = treeCalculator(build, tonumber(args.weapon_set))
+		local copies, results = { }, { }
+		for i, variant in ipairs(args.variants or { }) do
+			if i > MAX_VARIANTS or os.clock() > deadline then
+				results[i] = "skipped"
+			else
+				local ok, output = pcall(function()
+					local addNodes, removeNodes = { }, { }
+					for _, entry in ipairs(variant.add or { }) do
+						local key = entry.id .. ":" .. (entry.mode or 0) .. ":" .. (entry.attribute or 0)
+						copies[key] = copies[key] or assert(nodeAsAllocated(spec, entry), "passive cannot be added")
+						addNodes[copies[key]] = true
+					end
+					for _, id in ipairs(variant.remove or { }) do
+						removeNodes[assert(spec.allocNodes[tonumber(id)], "passive is not allocated")] = true
+					end
+					return run({ addNodes = addNodes, removeNodes = removeNodes })
+				end)
+				results[i] = ok and type(output) == "table" and treeStats(output) or false
+			end
+		end
+		return json.encode({ ok = true, base = treeStats(base), results = results })
+	end
+
+	-- The stats of PoB2's own side bar, as rows { stat, label, value, better = "higher" | "lower" }
+	local function sideBarRows(build, output)
+		local env = build.calcsTab.mainEnv
+		local rows = { }
+		local function add(list, actor, from, prefix)
+			local flags = actor and actor.mainSkill and actor.mainSkill.activeEffect.statSet.skillFlags or { }
+			for _, data in ipairs(list) do
+				local value = data.stat and from[data.stat]
+				if finite(value) and data.label and not data.childStat and (not data.flag or flags[data.flag])
+					and (not data.notFlag or not flags[data.notFlag]) then
+					local ok, shown = pcall(function() return not data.condFunc or data.condFunc(value, from) end)
+					if ok and shown then
+						local scale = (data.pc or data.mod) and 100 or 1
+						rows[#rows + 1] = {
+							stat = prefix .. data.stat, label = prefix .. data.label, value = value * scale - (data.mod and 100 or 0),
+							percent = (data.pc or data.mod or (data.fmt or ""):find("%%%%")) and true or nil,
+							better = data.lowerIsBetter and "lower" or "higher",
+						}
+					end
+				end
+			end
+		end
+		if output.Minion then add(build.minionDisplayStats, env.minion, output.Minion, "Minion ") end
+		add(build.displayStats, env.player, output, "")
+		-- Ailments and thresholds are not in the side bar, but passives change them often
+		for _, extra in ipairs({
+			{ "AilmentThreshold", "Ailment Threshold" }, { "StunThreshold", "Stun Threshold" },
+			{ "ShockChance", "Shock Chance", true }, { "IgniteChance", "Ignite Chance", true },
+			{ "PoisonChance", "Poison Chance", true }, { "BleedChance", "Bleed Chance", true },
+			{ "FreezeBuildupAvg", "Freeze Buildup" }, { "ElectrocuteBuildupAvg", "Electrocute Buildup" },
+		}) do
+			if finite(output[extra[1]]) then
+				rows[#rows + 1] = { stat = extra[1], label = extra[2], value = output[extra[1]], percent = extra[3], better = "higher" }
+			end
+		end
+		return rows
+	end
+
+	local function allocatedModes(spec)
+		local modes = { }
+		for id, node in pairs(spec.allocNodes) do modes[tostring(id)] = node.allocMode or 0 end
+		return modes
+	end
+
+	-- Everything a before / after comparison needs, calculated from the build as it is loaded now
+	local function freshResult(build, otherSets)
+		local run, output, useFullDPS = treeCalculator(build)
+		local result = { stats = treeStats(output), rows = sideBarRows(build, output), allocated = allocatedModes(build.spec), other_sets = { } }
+		for _, set in ipairs(otherSets) do
+			local _, other = treeCalculator(build, set)
+			result.other_sets[tostring(set)] = treeStats(other)
+		end
+		return result
+	end
+
+	-- Refunded passives that change no number at all: often their condition is off in PoB2's Config,
+	-- so "nothing is lost" is only true for the build as PoB2 has it set up.
+	local function passivesWithoutEffect(build, ids)
+		local run, base = treeCalculator(build)
 		local out = { }
-		for i, n in ipairs(list) do
-			local info = nodeInfo(n, overrideMode)
-			info.step = i
-			out[#out + 1] = info
+		for _, id in ipairs(ids) do
+			local output, same = run({ removeNodes = { [build.spec.allocNodes[tonumber(id)] or 0] = true } }), true
+			for key, value in pairs(base) do
+				if finite(value) and math.abs((finite(output[key]) and output[key] or 0) - value) > 1e-6 then same = false break end
+			end
+			for key, value in pairs(base.Minion or { }) do
+				local now = output.Minion and output.Minion[key]
+				if finite(value) and math.abs((finite(now) and now or 0) - value) > 1e-6 then same = false break end
+			end
+			if same then out[#out + 1] = tonumber(id) end
 		end
 		return out
 	end
 
-	if mode == "next" then
-		local results = { }
-		for _, cand in ipairs(candidates) do
-			local after = evalDelta(cand.path, { })
-			if after and checkRails(after) then
-				local dPct = pctDelta(baseDps, after[dpsKey] or 0)
-				local ePct = pctDelta(baseEhp, after.TotalEHP or 0)
-				local sc = scoreGoal(dPct, ePct, cand.preferred)
-				if sc then
-					results[#results + 1] = {
-						target_id = tostring(cand.node.id),
-						target_name = cand.node.dn or cand.node.name or tostring(cand.node.id),
-						target_type = cand.node.type or "Notable",
-						guide_aligned = cand.preferred,
-						remove_nodes = { },
-						add_nodes = serializeList(cand.path, reqWs),
-						points_refunded = 0,
-						points_added = #cand.path,
-						net_points = #cand.path,
-						weapon_set = reqWs,
-						dps_pct = math.floor(dPct * 100 + 0.5) / 100,
-						ehp_pct = math.floor(ePct * 100 + 0.5) / 100,
-						score = math.floor((sc / #cand.path) * 100 + 0.5) / 100,
-						before = baseStats,
-						after = after,
-					}
-				end
+	-- Change the passives of the loaded build for real, let PoB2 save and load that build, and calculate
+	-- it from scratch. argText is JSON: { xml = "<the loaded build>", add = ..., remove = ..., other_sets = { 2 } }.
+	-- PoB2 itself prunes passives that lost their connection: "allocated" shows what is left.
+	-- The original build is loaded again before this returns ("restored"), also after an error.
+	function poa_tree_apply(argText)
+		local args = json.decode(argText)
+		local ok, result = pcall(function()
+			local build = assert(currentBuild(), "No build loaded.")
+			local otherSets = args.other_sets or { }
+			local before = freshResult(build, otherSets)
+			local withoutEffect = passivesWithoutEffect(build, args.remove or { })
+			local spec = build.spec
+			for _, id in ipairs(args.remove or { }) do
+				local node = assert(spec.allocNodes[tonumber(id)], "passive is not allocated")
+				spec.hashOverrides[node.id] = nil
+				spec:DeallocSingleNode(node)
 			end
-		end
-		table.sort(results, function(a, b) return a.score > b.score end)
-		local top = { }
-		for i = 1, math.min(5, #results) do top[i] = results[i] end
-		return json.encode({
-			ok = true,
-			mode = "next",
-			weapon_set = reqWs,
-			calc_weapon_set = ws,
-			goal = goal,
-			dps_stat = dpsKey,
-			base = baseStats,
-			evaluated_branches = 0,
-			evaluated_targets = #candidates,
-			recommendations = top,
-		})
-	end
-
-	-- RESPEC MODE: Step A — Find weakest connected refundable branches via node.depends
-	local seenSigs = { }
-	local branches = { }
-	for _, node in pairs(spec.allocNodes) do
-		local nMode = node.allocMode or 0
-		if not node.ascendancyName
-			and node.type ~= "ClassStart"
-			and node.type ~= "AscendClassStart"
-			and node.type ~= "Socket"
-			and not node.isFreeAllocate
-			and (not lockKeystones or node.type ~= "Keystone")
-			and nMode == reqWs
-			and type(node.depends) == "table"
-			and #node.depends >= 1
-			and #node.depends <= points
-		then
-			local okBranch = true
-			local ids = { }
-			for _, dep in ipairs(node.depends) do
-				local dMode = dep.allocMode or 0
-				if lockedIds[dep.id]
-					or dep.ascendancyName
-					or dep.type == "ClassStart"
-					or dep.type == "AscendClassStart"
-					or dep.type == "Socket"
-					or dep.isFreeAllocate
-					or (lockKeystones and dep.type == "Keystone")
-					or dMode ~= reqWs
-				then
-					okBranch = false
-					break
-				end
-				ids[#ids + 1] = dep.id
+			for _, entry in ipairs(args.add or { }) do
+				local node = spec.nodes[tonumber(entry.id)]
+				assert(node and not node.alloc and canAdd(node), "passive cannot be added")
+				node.alloc = true
+				node.allocMode = isGlobalOnly(node) and 0 or tonumber(entry.mode) or 0
+				if node.isAttribute then spec:SwitchAttributeNode(node.id, tonumber(entry.attribute) or 1) end
+				spec.allocNodes[node.id] = node
 			end
-			if okBranch then
-				table.sort(ids)
-				local sig = table.concat(ids, ",")
-				if not seenSigs[sig] then
-					seenSigs[sig] = true
-					branches[#branches + 1] = {
-						nodes = node.depends,
-						idSet = { },
-						size = #node.depends,
-						root = node,
-					}
-					for _, id in ipairs(ids) do
-						branches[#branches].idSet[id] = true
-					end
-				end
-			end
-		end
+			spec:BuildAllDependsAndPaths()
+			build.buildFlag = true
+			runCallback("OnFrame")
+			local xmlText = build:SaveDB("Path of Assistant")
+			assert(type(xmlText) == "string" and xmlText ~= "", "PoB2 could not save the changed tree.")
+			local loaded = json.decode(poa_load_build(xmlText))
+			assert(loaded and loaded.ok, "PoB2 could not load the changed tree.")
+			return { ok = true, before = before, after = freshResult(currentBuild(), otherSets), without_effect = withoutEffect, xml = xmlText }
+		end)
+		if not ok then result = { ok = false, error = tostring(result) } end
+		local restored = json.decode(poa_load_build(args.xml))
+		result.restored = restored and restored.ok and true or false
+		return json.encode(result)
 	end
-	table.sort(branches, function(a, b)
-		if a.size ~= b.size then return a.size < b.size end
-		return (a.root.id or 0) < (b.root.id or 0)
-	end)
-	if #branches > 50 then
-		local trimmed = { }
-		for i = 1, 50 do trimmed[i] = branches[i] end
-		branches = trimmed
-	end
-
-	local scoredBranches = { }
-	for _, br in ipairs(branches) do
-		local after = evalDelta({ }, br.nodes)
-		if after then
-			local dLoss = math.max(0, -pctDelta(baseDps, after[dpsKey] or 0))
-			local eLoss = math.max(0, -pctDelta(baseEhp, after.TotalEHP or 0))
-			scoredBranches[#scoredBranches + 1] = {
-				br = br,
-				lossPerPt = (dLoss + eLoss) / br.size,
-			}
-		end
-	end
-	table.sort(scoredBranches, function(a, b) return a.lossPerPt < b.lossPerPt end)
-	local weakBranches = { }
-	for i = 1, math.min(12, #scoredBranches) do weakBranches[i] = scoredBranches[i].br end
-
-	-- Step B — Score reachable add targets individually to pick top 12
-	local scoredTargets = { }
-	for _, cand in ipairs(candidates) do
-		local after = evalDelta(cand.path, { })
-		if after then
-			local dGain = pctDelta(baseDps, after[dpsKey] or 0)
-			local eGain = pctDelta(baseEhp, after.TotalEHP or 0)
-			local w = (goal == "dps") and (1.5 * dGain + 0.5 * eGain)
-				or ((goal == "ehp") and (0.5 * dGain + 1.5 * eGain) or (dGain + eGain))
-			if cand.preferred then w = w + 15 end
-			scoredTargets[#scoredTargets + 1] = {
-				cand = cand,
-				gainPerPt = w / cand.dist,
-			}
-		end
-	end
-	table.sort(scoredTargets, function(a, b) return a.gainPerPt > b.gainPerPt end)
-	local topTargets = { }
-	for i = 1, math.min(12, #scoredTargets) do topTargets[i] = scoredTargets[i].cand end
-
-	-- Step C — Exact combined swap evaluation (guaranteeing connectivity & safety rails)
-	local swaps = { }
-	local evalCount = 0
-	for _, br in ipairs(weakBranches) do
-		for _, cand in ipairs(topTargets) do
-			if cand.dist <= br.size and evalCount < 45 then
-				-- Ensure addPath anchor is not inside the refunded branch (preserves tree connectivity)
-				local connected = true
-				if cand.root and br.idSet[cand.root.id] then
-					connected = false
-				end
-				if connected then
-					for _, n in ipairs(cand.path) do
-						if br.idSet[n.id] then
-							connected = false
-							break
-						end
-					end
-				end
-				if connected then
-					evalCount = evalCount + 1
-					local after = evalDelta(cand.path, br.nodes)
-					if after and checkRails(after) then
-						local dPct = pctDelta(baseDps, after[dpsKey] or 0)
-						local ePct = pctDelta(baseEhp, after.TotalEHP or 0)
-						local sc = scoreGoal(dPct, ePct, cand.preferred)
-						if sc then
-							swaps[#swaps + 1] = {
-								target_id = tostring(cand.node.id),
-								target_name = cand.node.dn or cand.node.name or tostring(cand.node.id),
-								target_type = cand.node.type or "Notable",
-								guide_aligned = cand.preferred,
-								remove_nodes = serializeList(br.nodes, nil),
-								add_nodes = serializeList(cand.path, reqWs),
-								points_refunded = br.size,
-								points_added = cand.dist,
-								net_points = cand.dist - br.size,
-								weapon_set = reqWs,
-								dps_pct = math.floor(dPct * 100 + 0.5) / 100,
-								ehp_pct = math.floor(ePct * 100 + 0.5) / 100,
-								score = math.floor(sc * 100 + 0.5) / 100,
-								before = baseStats,
-								after = after,
-							}
-						end
-					end
-				end
-			end
-		end
-	end
-	table.sort(swaps, function(a, b) return a.score > b.score end)
-	local topSwaps = { }
-	local seenTarget = { }
-	for _, sw in ipairs(swaps) do
-		if not seenTarget[sw.target_id] then
-			seenTarget[sw.target_id] = true
-			topSwaps[#topSwaps + 1] = sw
-			if #topSwaps >= 3 then break end
-		end
-	end
-
-	return json.encode({
-		ok = true,
-		mode = "respec",
-		weapon_set = reqWs,
-		calc_weapon_set = ws,
-		goal = goal,
-		dps_stat = dpsKey,
-		base = baseStats,
-		evaluated_branches = #branches,
-		evaluated_targets = #candidates,
-		evaluated_swaps = evalCount,
-		recommendations = topSwaps,
-	})
 end
-
--- Exact headless PoB2 evaluation for an arbitrary custom add/remove passive diff.
--- Never mutates spec.allocNodes or node.allocMode permanently.
-function poa_passive_eval(argJson)
-	local build = currentBuild()
-	if not build or not build.spec or not build.calcsTab then
-		return json.encode({ ok = false, error = "No build loaded." })
-	end
-	local okArg, args = pcall(json.decode, argJson or "{}")
-	if not okArg or type(args) ~= "table" then args = { } end
-
-	local reqWs = math.floor(tonumber(args.weaponSet) or 0)
-	if reqWs ~= 1 and reqWs ~= 2 then reqWs = 0 end
-
-	local spec = build.spec
-	local activeWs = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet or 1
-	local ws = reqWs > 0 and reqWs or activeWs
-
-	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
-	if not calcFunc or not calcBase then
-		return json.encode({ ok = false, error = "PoB2 calculator unavailable." })
-	end
-	local useFullDPS = (calcBase.FullDPS or 0) > 0
-	local dpsKey = dpsStat(calcBase, useFullDPS)
-
-	local okBase, baseOut = pcall(calcFunc, { weaponSet = ws }, useFullDPS)
-	if not okBase or not baseOut then
-		return json.encode({ ok = false, error = "Could not compute baseline stats." })
-	end
-	local baseStats = pickStats(baseOut)
-
-	local addSet = { }
-	local remSet = { }
-	local savedModes = { }
-	if type(args.addIds) == "table" then
-		for _, id in ipairs(args.addIds) do
-			local node = spec.nodes[tonumber(id)]
-			if node then
-				addSet[node] = true
-				savedModes[node] = node.allocMode
-				if reqWs > 0 and not node.ascendancyName and node.type ~= "Keystone" and node.type ~= "Socket" and not node.containJewelSocket then
-					node.allocMode = reqWs
-				else
-					node.allocMode = 0
-				end
-			end
-		end
-	end
-	if type(args.removeIds) == "table" then
-		for _, id in ipairs(args.removeIds) do
-			local node = spec.nodes[tonumber(id)]
-			if node then
-				remSet[node] = true
-			end
-		end
-	end
-
-	local okEval, afterOut = pcall(calcFunc, { addNodes = addSet, removeNodes = remSet, weaponSet = ws }, useFullDPS)
-	for node, oldMode in pairs(savedModes) do
-		node.allocMode = oldMode
-	end
-	if not okEval or not afterOut then
-		return json.encode({ ok = false, error = "Could not evaluate custom passive diff." })
-	end
-	local afterStats = pickStats(afterOut)
-	local function pctDelta(before, after)
-		if before and before > 0 then return ((after or 0) / before - 1) * 100 end
-		return 0
-	end
-	local dpsPct = pctDelta(baseStats[dpsKey] or 0, afterStats[dpsKey] or 0)
-	local ehpPct = pctDelta(baseStats.TotalEHP or 0, afterStats.TotalEHP or 0)
-
-	return json.encode({
-		ok = true,
-		dps_stat = dpsKey,
-		weapon_set = reqWs,
-		calc_weapon_set = ws,
-		dps_pct = math.floor(dpsPct * 100 + 0.5) / 100,
-		ehp_pct = math.floor(ehpPct * 100 + 0.5) / 100,
-		before = baseStats,
-		after = afterStats,
-	})
-end
+-- <<< END passive respec --------------------------------------------------------------------------

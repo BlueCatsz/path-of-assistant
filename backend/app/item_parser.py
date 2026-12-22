@@ -52,6 +52,7 @@ ITEM_CLASS_PREFIXES = (
     "物品種類：",
     "アイテムクラス:",
     "アイテムクラス：",
+    "아이템 종류:",
 )
 RARITY_PREFIXES = (
     "Rarity:",
@@ -66,6 +67,7 @@ RARITY_PREFIXES = (
     "稀有度：",
     "レアリティ:",
     "レアリティ：",
+    "아이템 희귀도:",
 )
 
 RARITY_NORMALIZE = {
@@ -98,6 +100,12 @@ RARITY_NORMALIZE = {
     "ユニーク": "Unique",
     "カレンシー": "Currency",
     "ジェム": "Gem",
+    "일반": "Normal",
+    "마법": "Magic",
+    "희귀": "Rare",
+    "고유": "Unique",
+    "화폐": "Currency",
+    "젬": "Gem",
 }
 
 DEFENCE_PREFIX_MAP = {
@@ -108,7 +116,7 @@ DEFENCE_PREFIX_MAP = {
     "Kaçınma:": "evasion_rating",
     "Energy Shield:": "energy_shield",
     "Enerji Kalkanı:": "energy_shield",
-    "Block Chance:": "block_chance",
+    "Block chance:": "block_chance",
     "Blok Şansı:": "block_chance",
     "Spirit:": "spirit",
     "Ruh:": "spirit",
@@ -211,7 +219,7 @@ def looks_like_item_copy(text: str) -> bool:
 
     * a known Item Class label on its first line, or a known Rarity label on its first or second
       line (English, Turkish; Rarity only: German, French, Spanish, Portuguese, Russian), or
-    * for a client language without known labels (Korean, Japanese, Thai, Chinese): exactly the game's
+    * for a client language without known labels (such as Thai): exactly the game's
       shape, two 'Label: value' lines and one or two name lines, followed by at least two
       separators and a 'Label: number' line such as the item level.
     """

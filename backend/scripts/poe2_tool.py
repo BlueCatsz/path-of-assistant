@@ -15,12 +15,20 @@ Usage (from backend/):
       (`new_points`) and `path` lists the new nodes in the order to take them. --start plans from a class start.
   python scripts/poe2_tool.py tree-nearby (--allocated "id,id,..." | --anchor <ClassOrNode>) [--max-distance 8] [--filter ...] [--class ...] [--ascendancy ...]
       With --allocated: Keystones / Notables not yet allocated, by new points needed from the allocated tree.
+  python scripts/poe2_tool.py passive-respec (--session <session id> [--api ...] | --build <build id>)
+                                         [--goal no_loss|dps|ehp] [--points 1-15] [--mode next|respec] [--weapon-set 0-3]
+      Which passives to take next (--mode next: N new points) or to swap (respec: refund up to N and spend them again),
+      measured with the installed Path of Building 2. --session asks the running app and shows it on the passive tree.
   python scripts/poe2_tool.py trade-link [--category ...] [--rarity ...] [--name ...] [--stat "+80 to maximum Life" ...]
                                          [--min-pdps N] [--max-pdps N] [--max-level N] [--max-price N --currency exalted] [--league ...]
       --stat takes exact mod text; a type prefix picks the mod source: "pseudo:+60 total maximum Life",
       "implicit:+30 to maximum Life", "rune:+12% to Fire Resistance" (also fractured, crafted, enchant, desecrated, sanctum, skill).
       Text that could mean several trade stats is left out of the link and listed in `stat_candidates`: run it again
       with the exact text of the candidate that is meant.
+  python scripts/poe2_tool.py trade-link --id <build id> --slot "Ring 1" [any filter above]
+      PoB2-weighted: the installed Path of Building 2 weighs every mod by how much it improves that build and the
+      search ranks items by the sum. `link_type` is "pob2_weighted", or "mod_filters" when PoB2 could not do it
+      (`weighted_unavailable` says why) and the link holds only the filters given here.
   python scripts/poe2_tool.py trade-price <same filters as trade-link>   (live price check; refuses near the API rate limit)
   python scripts/poe2_tool.py equip-compared --session <session id> [--slot left|right] [--api http://127.0.0.1:8765]
 
@@ -51,7 +59,9 @@ from app.passive_tree import get_passive_tree
 from app.pob_details import build_section
 from app.pob_engine import pob_engine
 from app.pob_gems import search_gems
+from app.passive_respec import GOALS, MAX_POINTS, MODES
 from app.tools.equip_compared import equip_last_compared
+from app.tools.passive_respec_tool import respec_for_build, respec_for_session
 from app.tools.trade import EQUIPMENT_FILTERS, STAT_TYPE_ALIASES, STAT_TYPES, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -60,6 +70,7 @@ from app.tools.wiki import (
     query_poe2_skills,
     search_poe2_wiki,
 )
+from app.weighted_trade import build_trade_link
 
 
 def split_stat_type(raw: str) -> dict[str, str] | str:
@@ -172,17 +183,6 @@ def main() -> None:
         help="Disable automatic Spirit/Resistance floor protection derived from the current build",
     )
 
-    p_pr = sub.add_parser(
-        "pob-respec",
-        help="Exact headless PoB2 passive tree respec or next-points optimizer (with Weapon Set 1/2 support)",
-    )
-    p_pr.add_argument("--id", required=True, help="40-char PoB2 build id from build context")
-    p_pr.add_argument("--mode", default="respec", choices=["respec", "next"])
-    p_pr.add_argument("--points", type=int, default=5, help="Point budget (1-12)")
-    p_pr.add_argument("--weapon-set", type=int, default=0, choices=[0, 1, 2], help="0=Shared, 1=Set 1, 2=Set 2")
-    p_pr.add_argument("--goal", default="no_loss", choices=["no_loss", "dps", "ehp"])
-    p_pr.add_argument("--free-optimize", action="store_true", help="Ignore guide/keystone locks")
-
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)
     p_ts.add_argument("--type", default="all", choices=["all", "keystone", "notable", "ascendancy", "small"])
@@ -213,6 +213,16 @@ def main() -> None:
     p_tn.add_argument("--limit", type=int, default=12)
     p_tn.add_argument("--class", dest="class_name", default=None, help="Character class for class-specific passives")
     p_tn.add_argument("--ascendancy", default=None, help="Character ascendancy for ascendancy-specific passives")
+
+    p_pr = sub.add_parser("passive-respec", help="Next passive points or a respec, measured with the installed PoB2")
+    p_source = p_pr.add_mutually_exclusive_group(required=True)
+    p_source.add_argument("--session", default=None, help="Session id of the chat: calculated by the running app")
+    p_source.add_argument("--build", default=None, help="PoB2 build id (40 characters): calculated here")
+    p_pr.add_argument("--goal", default="no_loss", choices=GOALS, help="no_loss: neither DPS nor EHP may fall")
+    p_pr.add_argument("--points", type=int, default=5, choices=range(1, MAX_POINTS + 1), metavar=f"1-{MAX_POINTS}")
+    p_pr.add_argument("--mode", default="respec", choices=MODES, help="next: spend new points; respec: refund and spend again")
+    p_pr.add_argument("--weapon-set", type=int, default=None, choices=range(4), help="0: shared passives only, 1-3: that set only")
+    p_pr.add_argument("--api", default=None, help="Path of Assistant server address (default http://127.0.0.1:8765)")
 
     p_tr = sub.add_parser("trade-link", help="Build a pathofexile.com/trade2 search URL with filters applied")
     p_tp = sub.add_parser("trade-price", help="Live price check (opt-in: TRADE_PRICE_CHECK_ENABLED=true; uses the trade site's undocumented API, "
@@ -247,6 +257,9 @@ def main() -> None:
             "--status", default=None, choices=["available", "securable", "onlineleague", "online", "any"],
             help="securable = instant buyout only; available (default) = buyout + in person",
         )
+
+    p_tr.add_argument("--id", dest="build_id", default=None, help="PoB2 build id: weigh the mods of --slot for this build")
+    p_tr.add_argument("--slot", default=None, help="PoB2 slot to improve, e.g. 'Ring 1', 'Weapon 2', 'Boots' (with --id)")
 
     p_eq = sub.add_parser(
         "equip-compared",
@@ -379,26 +392,6 @@ def main() -> None:
                 out = res
             finally:
                 pob_engine.shutdown()
-    elif args.cmd == "pob-respec":
-        from app.passive_respec import analyze_passive_respec
-
-        bid = (args.id or "").strip().lower()
-        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
-        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
-            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
-        else:
-            try:
-                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-                out = analyze_passive_respec(
-                    build_xml,
-                    mode=args.mode,
-                    points=args.points,
-                    weapon_set=args.weapon_set,
-                    goal=args.goal,
-                    follow_guide=not args.free_optimize,
-                )
-            finally:
-                pob_engine.shutdown()
     elif args.cmd == "tree-search":
         tree = get_passive_tree()
         if args.class_origin and args.class_origin.strip() and not tree.resolve_start_id(args.class_origin)[0]:
@@ -454,14 +447,29 @@ def main() -> None:
         spec = {
             k: (int(v) if isinstance(v, float) and v.is_integer() else v)
             for k, v in vars(args).items()
-            if k != "cmd" and v is not None and v != []
+            if k not in ("cmd", "build_id", "slot") and v is not None and v != []
         }
         if args.corrupted:
             spec["corrupted"] = args.corrupted == "yes"
         stats = [split_stat_type(raw) for raw in args.stats]
         if stats:
             spec["stats"] = stats
-        out = asyncio.run((price_check if args.cmd == "trade-price" else build_trade_search_link)(spec))
+        if args.cmd == "trade-price":
+            out = asyncio.run(price_check(spec))
+        elif args.build_id and args.slot:
+            try:
+                out = asyncio.run(build_trade_link(args.build_id, args.slot, spec, build_trade_search_link))
+            finally:
+                pob_engine.shutdown()
+        elif args.build_id or args.slot:
+            out = {"error": "A PoB2-weighted link needs both --id <PoB2 build id> and --slot <PoB2 slot>."}
+        else:
+            out = asyncio.run(build_trade_search_link(spec))
+    elif args.cmd == "passive-respec":
+        options = {"goal": args.goal, "points": args.points, "mode": args.mode, "weapon_set": args.weapon_set}
+        out = (
+            respec_for_session(args.session, options, args.api) if args.session else respec_for_build(args.build or "", options)
+        )
     elif args.cmd == "equip-compared":
         out = equip_last_compared(args.session, slot=args.slot, api_base=args.api)
     else:
