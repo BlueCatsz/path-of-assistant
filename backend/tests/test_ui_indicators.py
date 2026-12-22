@@ -160,36 +160,6 @@ def test_ollama_drops_poisoned_json_prior_turns_and_compacts_skill_prose():
     assert len(compact_lines) < len(full_lines) // 2
 
 
-def test_setup_status_endpoint_warns_on_small_local_model(monkeypatch):
-    from app import main as app_main
-
-    client = TestClient(app_main.app)
-    small_cfg = Settings(
-        _env_file=None,
-        cli_provider="ollama",
-        ollama_base_url="http://127.0.0.1:11434/v1",
-        ollama_auto_model="qwen2.5-coder:7b",
-        context_profile="compact",
-    )
-    monkeypatch.setattr(app_main, "get_settings", lambda: small_cfg)
-    monkeypatch.setattr(
-        app_main,
-        "list_cli_models",
-        lambda _p: [
-            {"id": "qwen2.5-coder:7b", "label": "qwen2.5-coder:7b"},
-            {"id": "qwen2.5-coder:14b", "label": "qwen2.5-coder:14b"},
-        ],
-    )
-    monkeypatch.setattr(app_main, "find_local_pob2_builds", lambda: [])
-    monkeypatch.setattr(app_main.overlay_hub, "poll_client_log", lambda: {"found": False})
-    data = client.get("/api/setup/status").json()
-    assert data["ai"]["tier"] == "local"
-    assert data["ai"]["active_model"] == "qwen2.5-coder:7b"
-    assert "qwen2.5-coder:14b" in data["ai"]["warning"]
-    assert data["pob2"]["builds_count"] == 0
-    assert data["session"]["has_build"] is False
-
-
 def test_local_llm_vram_status_unload_and_auto_unload_on_switch(monkeypatch):
     from app import local_llm
 

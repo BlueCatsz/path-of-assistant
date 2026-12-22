@@ -28,7 +28,6 @@ from pydantic import BaseModel, Field, field_validator, model_validator, Validat
 from app.agent import active_quota_cooldowns, stream_poe2_chat
 from app.app_settings import apply_saved_cli_choices, router as app_settings_router
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
-from app.build_guardrails import evaluate_build_guardrails
 from app.build_progress import points, progress_key, snapshot
 from app.cache import cache
 from app.cli_models import list_cli_models
@@ -73,6 +72,7 @@ from app.pob_parser import (
 )
 from app.pob_trade_query import generate_pob_trade_link, resolve_pob_slot
 from app.sessions import session_store
+from app.setup_status import setup_status
 from app.system_report import build_report, watch_errors
 from app.tools.trade import build_trade_search_link
 from app.updater import (
@@ -657,21 +657,21 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
     return {"upgrade": upgrade}
 
 
+def _guide_slot(session_id: str, slot: str | None) -> dict[str, Any] | None:
+    """What the session's guide wants in a slot."""
+    session = session_store.get_session(session_id, include_messages=False, include_build=True)
+    guide = session_store.get_guide(session) if session and slot else None
+    if not guide:
+        return None
+    pob_slot = resolve_pob_slot(slot)
+    slots = guide_view(guide, session.get("loaded_build"), 0).get("slots") or {}
+    return slots.get(POB_TO_PAPERDOLL_ALL_SETS.get(pob_slot, slot))
+
+
 @app.post("/api/item-find-best")
 async def item_find_best_endpoint(req: ItemFindBestRequest):
     """Fetch live PoB2-weighted trade2 listings (opt-in), evaluate each in PoB2, return the #1 winner."""
     build_xml = _session_build_xml(req.session_id)
-    guide_slot_info: dict[str, Any] | None = None
-    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
-    if session:
-        guide = session_store.get_guide(session)
-        if guide:
-            gv = guide_view(guide, session.get("loaded_build"), 0)
-            pob_slot = resolve_pob_slot(req.slot) if req.slot else ""
-            pd_slot = POB_TO_PAPERDOLL_ALL_SETS.get(pob_slot, req.slot or "")
-            if pd_slot and pd_slot in (gv.get("slots") or {}):
-                guide_slot_info = gv["slots"][pd_slot]
-
     return await find_best_live_upgrades(
         build_xml,
         total_budget=req.total_budget,
@@ -684,7 +684,7 @@ async def item_find_best_endpoint(req: ItemFindBestRequest):
         weight_relax_factor=req.weight_relax_factor,
         required_stats=req.required_stats,
         auto_constraints=req.auto_constraints,
-        guide_slot=guide_slot_info,
+        guide_slot=_guide_slot(req.session_id, req.slot),
     )
 
 
@@ -748,114 +748,10 @@ async def system_report_endpoint(request: Request):
 
 @app.get("/api/setup/status")
 async def setup_status_endpoint(session_id: str | None = Query(None, max_length=100)):
-    """Return a live checklist of local PoB2, Client.txt, AI model, and loaded build/guide readiness."""
-    from app.pob_engine import find_pob2_install
-
-    settings = get_settings()
-    pob_install = find_pob2_install()
-    local_builds = find_local_pob2_builds()
-
-    session = (
-        session_store.get_session(session_id, include_messages=False, include_build=True)
-        if session_id
-        else None
-    )
-    loaded = (session or {}).get("loaded_build") or None
+    """Whether Path of Building 2, the game log, the AI and the open session are ready."""
+    session = session_store.get_session(session_id, include_messages=False, include_build=True) if session_id else None
     guide = session_store.get_guide(session) if session else None
-    b_lvl = build_level(loaded) if loaded else 0
-    guardrails = evaluate_build_guardrails(loaded, guide) if loaded else {"warnings": []}
-
-    client_log = overlay_hub.poll_client_log() or {}
-    log_lvl = client_log.get("character_level")
-    stale_vs_build = bool(log_lvl and b_lvl and int(log_lvl) < b_lvl)
-
-    provider = settings.cli_provider
-    tier = "local" if provider == "ollama" else "cloud_cli"
-    active_models = settings.cli_models_for(provider)
-    active_model = active_models.get("auto") or ""
-    available_models = list_cli_models(provider) if provider == "ollama" else []
-    ai_warning = ""
-    if provider == "ollama":
-        model_ids = [m.get("id", "") for m in available_models]
-        if not model_ids:
-            ai_warning = f"Could not reach local LLM server at {settings.ollama_base_url}."
-        elif any(tag in active_model.lower() for tag in (":7b", ":3b", ":4b", ":8b")) and any(
-            tag in m.lower() for m in model_ids for tag in (":14b", ":27b", ":32b", ":70b")
-        ):
-            larger = next(
-                m for m in model_ids if any(tag in m.lower() for tag in (":14b", ":27b", ":32b", ":70b"))
-            )
-            ai_warning = (
-                f"Active local model '{active_model}' is small and may struggle with full PoE 2 build reasoning. "
-                f"Consider switching to '{larger}' in Settings."
-            )
-
-    recommended_local_models = [
-        {
-            "id": "qwen2.5:3b",
-            "vram_gb": 2.5,
-            "tier": "8 GB GPU (alongside PoE 2)",
-            "note": "Fastest, minimal frame impact while playing.",
-        },
-        {
-            "id": "qwen2.5-coder:7b",
-            "vram_gb": 5.3,
-            "tier": "12–16 GB GPU (alongside PoE 2)",
-            "note": "Recommended gaming-safe balance for PoE 2 assistant.",
-        },
-        {
-            "id": "qwen2.5-coder:14b",
-            "vram_gb": 9.0,
-            "tier": "16 GB+ GPU (when PoE 2 isn't VRAM-bound)",
-            "note": "Stronger reasoning for complex build theorycrafting.",
-        },
-    ]
-
-    guide_stages = (guide or {}).get("stages") or []
-    return {
-        "platform": sys.platform,
-        "overlay_supported": await asyncio.to_thread(_overlay_supported),
-        "pob2": {
-            "found": bool(pob_install),
-            "install_dir": str(pob_install) if pob_install else "",
-            "builds_count": len(local_builds),
-            "latest_build": local_builds[0] if local_builds else None,
-            "builds": local_builds[:25],
-        },
-        "client_log": {
-            "found": bool(client_log.get("found")),
-            "log_path": client_log.get("log_path") or "",
-            "zone": client_log.get("zone") or "",
-            "area_level": client_log.get("area_level"),
-            "character_name": client_log.get("character_name") or "",
-            "character_level": log_lvl,
-            "stale_vs_build": stale_vs_build,
-        },
-        "ai": {
-            "provider": provider,
-            "tier": tier,
-            "active_model": active_model,
-            "base_url": settings.ollama_base_url if provider == "ollama" else "",
-            "context_profile": settings.context_profile,
-            "available_models": available_models,
-            "installed_count": len(available_models),
-            "recommended_local_models": recommended_local_models,
-            "warning": ai_warning,
-        },
-        "session": {
-            "session_id": session_id if session else None,
-            "has_build": bool(loaded),
-            "build_title": (loaded or {}).get("title") or "",
-            "build_level": b_lvl or None,
-            "source_url": (loaded or {}).get("url") or "",
-            "has_pob_xml": bool((loaded or {}).get("pob_xml_path")),
-            "has_guide": bool(guide),
-            "guide_name": (guide or {}).get("name") or "",
-            "guide_stages_count": len(guide_stages),
-            "guide_active_stage": (guide or {}).get("stage") if guide else None,
-            "guardrails_count": len(guardrails.get("warnings") or []),
-        },
-    }
+    return await asyncio.to_thread(setup_status, (session or {}).get("loaded_build") or None, guide)
 
 
 @app.get("/api/build-guide")
@@ -1129,6 +1025,20 @@ async def import_pob_endpoint(req: ImportPoBRequest):
     return {**build, "session": created_session}
 
 
+def _attach_guide_build(build: dict[str, Any], session_id: str | None) -> dict[str, Any] | None:
+    """The session a Mobalytics build goes to: the open one while it is empty and general, else a new one.
+
+    A session with messages or another build never changes, so builds do not mix. A session id that no
+    longer exists stands for an open chat too, and gets a new chat.
+    """
+    env = {"env_key": build["url"], "env_title": build["title"], "loaded_build": build}
+    session = session_store.get_session(session_id, include_messages=True, include_build=False) if session_id else None
+    if session and session["env_key"] == "general" and not session.get("messages"):
+        return session_store.update_session(session_id, title=f"{build['title']} — Chat 1", **env)
+    name = "New Chat" if session_id else "Chat 1"
+    return session_store.create_session(title=f"{build['title']} — {name}", **env)
+
+
 @app.post("/api/mobalytics/parse-html")
 async def parse_mobalytics_html_endpoint(req: ParseMobalyticsHtmlRequest):
     """Parse a user-saved Mobalytics HTML page offline (zero network requests, full guide notes)."""
@@ -1140,28 +1050,9 @@ async def parse_mobalytics_html_endpoint(req: ParseMobalyticsHtmlRequest):
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not parse saved HTML: {exc}")
 
-    env_key = build.get("url") or source_label
-    env_title = build["title"]
-    created_session = None
-
-    if req.session_id:
-        existing = session_store.get_session(req.session_id, include_messages=True, include_build=False)
-        if existing and existing["env_key"] == "general" and len(existing.get("messages") or []) == 0:
-            created_session = session_store.update_session(
-                req.session_id,
-                title=f"{env_title} — Chat 1",
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-        else:
-            created_session = session_store.create_session(
-                title=f"{env_title} — New Chat",
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-    return {**build, "cached": False, "session": created_session}
+    # A saved page is only an addition to an open session; without one nothing is stored
+    session = _attach_guide_build(build, req.session_id) if req.session_id else None
+    return {**build, "cached": False, "session": session}
 
 
 @app.post("/api/mobalytics/parse")
@@ -1173,39 +1064,7 @@ async def parse_mobalytics_endpoint(req: ParseMobalyticsRequest):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not read the Mobalytics page: {exc}")
 
-    # Create or attach an isolated Environment for this Mobalytics build URL!
-    env_key = build["url"]
-    env_title = build["title"]
-    created_session = None
-
-    if req.session_id:
-        existing = session_store.get_session(req.session_id, include_messages=True, include_build=False)
-        # If current session is empty & general, bind it to this build environment;
-        # otherwise create a brand-new isolated session under this build's environment so builds NEVER mix!
-        if existing and existing["env_key"] == "general" and len(existing.get("messages") or []) == 0:
-            created_session = session_store.update_session(
-                req.session_id,
-                title=f"{env_title} — Chat 1",
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-        else:
-            created_session = session_store.create_session(
-                title=f"{env_title} — New Chat",
-                env_key=env_key,
-                env_title=env_title,
-                loaded_build=build,
-            )
-    else:
-        created_session = session_store.create_session(
-            title=f"{env_title} — Chat 1",
-            env_key=env_key,
-            env_title=env_title,
-            loaded_build=build,
-        )
-
-    return {**build, "session": created_session}
+    return {**build, "session": _attach_guide_build(build, req.session_id)}
 
 
 def _overlay_build_from_session(build: dict, stored: dict) -> dict:

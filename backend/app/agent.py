@@ -21,6 +21,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from app import debug_trace
+from app.build_guardrails import evaluate_build_guardrails, format_guardrails_for_prompt
+from app.build_guide import build_level
 from app.config import get_settings
 from app.item_compare import apply_english_metrics, character_unavailable, infer_candidate_slots
 from app.item_parser import (
@@ -32,6 +35,7 @@ from app.item_parser import (
     split_typed_text,
 )
 from app.item_translate import english_text_for_metrics, translate_item_offline
+from app.local_llm import is_local_llm_reachable, is_ollama_url, run_ollama_turn
 from app.passive_respec import MAX_POINTS, take_chat_result
 from app.passive_tree import get_passive_tree
 from app.pob_parser import passives_in_use, weapon_set_node_ids
@@ -220,6 +224,15 @@ def _format_duration(seconds: float) -> str:
     return f"{max(1, seconds // 60)}m"
 
 
+def _cli_location(provider: str, cli_bin: str) -> str | None:
+    """Where a provider answers: its program, or the address of the local model server."""
+    program = shutil.which(cli_bin)
+    if provider != "ollama":
+        return program
+    url = get_settings().ollama_base_url
+    return url if program or is_local_llm_reachable(url) else None
+
+
 def _plan_cli_attempts(
     user_message: str, mode: str, sources_mode: str
 ) -> tuple[list[dict[str, Any]], list[str]]:
@@ -240,19 +253,11 @@ def _plan_cli_attempts(
             model, route_reason = settings.selected_models[provider], "Manual"
         else:
             model, route_reason = select_model(user_message, mode, sources_mode=sources_mode, provider=provider)
-        bin_path = shutil.which(cli_bin)
-        if not bin_path and provider == "ollama":
-            from app.local_llm import is_local_llm_reachable
-
-            if is_local_llm_reachable(settings.ollama_base_url):
-                bin_path = settings.ollama_base_url
-        elif bin_path and provider == "ollama":
-            bin_path = settings.ollama_base_url
         attempts.append(
             {
                 "provider": provider,
                 "cli_bin": cli_bin,
-                "bin_path": bin_path,
+                "bin_path": _cli_location(provider, cli_bin),
                 "model": model,
                 "route_reason": route_reason,
             }
@@ -1169,8 +1174,6 @@ def _format_compact_build(
         class_name=loaded_build.get("class_name") or "",
         ascendancy=loaded_build.get("ascendancy") or "",
     )
-    from app.build_guardrails import evaluate_build_guardrails, format_guardrails_for_prompt
-
     guardrails_block = format_guardrails_for_prompt(evaluate_build_guardrails(loaded_build, build_guide))
     if guardrails_block:
         protected = [*protected, "\n" + guardrails_block]
@@ -3070,18 +3073,16 @@ async def _stream_cli_attempt(
     messages: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Run one CLI turn, forwarding tokens/status and recording ok/error/usage in ``state``."""
-    call_kwargs: dict[str, Any] = {
-        "provider": provider,
-        "bin_path": bin_path,
-        "model": model,
-        "prompt": prompt,
-        "timeout_seconds": timeout_seconds,
-        "conversation_id": conversation_id,
-        "image_paths": image_paths or None,
-    }
-    if messages is not None:
-        call_kwargs["messages"] = messages
-    async for ev in _run_cli_turn(**call_kwargs):
+    async for ev in _run_cli_turn(
+        provider=provider,
+        bin_path=bin_path,
+        model=model,
+        prompt=prompt,
+        timeout_seconds=timeout_seconds,
+        conversation_id=conversation_id,
+        image_paths=image_paths or None,
+        messages=messages,
+    ):
         etype = ev.get("type")
         if etype == "token":
             collected_tokens.append(ev["text"])
@@ -3120,12 +3121,9 @@ async def _run_cli_turn(
     messages: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     if provider == "ollama":
-        from app.local_llm import is_ollama_url, run_ollama_turn
-
         settings = get_settings()
-        target_url = bin_path or settings.ollama_base_url
         async for ev in run_ollama_turn(
-            target_url,
+            bin_path,
             model=model,
             prompt=prompt,
             messages=messages,
@@ -3133,7 +3131,7 @@ async def _run_cli_turn(
             timeout_seconds=timeout_seconds,
             use_tools=(messages is not None),
             num_ctx=settings.ollama_num_ctx,
-            use_native_ollama=is_ollama_url(target_url),
+            use_native_ollama=is_ollama_url(bin_path),
         ):
             yield ev
         return
@@ -3589,6 +3587,22 @@ async def stream_poe2_chat(
             yield event
 
 
+def _drop_old_level(where: dict[str, Any], loaded_build: dict[str, Any] | None) -> str:
+    """Take a level below the build's out of ``where``. Returns the note for the model, "" when nothing was dropped.
+
+    Client.txt only logs level-ups on this PC, so after levelling elsewhere it still names an old level.
+    """
+    build = loaded_build or {}
+    level = build_level(build) if build.get("level") else 0
+    if not level:
+        named = re.search(r"\bLv\.?\s*(\d+)\b", " | ".join(map(str, [*(build.get("tags") or []), build.get("title") or ""])), re.I)
+        level = int(named[1]) if named else 0
+    if int(where.get("character_level") or level) >= level:
+        return ""
+    del where["character_level"]
+    return f"\nThe loaded PoB2 build is Lv {level} (authoritative). Ignore any older level from Client.txt history."
+
+
 async def _answer_chat_turn(
     history: list[dict[str, str]],
     mode: str = "auto",
@@ -3715,27 +3729,7 @@ async def _answer_chat_turn(
 
     if game_state and game_state.get("zone"):
         where = {k: game_state[k] for k in ("zone", "area_level", "character_level") if game_state.get(k)}
-        # PoE 2 Client.txt only logs level-ups on this OS/install (not on login), so a logged level
-        # strictly lower than the loaded PoB2 build is stale (e.g. levels gained on another OS/PC).
-        active_build_lvl = 0
-        if loaded_build:
-            from app.build_guide import build_level
-
-            if loaded_build.get("level"):
-                active_build_lvl = build_level(loaded_build)
-            if not active_build_lvl:
-                for source in [*(loaded_build.get("tags") or []), loaded_build.get("title") or ""]:
-                    m_lv = re.search(r"\bLv\.?\s*(\d+)\b", str(source), re.IGNORECASE)
-                    if m_lv:
-                        active_build_lvl = int(m_lv.group(1))
-                        break
-        stale_note = ""
-        if active_build_lvl and "character_level" in where and int(where["character_level"]) < active_build_lvl:
-            where.pop("character_level", None)
-            stale_note = (
-                f"\nThe loaded PoB2 build is Lv {active_build_lvl} (authoritative). "
-                "Ignore any older level from Client.txt history."
-            )
+        stale_note = _drop_old_level(where, loaded_build)
         precomputed_blocks.append(
             "### WHERE THE PLAYER IS NOW (read from the game's Client.txt)\n"
             + json.dumps(where, ensure_ascii=False)
@@ -3877,21 +3871,15 @@ async def _answer_chat_turn(
 
         active_guide = session_store.get_guide(active_session) if active_session else None
         current_ctx_hash = _compute_context_hash(char_mem, loaded_build, sources_mode, build_guide=active_guide)
-        from app import debug_trace
-
-        trace_timer = debug_trace.make_timer()
-        trace_enabled = debug_trace.is_enabled()
-        trace_guardrails: list[dict[str, str]] = []
-        if trace_enabled and (loaded_build or active_guide):
-            from app.build_guardrails import evaluate_build_guardrails
-
-            trace_guardrails = evaluate_build_guardrails(loaded_build, active_guide).get("warnings") or []
-        trace_tool_calls: list[dict[str, Any]] = []
-        trace_prompt_chars = 0
-        trace_system_chars = 0
-        trace_build_chars = 0
-        trace_model = ""
-        trace_error = ""
+        trace = debug_trace.TurnTrace(
+            session_id=session_id or "",
+            context_profile=settings.context_profile,
+            sources_mode=sources_mode,
+            user_message=str(latest_user_text or ""),
+            precomputed_count=len(precomputed_blocks),
+        )
+        if trace.on:
+            trace.note(guardrails=evaluate_build_guardrails(loaded_build, active_guide).get("warnings") or [])
         usage_out = {
             "input_tokens": 0,
             "output_tokens": 0,
@@ -3918,7 +3906,6 @@ async def _answer_chat_turn(
         for idx, attempt in enumerate(attempts):
             att_provider = attempt["provider"]
             att_model = attempt["model"]
-            trace_model = att_model or f"{att_provider} (default)"
             cli_timeout = settings.cli_timeout_for(att_provider)
             if idx > 0:
                 yield {
@@ -3955,13 +3942,14 @@ async def _answer_chat_turn(
                 if att_provider == "ollama"
                 else None
             )
-            if trace_enabled:
-                trace_system_chars = len(_build_system_prompt(sources_mode, att_provider))
-                trace_build_chars = len(_format_compact_build(loaded_build, build_guide=active_guide)) if loaded_build else 0
-                trace_prompt_chars = (
-                    sum(len(str(m.get("content") or "")) for m in ollama_messages)
-                    if ollama_messages is not None
-                    else len(prompt)
+            if trace.on:
+                trace.note(
+                    provider=att_provider,
+                    model=att_model or f"{att_provider} (default)",
+                    used_fallback=idx > 0,
+                    system_prompt_chars=len(_build_system_prompt(sources_mode, att_provider)),
+                    build_context_chars=len(_format_compact_build(loaded_build, build_guide=active_guide)),
+                    prompt_chars=sum(len(str(m.get("content") or "")) for m in ollama_messages or [{"content": prompt}]),
                 )
             async for ev in _stream_cli_attempt(
                 att_provider, attempt["bin_path"], att_model, prompt, cli_timeout,
@@ -3969,7 +3957,7 @@ async def _answer_chat_turn(
                 messages=ollama_messages,
             ):
                 yield ev
-            trace_tool_calls = list(state.get("tool_calls") or [])
+            trace.note(tool_calls=list(state.get("tool_calls") or []))
 
             if (
                 state.get("error")
@@ -4019,30 +4007,7 @@ async def _answer_chat_turn(
                 _mark_quota_cooldown(att_provider, att_model, error_message)
             is_last = idx == len(attempts) - 1
             if state.get("streamed") or is_last:
-                trace_error = error_message
-                if trace_enabled:
-                    debug_trace.record_turn(
-                        {
-                            "session_id": session_id or "",
-                            "provider": att_provider,
-                            "model": trace_model,
-                            "context_profile": settings.context_profile,
-                            "sources_mode": sources_mode,
-                            "used_fallback": idx > 0,
-                            "user_message": str(latest_user_text or ""),
-                            "system_prompt_chars": trace_system_chars,
-                            "build_context_chars": trace_build_chars,
-                            "prompt_chars": trace_prompt_chars,
-                            "est_tokens_chars_div_4": round(trace_prompt_chars / 4),
-                            "guardrails": trace_guardrails,
-                            "precomputed_count": len(precomputed_blocks),
-                            "tool_calls": trace_tool_calls,
-                            "usage": usage_out,
-                            "error": trace_error,
-                            "response": "".join(collected_tokens).strip(),
-                            "duration_ms": debug_trace.elapsed_ms(trace_timer),
-                        }
-                    )
+                trace.write(error=error_message, usage=usage_out, response="".join(collected_tokens).strip())
                 yield {"type": "error", "message": error_message}
                 return
             next_provider = attempts[idx + 1]["provider"]
@@ -4071,29 +4036,7 @@ async def _answer_chat_turn(
 
     sources = _dedupe_sources(sources)
     final_answer = "".join(collected_tokens).strip()
-    if trace_enabled:
-        debug_trace.record_turn(
-            {
-                "session_id": session_id or "",
-                "provider": used_provider,
-                "model": trace_model,
-                "context_profile": settings.context_profile,
-                "sources_mode": sources_mode,
-                "used_fallback": used_provider != provider,
-                "user_message": str(latest_user_text or ""),
-                "system_prompt_chars": trace_system_chars,
-                "build_context_chars": trace_build_chars,
-                "prompt_chars": trace_prompt_chars,
-                "est_tokens_chars_div_4": round(trace_prompt_chars / 4),
-                "guardrails": trace_guardrails,
-                "precomputed_count": len(precomputed_blocks),
-                "tool_calls": trace_tool_calls,
-                "usage": usage_out,
-                "error": trace_error,
-                "response": final_answer,
-                "duration_ms": debug_trace.elapsed_ms(trace_timer),
-            }
-        )
+    trace.write(usage=usage_out, response=final_answer)
     passive_plan = next((plan for key in respec_result_keys if (plan := take_chat_result(key))), None)
     if passive_plan and not (passive_plan["remove"] or passive_plan["add"]):
         passive_plan = None

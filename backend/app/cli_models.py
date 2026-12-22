@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 
 from app.config import get_settings
+from app.local_llm import list_local_llm_models
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +91,6 @@ def list_cli_models(provider: str) -> ModelList:
 
     settings = get_settings()
     if provider == "ollama":
-        from app.local_llm import list_local_llm_models
-
         models = list_local_llm_models(settings.ollama_base_url, api_key=settings.ollama_api_key)
         if models:
             _cache[provider] = (now, models)

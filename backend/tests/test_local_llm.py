@@ -313,7 +313,7 @@ def test_app_settings_allows_ollama_when_reachable_without_binary(monkeypatch, t
     cli = Settings(_env_file=None, cli_provider="agy", ollama_base_url="http://127.0.0.1:8080/v1")
     monkeypatch.setattr(app_settings, "get_settings", lambda: cli)
     monkeypatch.setattr(app_settings.shutil, "which", lambda name: None if name == "ollama" else name)
-    monkeypatch.setattr(local_llm, "is_local_llm_reachable", lambda url: url == "http://127.0.0.1:8080/v1")
+    monkeypatch.setattr(app_settings, "is_local_llm_reachable", lambda url: url == "http://127.0.0.1:8080/v1")
 
     app = FastAPI()
     app.include_router(app_settings.router)
@@ -527,7 +527,7 @@ def test_local_provider_shows_its_respec_plan_and_never_sees_the_shell_command(m
 
     monkeypatch.setattr(agent, "session_store", store)
     monkeypatch.setattr(agent, "get_settings", lambda: Settings(_env_file=None, cli_provider="ollama"))
-    monkeypatch.setattr(local_llm, "is_local_llm_reachable", lambda *a, **k: True)
+    monkeypatch.setattr(agent, "is_local_llm_reachable", lambda *a, **k: True)
     monkeypatch.setattr(agent, "_run_cli_turn", cli_turn)
     events = asyncio.run(run())
     assert [e["plan"] for e in events if e["type"] == "passive_plan"] == [plan]
