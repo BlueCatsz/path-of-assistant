@@ -215,3 +215,29 @@ def test_chaos_inoculation_suppresses_negative_chaos_res_warning():
 
     plain = evaluate_build_guardrails({"pob_stats": stats, "passives": {"keystones": [{"name": "Iron Reflexes"}]}})
     assert any("Chaos Resistance negative: -60%" in w["message"] for w in plain["warnings"])
+
+
+def test_doryanis_prototype_makes_negative_lightning_res_a_note_not_a_warning():
+    stats = {"resistances": {"fire": 75, "fire_overcap": 20, "cold": 40, "lightning": -181}}
+    prototype = {
+        "name": "Doryani's Prototype",
+        "modifiers": [
+            "Lightning Resistance does not affect Lightning damage taken",
+            "Enemies in your Presence have Lightning Resistance equal to yours",
+        ],
+    }
+    for build in (
+        {"pob_stats": stats, "items": [prototype]},
+        {"pob_stats": stats, "variants": [{"items": [prototype]}]},
+    ):
+        report = evaluate_build_guardrails(build)
+        lightning = [w for w in report["warnings"] if "Lightning" in w["message"]]
+        assert [w["severity"] for w in lightning] == ["info"]
+        assert "Doryani's Prototype" in lightning[0]["message"]
+        assert report["resistances"]["lightning"]["ignored"] is True
+        # The other elements are still checked
+        assert any(w["severity"] == "critical" and "Cold Resistance uncapped" in w["message"] for w in report["warnings"])
+
+    # In the second weapon set / stash the item does nothing
+    unequipped = evaluate_build_guardrails({"pob_stats": stats, "items": [], "swap_items": [prototype]})
+    assert any(w["severity"] == "critical" and "-181%" in w["message"] for w in unequipped["warnings"])
