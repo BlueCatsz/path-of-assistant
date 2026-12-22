@@ -50,6 +50,8 @@ TRADE_WEIGHTS_BUDGET_S = 25.0
 TRADE_WEIGHTS_TIMEOUT_S = 45.0
 # Describes the passive tree around the build / recalculates one changed tree from scratch
 TREE_TIMEOUT_S = 30.0
+# A what-if loads up to three versions of the build
+WHAT_IF_TIMEOUT_S = 60.0
 # After PoB2 fails to start (e.g. a PoB2 update changed its internals) stop retrying for a while,
 # so every in-game Ctrl+C does not wait on a doomed boot.
 FAILURE_BACKOFF_S = 600.0
@@ -325,7 +327,7 @@ class PobEngine:
         """
         key = hashlib.sha1(build_xml.encode("utf-8")).hexdigest()
         changes_build = payload.get("op") in ("equip", "damage_skill")
-        changes_and_restores = payload.get("op") == "tree_apply"
+        changes_and_restores = payload.get("op") in ("tree_apply", "what_if")
         with self._lock:
             for attempt in range(2):
                 try:
@@ -511,6 +513,17 @@ class PobEngine:
             return None
         payload = {"op": "tree_apply", "xml": build_xml, "add": add, "remove": remove, "other_sets": other_sets}
         return self._run_item_op(build_xml, payload, TREE_TIMEOUT_S, "apply passives with")
+
+    def what_if(self, build_xml: str, setup: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any] | None:
+        """``build_xml`` as saved, measured with ``setup``, and with ``changes`` too (see headless.lua ``poa_what_if``).
+
+        None when PoB2 refuses a change: ``last_error`` says which one and what it accepts instead.
+        """
+        if not build_xml or not self.available():
+            return None
+        changes = {**changes, "items": [{**i, "item": pob_safe_item_text(i["item"])} for i in changes.get("items") or []]}
+        payload = {"op": "what_if", "xml": build_xml, "setup": setup, "changes": changes}
+        return self._run_item_op(build_xml, payload, WHAT_IF_TIMEOUT_S, "calculate a what-if with")
 
     def equip_item(self, build_xml: str, item_text: str, slot: str) -> dict[str, Any] | None:
         """Put ``item_text`` into ``slot`` (a PoB2 slot name such as "Ring 2") of ``build_xml``.

@@ -31,6 +31,8 @@ Usage (from backend/):
       (`weighted_unavailable` says why) and the link holds only the filters given here.
   python scripts/poe2_tool.py trade-price <same filters as trade-link>   (live price check; refuses near the API rate limit)
   python scripts/poe2_tool.py pob-try --id <PoB2 build id> --item "Rarity: RARE\\nName\\nBase Type\\n+50 to maximum Life" [--slot "Ring 2"]
+  python scripts/poe2_tool.py pob-try --id <PoB2 build id> --gem "Spark: Old Support -> New Support" --config conditionEnemyShocked=false
+      Everything on one copy of the build: --main-skill, --skill-part, --config, --gem, --add-passive, --remove-passive, --item, --mod.
   python scripts/poe2_tool.py equip-compared --session <session id> [--slot left|right] [--api http://127.0.0.1:8765]
 
 trade-price is opt-in and off by default: it uses the trade site's undocumented API (api/trade2), which
@@ -63,7 +65,7 @@ from app.pob_gems import search_gems
 from app.passive_respec import GOALS, MAX_POINTS, MODES
 from app.tools.equip_compared import equip_last_compared
 from app.tools.passive_respec_tool import respec_for_build, respec_for_session
-from app.tools.pob_try import try_items
+from app.tools.pob_try import GEM_FORMAT, try_items, what_if
 from app.tools.trade import EQUIPMENT_FILTERS, STAT_TYPE_ALIASES, STAT_TYPES, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -226,10 +228,25 @@ def main() -> None:
     p_pr.add_argument("--weapon-set", type=int, default=None, choices=range(4), help="0: shared passives only, 1-3: that set only")
     p_pr.add_argument("--api", default=None, help="Path of Assistant server address (default http://127.0.0.1:8765)")
 
-    p_try = sub.add_parser("pob-try", help="PoB2's before/after of the loaded build with an item you write down (e.g. another rune in it)")
+    p_try = sub.add_parser(
+        "pob-try",
+        help="PoB2's before/after of the loaded build with items, gems, passives, mods, Config or another main skill changed",
+        description="Items alone are compared one by one. Any other change puts everything on one copy of the build. "
+        "--main-skill applies to both sides, and so does --config unless only --config changes.",
+    )
     p_try.add_argument("--id", required=True, help="PoB2 build id (40 characters)")
-    p_try.add_argument("--item", dest="items", action="append", required=True, help="Item text; \\n between lines. Repeat for more items")
-    p_try.add_argument("--slot", default=None, help="Only this slot, e.g. 'Ring 2' (default: every slot it fits)")
+    p_try.add_argument("--item", dest="items", action="append", help="Item text; \\n between lines. Repeat for more items")
+    p_try.add_argument("--slot", dest="slots", action="append", help="Only this slot, e.g. 'Ring 2'. Worn together: one per --item, in order")
+    p_try.add_argument("--together", action="store_true", help="Wear every --item at the same time")
+    p_try.add_argument("--main-skill", default=None, help="Measure this skill of the build (name or #group)")
+    p_try.add_argument("--skill-part", default=None, help="Part of that skill, e.g. its explosion (name or number)")
+    p_try.add_argument("--skill-stages", type=int, default=None)
+    p_try.add_argument("--config", action="append", metavar="NAME=VALUE", help="PoB2 Config option, e.g. conditionEnemyFrozen=false")
+    p_try.add_argument("--gem", dest="gems", action="append", help=GEM_FORMAT)
+    p_try.add_argument("--add-passive", dest="add_passives", action="append", help="Name or id; the way to it is taken too")
+    p_try.add_argument("--remove-passive", dest="remove_passives", action="append", help="Name or id; passives behind it go too")
+    p_try.add_argument("--attribute", default=None, help="Strength, Dexterity or Intelligence for travel passives on the way")
+    p_try.add_argument("--mod", dest="mods", action="append", help="Extra mod line on the character, e.g. '20%% increased Cold Damage'")
 
     p_tr = sub.add_parser("trade-link", help="Build a pathofexile.com/trade2 search URL with filters applied")
     p_tp = sub.add_parser("trade-price", help="Live price check (opt-in: TRADE_PRICE_CHECK_ENABLED=true; uses the trade site's undocumented API, "
@@ -478,7 +495,17 @@ def main() -> None:
             respec_for_session(args.session, options, args.api) if args.session else respec_for_build(args.build or "", options)
         )
     elif args.cmd == "pob-try":
-        out = try_items(args.id, args.items, slot=args.slot)
+        names = ("main_skill", "skill_part", "skill_stages", "config", "gems", "add_passives", "remove_passives", "mods")
+        options = {name: getattr(args, name) for name in names}
+        if args.together or any(options.values()):
+            try:
+                out = what_if(args.id, items=args.items, slots=args.slots, attribute=args.attribute, **options)
+            finally:
+                pob_engine.shutdown()
+        elif args.items:
+            out = try_items(args.id, args.items, slot=args.slots[0] if args.slots else None)
+        else:
+            out = {"ok": False, "error": "bad_request", "message": "Name at least one change, e.g. --gem, --config or --item."}
     elif args.cmd == "equip-compared":
         out = equip_last_compared(args.session, slot=args.slot, api_base=args.api)
     else:

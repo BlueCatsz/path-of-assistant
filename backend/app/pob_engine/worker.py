@@ -27,6 +27,7 @@ HEADLESS_LUA = Path(__file__).resolve().parent / "headless.lua"
 LUA_GLOBALSINDEX = -10002
 # Passive respec: these take the whole request as their JSON argument
 _TREE_FUNCTIONS = {"tree_state": "poa_tree_state", "try_tree": "poa_try_tree", "tree_apply": "poa_tree_apply"}
+_JSON_FUNCTIONS = {**_TREE_FUNCTIONS, "what_if": "poa_what_if"}
 
 _POSIX_LUAJIT_PATHS = (
     "/usr/lib/x86_64-linux-gnu/libluajit-5.1.so.2",
@@ -225,9 +226,9 @@ def main() -> int:
                 _reply(json.loads(lua.call("poa_try_mods", arg)))
             elif op == "trade_weights":
                 _reply(json.loads(lua.call("poa_trade_weights", json.dumps(req.get("params") or {}))))
-            elif op in _TREE_FUNCTIONS:
+            elif op in _JSON_FUNCTIONS:
                 arg = json.dumps({k: v for k, v in req.items() if k != "op"})
-                _reply(json.loads(lua.call(_TREE_FUNCTIONS[op], arg)))
+                _reply(json.loads(lua.call(_JSON_FUNCTIONS[op], arg)))
             else:
                 _reply({"ok": False, "error": f"unknown op: {op}"})
         except Exception as exc:  # noqa: BLE001 - one bad request must not kill the worker

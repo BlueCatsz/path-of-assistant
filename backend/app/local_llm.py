@@ -25,6 +25,7 @@ from app.pob_details import build_section
 from app.pob_gems import search_gems
 from app.passive_respec import GOALS, MAX_POINTS, MODES, passive_respec, remember_for_chat
 from app.tools import trade_price
+from app.tools.pob_try import GEM_FORMAT, what_if
 from app.tools.trade import build_trade_search_link
 from app.tools.wiki import (
     get_poe2_wiki_page,
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 6
 MAX_TOOL_RESULT_CHARS = 8000
 _REACHABILITY_CACHE_TTL_S = 10.0
+_TEXT_LIST: dict[str, Any] = {"type": "array", "items": {"type": "string"}}
 _reachability_cache: dict[str, tuple[float, bool]] = {}
 
 
@@ -446,6 +448,32 @@ def get_local_llm_tools(*, include_price_check: bool | None = None) -> list[dict
         {
             "type": "function",
             "function": {
+                "name": "poe2_pob_try",
+                "description": (
+                    "PoB2's before/after of the build with every given change together on a temporary copy. "
+                    "main_skill applies to both sides, and so does config unless only config changes."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "build_id": {"type": "string", "description": "PoB2 build id from build context."},
+                        "main_skill": {"type": "string", "description": "Skill of the build to measure."},
+                        "skill_part": {"type": "string", "description": "Part of that skill, e.g. its explosion."},
+                        "config": {**_TEXT_LIST, "description": "PoB2 Config options, e.g. conditionEnemyFrozen=false."},
+                        "gems": {**_TEXT_LIST, "description": GEM_FORMAT},
+                        "add_passives": {**_TEXT_LIST, "description": "Names or ids; the way to each is taken too."},
+                        "remove_passives": {**_TEXT_LIST, "description": "Names or ids."},
+                        "items": {**_TEXT_LIST, "description": "English item texts, worn together."},
+                        "slots": {**_TEXT_LIST, "description": "The slot of each item, in the same order."},
+                        "mods": {**_TEXT_LIST, "description": "Extra mod lines on the character."},
+                    },
+                    "required": ["build_id"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "poe2_pob_upgrades",
                 "description": (
                     "Run headless PoB2 what-if calculations to find the best item upgrades and build "
@@ -631,6 +659,11 @@ async def dispatch_local_tool(name: str, arguments: dict[str, Any]) -> Any:
                 result["build_id"] = bid
                 remember_for_chat(bid, result)
             return result
+        if name == "poe2_pob_try":
+            texts = ("config", "gems", "add_passives", "remove_passives", "items", "slots", "mods")
+            options = {key: [str(v) for v in args[key]] for key in texts if isinstance(args.get(key), list)}
+            options |= {key: str(args[key]) for key in ("main_skill", "skill_part") if args.get(key)}
+            return await asyncio.to_thread(what_if, str(args.get("build_id") or ""), **options)
         if name == "poe2_pob_upgrades":
             import functools
             import re as _re

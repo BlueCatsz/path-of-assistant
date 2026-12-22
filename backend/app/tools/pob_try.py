@@ -1,29 +1,59 @@
-"""Chat tool: PoB2's before and after for items the model writes down itself.
+"""Chat tool: PoB2's before and after for anything the model wants to change in a build.
 
-Pasted items are already compared before the model answers. This covers the rest: the same item with
-another rune, one from a screenshot, one the user describes. Nothing is changed or stored.
+``try_items`` compares items one by one: the same item with another rune, one from a screenshot, one
+the user describes. ``what_if`` puts any mix of changes on one copy of the build: gems, passives, items
+and mods, measured with the main skill and the Config options the model names. Nothing is stored: the
+player's PoB2 save and the build in the chat stay as they are.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.item_compare import _paperdoll_slot_in_use, character_impact_from_pob, normalise_slot
 from app.item_translate import is_english_item, translate_item_offline
+from app.passive_respec import _changes, pct
 from app.pob_engine import pob_engine
 from app.tools.passive_respec_tool import stored_build_xml
 
 MAX_ITEMS = 20
+MAX_CHANGED_STATS = 6
+
+_GEM_VALUE_RE = re.compile(r"\s+(level|quality)\s+(\d+)$", re.IGNORECASE)
+# Side bar stats without which a condition of PoB2's Config cannot come from the build itself
+_CONDITION_SOURCES = {
+    "Freeze Buildup": "conditionEnemyFrozen", "Shock Chance": "conditionEnemyShocked", "Ignite Chance": "conditionEnemyIgnited",
+    "Electrocute Buildup": "conditionEnemyElectrocuted", "Bleed Chance": "conditionEnemyBleeding",
+    "Poison Chance": "conditionEnemyPoisoned",
+}
+GEM_FORMAT = (
+    "Write a gem change as '<skill>: <old gem> -> <new gem>', '<skill>: + <gem>', '<skill>: - <gem>' or "
+    "'<skill>: <gem> level 21 quality 20'."
+)
+
+_HOW_TO_REPORT = "Say in plain words what changes, and breaks and warnings if there are any. Do not list settings or side stats."
+# What DPS already says, or too small to notice
+_SIDE_STAT_NOISE = re.compile(r"DPS|^Average |Leech")
+_NOTICEABLE_PCT = 5.0
+
+
+def _english_item(raw_item: str) -> str | None:
+    # A literal \n works as a line break in every shell
+    text = raw_item.replace("\\r", "").replace("\\n", "\n").strip()
+    if is_english_item(text):
+        return text
+    offline = translate_item_offline(text)
+    return offline["text"] if offline.get("ok") else None
+
+
+_NOT_ENGLISH = "The item is not in English and could not be translated: write its mods in English."
 
 
 def _try_item(build_xml: str, raw_item: str, slot: str | None) -> dict[str, Any]:
-    # A literal \n works as a line break in every shell
-    text = raw_item.replace("\\r", "").replace("\\n", "\n").strip()
-    if not is_english_item(text):
-        offline = translate_item_offline(text)
-        if not offline.get("ok"):
-            return {"ok": False, "message": "The item is not in English and could not be translated: write its mods in English."}
-        text = offline["text"]
+    text = _english_item(raw_item)
+    if text is None:
+        return {"ok": False, "message": _NOT_ENGLISH}
     calc = pob_engine.compare_item(build_xml, text)
     if not calc:
         return {"ok": False, "message": str(pob_engine.last_error or "PoB2 could not calculate this item.")}
@@ -52,3 +82,147 @@ def try_items(build: str, items: list[str], slot: str | None = None) -> dict[str
         return {"ok": True, "results": [_try_item(build_xml, item, wanted) for item in items[:MAX_ITEMS]]}
     finally:
         pob_engine.shutdown()
+
+
+def parse_gem_change(text: str) -> dict[str, Any]:
+    """``<skill>: <old> -> <new>`` and its short forms as the engine's ``{skill, remove, add, level, quality}``."""
+    skill, separator, change = text.strip().partition(": ")
+    change = change.strip()
+    values: dict[str, Any] = {}
+    while match := _GEM_VALUE_RE.search(change):
+        values[match[1].lower()] = int(match[2])
+        change = change[: match.start()].strip()
+    out: dict[str, Any] = {"skill": skill.strip()}
+    if "->" in change:
+        out["remove"], out["add"] = (part.strip() for part in change.split("->", 1))
+    elif change.startswith("-"):
+        out["remove"] = change[1:].strip()
+    elif change.startswith("+") or values:
+        out["add"] = change.removeprefix("+").strip()
+    if not separator or not skill.strip() or not all(out.values()) or len(out) == 1 or (values and "add" not in out):
+        raise ValueError(f"'{text}' is not a gem change. {GEM_FORMAT}")
+    return out | values
+
+
+def _parse_config(text: str) -> dict[str, str]:
+    name, separator, value = text.partition("=")
+    if not separator or not name.strip() or not value.strip():
+        raise ValueError(f"'{text}' is not a Config option. Write it as 'conditionEnemyFrozen=false'.")
+    return {"name": name.strip(), "value": value.strip()}
+
+
+def _limits_broken(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """What the character can no longer do, or takes more damage from, after the change."""
+    def num(stats: dict[str, Any], key: str) -> float:
+        return float(stats.get(key) or 0)
+
+    out = []
+    for element in ("Fire", "Cold", "Lightning", "Chaos"):
+        key = f"{element}Resist"
+        if num(after, key) < num(before, key) and key not in (after.get("IgnoredResists") or []):
+            out.append(f"{element} Resistance falls from {num(before, key):g}% to {num(after, key):g}%.")
+    for name in ("Str", "Dex", "Int"):
+        short, was_short = (num(s, f"Req{name}") - num(s, name) for s in (after, before))
+        if short > max(0.0, was_short):
+            out.append(f"Needs {num(after, f'Req{name}'):g} {name}, the character has {num(after, name):g}.")
+    if num(after, "SpiritUnreserved") < min(0.0, num(before, "SpiritUnreserved")):
+        out.append(f"{-num(after, 'SpiritUnreserved'):g} Spirit too few for the reserved skills.")
+    return out
+
+
+def what_if(
+    build: str,
+    *,
+    main_skill: str | None = None,
+    skill_part: str | None = None,
+    skill_stages: int | None = None,
+    config: list[str] | None = None,
+    gems: list[str] | None = None,
+    add_passives: list[str] | None = None,
+    remove_passives: list[str] | None = None,
+    attribute: str | None = None,
+    items: list[str] | None = None,
+    slots: list[str] | None = None,
+    mods: list[str] | None = None,
+) -> dict[str, Any]:
+    """One before/after of the stored ``build`` with every change together.
+
+    A named main skill applies to both sides, and so does the Config when something else changes too. Alone,
+    each of them is what is tested.
+    """
+    build_xml, error = stored_build_xml(build)
+    if error:
+        return error
+    try:
+        setup = {
+            "main_skill": main_skill, "skill_part": skill_part, "skill_stages": skill_stages,
+            "config": [_parse_config(text) for text in config or []],
+        }
+        texts = [_english_item(item) for item in (items or [])[:MAX_ITEMS]]
+        if None in texts:
+            raise ValueError(_NOT_ENGLISH)
+        changes: dict[str, Any] = {
+            "gems": [parse_gem_change(text) for text in gems or []],
+            "items": [
+                {"item": text, **({"slot": slots[i]} if slots and i < len(slots) else {})} for i, text in enumerate(texts)
+            ],
+            "mods": [mod.strip() for mod in mods or [] if mod.strip()],
+        }
+    except ValueError as exc:
+        return {"ok": False, "error": "bad_request", "message": str(exc)}
+    if add_passives or remove_passives:
+        changes["passives"] = {"add": add_passives or [], "remove": remove_passives or [], "attribute": attribute}
+    result = pob_engine.what_if(build_xml, {k: v for k, v in setup.items() if v}, changes)
+    if not result:
+        message = str(pob_engine.last_error or "PoB2 could not calculate this change.")
+        return {"ok": False, "error": "refused", "message": message}
+    return _report(result, measures_one_skill=bool(main_skill))
+
+
+def _is_noticeable(row: dict[str, Any]) -> bool:
+    before, after = abs(row["before"]), abs(row["after"])
+    return not _SIDE_STAT_NOISE.search(row["label"]) and abs(after - before) * 100 >= _NOTICEABLE_PCT * max(before, after)
+
+
+def _report(result: dict[str, Any], *, measures_one_skill: bool) -> dict[str, Any]:
+    saved, before, after = result["saved"], result["before"], result["after"]
+    full_dps = not measures_one_skill and before["dps_stat"] == "FullDPS"
+
+    def dps(side: dict[str, Any]) -> float:
+        stats = side["stats"]
+        return float(stats.get("FullDPS") if full_dps else stats.get("CombinedDPS") or stats.get("MinionDPS") or 0)
+
+    def ehp(side: dict[str, Any]) -> float:
+        return float(side["stats"].get("TotalEHP") or 0)
+
+    tested, setup = result["changes"], result["setup"]
+    warnings = list(result["warnings"])
+    if before["main_skill"] != after["main_skill"] and not full_dps:
+        warnings.append(f"PoB2 measured {before['main_skill']} before and {after['main_skill']} after: not the same skill.")
+    rows = _changes(before["rows"], after["rows"], {"FullDPS", "CombinedDPS", "TotalEHP"})
+    for row in rows:
+        condition = _CONDITION_SOURCES.get(row["label"])
+        if condition and not row["after"] and any(used.startswith(condition + " ") for used in result["config"]):
+            warnings.append(
+                f"{row['label']} falls to 0, but the Config still counts {condition}. Unless another skill keeps it up, "
+                f"the real number is lower: run again with --config {condition}=false."
+            )
+    out: dict[str, Any] = {
+        "ok": True,
+        "tested": tested,
+        "dps_of": "Full DPS" if full_dps else after["main_skill"],
+        "dps_before": round(dps(before)), "dps_after": round(dps(after)), "dps_pct": round(pct(dps(before), dps(after)), 1),
+        "ehp_before": round(ehp(before)), "ehp_after": round(ehp(after)), "ehp_pct": round(pct(ehp(before), ehp(after)), 1),
+        "breaks": _limits_broken(before["stats"], after["stats"]),
+        "other_stats": [row for row in rows if _is_noticeable(row)][:MAX_CHANGED_STATS],
+        "warnings": warnings,
+        "how_to_report": _HOW_TO_REPORT,
+    }
+    if after.get("parts"):
+        out["skill_part"], out["skill_parts"] = after.get("part"), after["parts"]
+    if setup:
+        out["measured_with"] = setup
+        out["as_saved"] = {"dps_of": saved["main_skill"], "dps": round(dps(saved)), "ehp": round(ehp(saved))}
+    if not rows and dps(before) == dps(after) and ehp(before) == ehp(after):
+        warnings.append("PoB2 shows no change at all: the condition may be off in its Config, or it does not affect this skill.")
+    return out

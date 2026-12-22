@@ -80,6 +80,14 @@ _NO_WORKING_NOTES = (
     "commands, file paths, shells, failed attempts or retries."
 )
 
+# Goes with every message, also in chats that were started before
+_ANSWER_STYLE = (
+    "Answer like a friend who knows the game: the answer first, in plain words, then why it helps and what to do in game. "
+    "Under 150 words unless the question needs more. Round numbers, show before → after, at most 3 options. Never list PoB2 "
+    "settings or side stats; name a condition only when it changes the advice, in words (\"only while the enemy is frozen\"). "
+    "The user asks when they want details."
+)
+
 BASE_SYSTEM_PROMPT = """You are an expert Path of Exile 2 (PoE 2) build strategist, mechanics specialist, and gear advisor.
 
 ## Your Live PoE 2 Tools (Use Them Autonomously!)
@@ -95,6 +103,7 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
    - `gems [--name "<name>"] [--for-skill "<skill gem>"] [--query "<words>"] [--type support|skill|all]` → Every skill and support gem of the game with its exact effect, from the installed Path of Building 2. Use `--for-skill` for "which supports fit / are better for this skill": it lists only supports that can go on it, and recommend only from that list. The player's unsocketed gems are not known: say which ones to look for.
    - `pob-build --id <PoB2 build id> [--section Items|Skills|Tree|Config|Build]` → The raw PoB2 file of the loaded build, only for something the build context does not show.
    - `pob-try --id <PoB2 build id> --item "<English item text, \\n between lines>" [--item ...] [--slot "Ring 2"]` → PoB2's before/after for an item you write down (another rune, from a screenshot).
+   - `pob-try --id <PoB2 build id>` with any mix of `--gem "<skill>: <old gem> -> <new gem>"`, `--add-passive`/`--remove-passive "<name or id>"`, `--mod "<mod line>"`, `--config <option>=<value>`, `--main-skill "<skill>"`, `--skill-part "<part>"`, `--item`+`--slot` → all of it together, on a temporary copy. Never switch on a condition only for a bigger number.{what_if_guidance}
    - `pob-trade-query --id <PoB2 build id> --slot "<slot>" --weights "TotalDPS:1.0[,TotalEHP:0.4,...]" [--max-price N --currency divine|exalted|chaos] [--require-stat "<mod>"]` → Runs PoB2's **REAL** `TradeQueryGenerator` headlessly (explicit/enchant/implicit/rune stat weights trimmed to keep the link short, baseline `minWeight` cutoff, `securable` instant-buyout `H4sI...` URL, and AUTOMATIC Spirit/Resistance floor protection derived from the build so replacements never drop Spirit or break caps!). Prefer it to `trade-link --id` for a slot of the loaded build when that protection or the user's own priorities matter. Twin stat IDs like `# to Spirit` are grouped safely automatically. Whenever returning this link or a `weighted_trade_url`, remind the user in one short line to log in on the trade site first (it refuses Weighted Sum searches otherwise), then click **`Sum` ↓** at the bottom. `direct_trade_url` and `live_search_url` need neither.
    - `pob-upgrades --id <PoB2 build id> [--slot <slot>] [--max-price N --currency exalted|divine|chaos] [--limit 3]` → Headless PoB2 what-if upgrade finder returning exact DPS/EHP/res gains + cap warnings (call ONCE first to see WHICH slots improve most).
    - `pob-find-best --id <PoB2 build id> --total-budget N --currency divine|exalted|chaos [--slot "<slot>"] [--weights "..."] [--require-stat "<mod>"] [--max-per-item M]` → Opt-in (requires Live price check ON in Settings): uses PoB2's real `TradeQueryGenerator` + automatic Spirit/Res protection, fetches up to 20 real `securable` instant-buyout listings capped at ~40% of total budget per slot, runs EACH listing through PoB2 and returns the **#1 winning item** (biggest gain that breaks no Spirit/Res/Attribute, or null) with compact 1-item `H4sI...` buy link + whisper + `live_search_url` (the search it checked). In `runner_ups`, `best_value` marks the most gain per currency; name what a `has_break` item breaks. For gear upgrade questions, keep tool calls tight (2–3 calls max: `pob-upgrades` once, then `pob-find-best` or `pob-trade-query` for the top 1–2 slots — do NOT call `read_file` or passive searches unless asked). When a user states a **total** budget (e.g. `22 div`), NEVER splurge it all on 1 item. If inviting the user to paste items from the trade site (Ctrl+C / Copy Item), always remind them to include each item's **price** (e.g. `4 div`) because Copy Item omits price — otherwise you cannot compare value per divine.
@@ -115,7 +124,7 @@ You have FULL multi-turn tool access — NEVER guess or say "I don't have data" 
 - NEVER modify, create, or delete any files. Only read/query data using `poe2_tool.py`, `{search_tool}`, and `{fetch_tool}`.
 - Never confuse PoE 1 with PoE 2 mechanics.
 - When a `LOADED BUILD CONTEXT` is present it already holds the character's complete allocated passive tree (every node, small ones counted and summed), the runes in each item and each gem's level. Use them and never say you cannot see the allocated passives, runes or skills; only for a node's neighbours, pathing or point costs use the `tree-*` tools, always with `--allocated` set to its `Allocated node ids` so the cost counts from what the character already has, and list the nodes of the returned `path` in order when the user asks what to take next.
-- **Calculate, never estimate:** trust the numbers of `poe2_tool.py`, the Item Parser and the context; never do that math yourself or judge anything "on paper". Run `pob-try` for each item or rune variant you recommend without a PoB2 result. What no tool covers (support gem swaps) is "not calculated".
+- **Calculate, never estimate:** trust the numbers of `poe2_tool.py`, the Item Parser and the context; never do that math yourself or judge anything "on paper". Run `pob-try` for each item, rune, gem, passive or Config change you recommend without a PoB2 result, the best ones together too. What no tool covers is "not calculated".
 - Always respond in the **same language as the user's latest message** (Spanish if they write in Spanish, Turkish if they write in Turkish, English if in English), even when earlier turns of the conversation were in another language, keeping official PoE 2 item, skill, ascendancy, passive node, and league names in English.
 - Include clickable Markdown links to the sources you used.
 - {no_working_notes}
@@ -532,8 +541,8 @@ def _main_skill_note(loaded_build: dict[str, Any]) -> list[str]:
     if auto.get("skill"):
         return [
             f"- **DPS is for:** {auto['skill']}. In PoB2 the main skill is {auto.get('selected') or 'another one'}, which deals "
-            f"no damage, so the app calculates every DPS number with {auto['skill']}. Work with these numbers; say once, in "
-            "one short sentence, which skill they are for, and that selecting another damage skill in PoB2 and syncing changes it."
+            f"no damage, so the app calculates every DPS number with {auto['skill']}. Work with these numbers. Only when "
+            "the user asks about them, say in one short sentence which skill they are for and that syncing PoB2 with another one changes it."
         ]
     return [f"- **DPS is for:** {loaded_build['main_skill']}"] if loaded_build.get("main_skill") else []
 
@@ -1244,7 +1253,7 @@ def _describe_agy_tool(tool_name: str, params: dict[str, Any]) -> str:
         if "equip-compared" in cmd:
             return "Equipping the compared item in the session build..."
         if "pob-try" in cmd:
-            return "Calculating the item in Path of Building 2..."
+            return "Calculating the change in Path of Building 2..."
         if "passive-respec" in cmd:
             return "Trying passives in Path of Building 2..."
         if "tree-path" in cmd:
@@ -1492,6 +1501,7 @@ Use the provided native function tools directly (do NOT output shell commands or
 - `poe2_search_gems`: skill & support gems from the user's installed PoB2 (use `for_skill` to list only legal supports).
 - `poe2_pob_build_section`: raw section (`Items`, `Skills`, `Tree`, `Config`, `Build`, `Notes`) from the loaded build's `PoB2 build id`.
 - `poe2_passive_respec`: next passive points or a respec, measured in PoB2. Report only its passives and numbers; the app shows the plan on the tree.
+- `poe2_pob_try`: PoB2's before/after of gem, passive, item, mod, Config or main skill changes together on a temporary copy. Pass on its `breaks` and `warnings` in plain words. Never switch on a condition only to get a bigger number.
 - Never call an item or passive better or worse "on paper": quote PoB2's numbers from the context or the tools, and call what they do not cover not calculated.
 - `poe2_pob_upgrades`: headless PoB2 what-if upgrade finder + budget-capped `trade2` links (use when asked for gear upgrades).
 - `poe2_list_local_pob_builds`, `poe2_read_local_pob_build`: browse and read saved local PoB2 XML builds on this PC (newest first) even if none is loaded in chat yet.
@@ -1506,6 +1516,12 @@ Use the provided native function tools directly (do NOT output shell commands or
 - Include clickable Markdown links to sources you used.
 - {no_working_notes}
 """
+
+# Left out of the compact profile: the tool's own answer says the same (``how_to_report``)
+_WHAT_IF_GUIDANCE = (
+    " A named main skill applies to both sides, and so does Config unless only Config changes: name the skill the user asks about. "
+    "Repeat a flag for more; a wrong name comes back with similar ones. Pass on `breaks` and `warnings` in plain words."
+)
 
 _COMPACT_TRADE_PRICE_DISABLED_LINE = (
     "   - `trade-price` is currently OFF (undocumented API, not approved by GGG). "
@@ -1522,13 +1538,15 @@ def _build_system_prompt(sources_mode: str, provider: str = "agy") -> str:
         if sources_mode == "full"
         else " (do NOT search mobalytics.gg unless explicitly asked, since Wiki Only mode is active)"
     )
+    compact = get_settings().context_profile == "compact"
     prompt = BASE_SYSTEM_PROMPT.format(
+        what_if_guidance="" if compact else _WHAT_IF_GUIDANCE,
         python_exe=_python_for_shell(),
         no_working_notes=_NO_WORKING_NOTES,
         mobalytics_hint=mobalytics_hint,
         **_CLI_TOOL_NAMES.get(provider, _GENERIC_TOOL_NAMES),
     ).strip()
-    if get_settings().context_profile == "compact":
+    if compact:
         from app.tools import trade_price
 
         if not trade_price.price_check_enabled():
@@ -1593,7 +1611,7 @@ def _build_ollama_messages(
     if precomputed_blocks:
         user_parts.append("## PRECOMPUTED DETERMINISTIC DATA\n" + "\n\n".join(precomputed_blocks))
     user_parts.append(latest_user_text)
-    user_parts.append(_language_directive(latest_user_text))
+    user_parts.append(f"{_ANSWER_STYLE} {_language_directive(latest_user_text)}")
     messages.append({"role": "user", "content": "\n\n---\n\n".join(user_parts)})
     return messages
 
@@ -1628,8 +1646,7 @@ def _build_fresh_prompt(
 
     parts.append(f"## LATEST USER MESSAGE\n{latest_user_text}")
     parts.append(
-        "Use your tools as needed, then give a clear, accurate, grounded response. "
-        + _language_directive(latest_user_text)
+        f"Use your tools as needed. {_ANSWER_STYLE} {_language_directive(latest_user_text)}"
     )
 
     return "\n\n---\n\n".join(parts)
@@ -1673,7 +1690,7 @@ def _build_resumed_prompt(
         parts.append("## PRECOMPUTED DETERMINISTIC DATA\n" + "\n\n".join(precomputed_blocks))
 
     parts.append(latest_user_text)
-    parts.append(_language_directive(latest_user_text))
+    parts.append(f"{_ANSWER_STYLE} {_language_directive(latest_user_text)}")
     return "\n\n---\n\n".join(parts)
 
 
