@@ -253,3 +253,21 @@ def test_the_overlay_ends_when_the_app_was_closed_but_not_during_a_restart(overl
     overlay_linux.quit_without_server("http://app")
     assert answers == []
     overlay_linux.GLib.idle_add.assert_called_with(overlay_linux.Gtk.main_quit)
+
+
+@pytest.mark.parametrize(("window_class", "is_game"), [
+    ('"steam_app_2694490", "steam_app_2694490"', True),
+    ('"pathofexile.exe", "pathofexile.exe"', True),  # Wine without Steam
+    ('"PathOfExileSteam.exe", "PathOfExileSteam.exe"', True),
+    ('"steam_app_26944901", "steam_app_26944901"', False),
+    ('"firefox", "firefox"', False),
+    ('"path of building.exe", "path of building.exe"', False),
+    ('"trade-pathofexile", "chromium"', False),
+])
+def test_the_game_is_recognised_with_and_without_steam(overlay_linux, monkeypatch, window_class, is_game):
+    def run(cmd, **_kwargs):
+        listed = "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x4600007" if "-root" in cmd else f"WM_CLASS(STRING) = {window_class}"
+        return SimpleNamespace(stdout=listed)
+
+    monkeypatch.setattr(overlay_linux.subprocess, "run", run)
+    assert overlay_linux.game_is_in_front() is is_game

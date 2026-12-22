@@ -51,6 +51,7 @@ except (ImportError, ValueError) as exc:
 from app.item_parser import is_poe_item_text
 from app.overlay_linux_start import BACKEND_DIR, lock_path
 from overlay_app import (
+    GAME_EXE_PREFIX,
     MODE_GEOMETRY,
     POSITIONS_PATH,
     _anchor_from_rect,
@@ -64,7 +65,8 @@ from overlay_app import (
     _save_anchor,
 )
 
-GAME_CLASS = "steam_app_2694490"  # window class Steam gives PoE 2
+# Window class: Steam's own for PoE 2, or the program's name when Wine runs it without Steam
+GAME_CLASS = re.compile(rf'"(steam_app_2694490|{GAME_EXE_PREFIX}[^"]*)"', re.IGNORECASE)
 DEFAULT_KEY = "CTRL+ALT+o"
 TOOLS = {"wl-paste": "wl-clipboard", "xprop": "xorg-xprop"}
 
@@ -117,8 +119,8 @@ def game_windows(root_property: str) -> list[int]:
     try:
         root = subprocess.run(["xprop", "-root", root_property], capture_output=True, text=True, timeout=2)
         windows = [w for w in re.findall(r"0x[0-9a-f]+", root.stdout) if int(w, 16)]
-        return [int(w, 16) for w in windows if f'"{GAME_CLASS}"' in subprocess.run(
-            ["xprop", "-id", w, "WM_CLASS"], capture_output=True, text=True, timeout=2).stdout]
+        return [int(w, 16) for w in windows if GAME_CLASS.search(subprocess.run(
+            ["xprop", "-id", w, "WM_CLASS"], capture_output=True, text=True, timeout=2).stdout)]
     except (OSError, subprocess.TimeoutExpired):
         return []
 
