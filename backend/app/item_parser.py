@@ -21,20 +21,21 @@ _THOUSANDS_COMMA_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 # The first header line of an item copy in any client language: 'Item Class: Rings', 'Rarity: Rare'
 _HEADER_LABEL_RE = re.compile(r"^[^\s:：{}\[\]\"'<>=/\\][^:：{}\[\]\"<>=/\\]{0,40}[:：]\s*\S")
 
-RES_PATTERNS = {
-    "fire": re.compile(
-        r"(?:\+(\d+)% to Fire Resistance|Ateş Direncine %\+?(\d+))", re.IGNORECASE
-    ),
-    "cold": re.compile(
-        r"(?:\+(\d+)% to Cold Resistance|Soğuk Direncine %\+?(\d+))", re.IGNORECASE
-    ),
-    "lightning": re.compile(
-        r"(?:\+(\d+)% to Lightning Resistance|Yıldırım Direncine %\+?(\d+))",
+
+def _res_pattern(english: str, turkish: str) -> re.Pattern[str]:
+    """One resistance, alone or as either half of a mod with two: '+17% to Cold and Chaos Resistances'."""
+    return re.compile(
+        rf"(?:\+(\d+)% to (?:\w+ and )?{english}(?: and \w+)? Resistance"
+        rf"|{turkish}(?: ve \w+)? Diren(?:cine|çlerine) %\+?(\d+))",
         re.IGNORECASE,
-    ),
-    "chaos": re.compile(
-        r"(?:\+(\d+)% to Chaos Resistance|Kaos Direncine %\+?(\d+))", re.IGNORECASE
-    ),
+    )
+
+
+RES_PATTERNS = {
+    "fire": _res_pattern("Fire", "Ateş"),
+    "cold": _res_pattern("Cold", "Soğuk"),
+    "lightning": _res_pattern("Lightning", "Yıldırım"),
+    "chaos": _res_pattern("Chaos", "Kaos"),
     "all_elemental": re.compile(
         r"(?:\+(\d+)% to all Elemental Resistances|Tüm Elemental Dirençlere %\+?(\d+))",
         re.IGNORECASE,
@@ -122,8 +123,13 @@ DEFENCE_PREFIX_MAP = {
     "Ruh:": "spirit",
 }
 
-# Mod lines that only apply under a condition the item text does not show
-CONDITIONAL_MOD_PREFIXES = ("Bonded:",)
+# Mod lines that are listed but not added to the character's own stats
+UNCOUNTED_MOD_PREFIXES = (
+    # Only applies under a condition the item text does not show
+    "Bonded:",
+    # The stat goes to someone else. 'You and Allies in your Presence have ...' is the character's too.
+    "Minions ", "Minyonlar ", "Allies ", "Companions ", "Totems ", "Raised Zombies ", "Enemies ",
+)
 
 HIGHLIGHT_PATTERNS = {
     "max_life": re.compile(r"\+(\d+) to maximum Life", re.IGNORECASE),
@@ -443,7 +449,7 @@ def parse_single_item(raw_text: str) -> dict[str, Any]:
             cleaned_rune = re.sub(r"\s*\((?:rune|r[uü]n)\)\s*$", "", mod, flags=re.IGNORECASE).strip()
             if cleaned_rune:
                 rune_mods.append(cleaned_rune)
-        if mod.startswith(CONDITIONAL_MOD_PREFIXES):
+        if mod.startswith(UNCOUNTED_MOD_PREFIXES):
             # 'Bonded: +40 to maximum Life (rune)': a rune's Bonded stat only works with the passive
             # that grants Bonded modifiers, so it is listed but not counted. PoB2 knows the character.
             continue

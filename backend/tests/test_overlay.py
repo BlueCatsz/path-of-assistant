@@ -224,6 +224,49 @@ def test_compare_ring_resistance_cap_warnings_and_slot_override():
     assert res_right["verdict"] == "upgrade"
 
 
+def test_compare_counts_a_mod_with_two_resistances_on_both_items():
+    build = _mock_loaded_build()
+    header = "Item Class: Rings\nRarity: Rare\nPain Loop\nRuby Ring\n--------\nItem Level: 79\n--------\n"
+
+    # 25% + 17% is the Left Ring's 42% Cold Res again, so Cold stays capped
+    res = compare_item_against_build(
+        header + "+25% to Cold Resistance\n+17% to Cold and Chaos Resistances\n", loaded_build=build
+    )
+    assert res["matched_slot"] == "leftRing"
+    assert not any("Cold Res" in w for w in res["warnings"])
+    assert "cold" not in res["deltas"]["resistances"]
+    assert res["deltas"]["resistances"]["chaos"] == 17
+
+    # The same mod on the equipped ring is lost with it
+    build["variants"][0]["items"][1]["modifiers"] = ["+15% to Cold and Chaos Resistances"]
+    res = compare_item_against_build(header + "+10% to Fire Resistance\n", loaded_build=build)
+    assert res["deltas"]["resistances"]["cold"] == -15
+    assert res["deltas"]["resistances"]["chaos"] == -15
+    assert any("Cold Res drops below cap" in w for w in res["warnings"])
+
+
+def test_compare_leaves_out_what_a_mod_gives_to_minions():
+    build = _mock_loaded_build()
+    minion_mods = [
+        "Minions have +20% to all Elemental Resistances",
+        "Minions have 15% increased Movement Speed",
+        "Raised Zombies have +90 to maximum Life",
+    ]
+    header = "Item Class: Rings\nRarity: Rare\nGrave Loop\nRuby Ring\n--------\nItem Level: 79\n--------\n"
+    own = "+60 to maximum Life\n+42% to Cold Resistance\n+10% to Fire Resistance\n"
+
+    # The Left Ring's own mods again, on either side with mods for minions: no difference for the character
+    res = compare_item_against_build(header + own + "\n".join(minion_mods) + "\n", loaded_build=build)
+    assert res["matched_slot"] == "leftRing"
+    assert not {"resistances", "highlights"} & set(res["deltas"])
+    assert res["verdict"] == "sidegrade"
+
+    build["variants"][0]["items"][1]["modifiers"] += minion_mods
+    res = compare_item_against_build(header + own, loaded_build=build)
+    assert not {"resistances", "highlights"} & set(res["deltas"])
+    assert not res["warnings"]
+
+
 def test_compare_without_loaded_build_returns_inspect():
     res = compare_item_against_build(SAMPLE_BOW_NEW, loaded_build=None)
     assert res["verdict"] == "inspect"
