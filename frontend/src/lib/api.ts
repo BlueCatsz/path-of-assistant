@@ -939,6 +939,8 @@ export interface FindBestLiveItem {
   has_break?: boolean;
   helps_spirit_deficit?: boolean;
   marginal_warning?: string | null;
+  /** The runner-up with the most gain per currency. */
+  best_value?: boolean;
   mods?: string[];
   direct_trade_url: string;
   seller: string;

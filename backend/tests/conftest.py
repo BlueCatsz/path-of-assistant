@@ -25,3 +25,16 @@ def _isolate_debug_trace_log(monkeypatch, tmp_path):
     from app import debug_trace
 
     monkeypatch.setattr(debug_trace, "TRACE_LOG_PATH", tmp_path / "debug_turns.jsonl")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_exchange_rates(monkeypatch):
+    """Live lookups refresh the app's exchange rates: never from the real price site in a test."""
+    from app import live_upgrades
+    from app.economy_cache import economy_cache
+
+    async def offline(*_args, **_kwargs):
+        return False, "offline in tests"
+
+    monkeypatch.setattr(economy_cache, "refresh", offline)
+    monkeypatch.setattr(live_upgrades, "_rates_failed_at", float("-inf"))

@@ -120,6 +120,21 @@ def _currency_key(currency: str | None) -> str:
     return _CURRENCY_KEYS.get(cur, cur)
 
 
+def _per_divine(core: Any) -> tuple[float, float, float] | None:
+    """(divines per price unit, chaos per divine, exalted per divine) of a poe.ninja ``core`` block.
+
+    Prices and rates are relative to the league's ``primary`` currency: divine in a trade league,
+    exalted in Standard. None when the divine's rate is missing.
+    """
+    core = core if isinstance(core, dict) else {}
+    primary = str(core.get("primary") or "divine")
+    rates = {**(core.get("rates") or {}), primary: 1.0}
+    divine = float(rates.get("divine") or 0.0)
+    if divine <= 0:
+        return None
+    return divine, float(rates.get("chaos") or 0.0) / divine, float(rates.get("exalted") or 0.0) / divine
+
+
 class EconomyCache:
     """Thread-safe local disk cache for poe.ninja PoE 2 unique and currency values."""
 
@@ -288,9 +303,10 @@ class EconomyCache:
                 resp = await client.get(OVERVIEW_URL)
                 resp.raise_for_status()
                 data = resp.json()
-                rates = (data.get("core") or {}).get("rates") or {}
-                c_rate = float(rates.get("chaos") or 0.0)
-                e_rate = float(rates.get("exalted") or 0.0)
+                in_divines = _per_divine(data.get("core"))
+                if in_divines is None:
+                    raise ValueError("no divine rate")
+                unit, c_rate, e_rate = in_divines
                 for ov in data.get("overviews") or []:
                     ov_type = str(ov.get("type") or "Unknown")
                     for line in ov.get("lines") or []:
@@ -302,7 +318,7 @@ class EconomyCache:
                                 "name": line.get("name") or "",
                                 "variant": line.get("variant") or "",
                                 "category": ov_type,
-                                "div_value": float(pv),
+                                "div_value": float(pv) * unit,
                                 "details_id": line.get("detailsId") or "",
                             }
                         )
@@ -323,11 +339,12 @@ class EconomyCache:
                     resp = await client.get(url)
                     resp.raise_for_status()
                     data = resp.json()
-                    rates = (data.get("core") or {}).get("rates") or {}
-                    if rates.get("chaos"):
-                        c_rate = float(rates["chaos"])
-                    if rates.get("exalted"):
-                        e_rate = float(rates["exalted"])
+                    in_divines = _per_divine(data.get("core"))
+                    if in_divines is None:
+                        raise ValueError("no divine rate")
+                    unit = in_divines[0]
+                    c_rate = in_divines[1] or c_rate
+                    e_rate = in_divines[2] or e_rate
                     id_to_name = {
                         it["id"]: it.get("name", "")
                         for it in (data.get("items") or [])
@@ -342,7 +359,7 @@ class EconomyCache:
                                     "name": name,
                                     "variant": "",
                                     "category": cat,
-                                    "div_value": float(pv),
+                                    "div_value": float(pv) * unit,
                                     "details_id": line.get("id", ""),
                                 }
                             )

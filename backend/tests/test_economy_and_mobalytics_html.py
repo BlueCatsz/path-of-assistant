@@ -123,3 +123,15 @@ def test_parse_mobalytics_html_offline_extracts_guide_notes():
     assert parsed["author"] == "Pohx"
     assert "Keep Spirit capped first." in parsed["guide_notes"]
     assert parsed["variants"][0]["items"][0]["modifiers"] == ["+45 to Spirit"]
+
+
+def test_prices_of_a_league_counted_in_exalted_become_divines():
+    from app.economy_cache import _per_divine
+
+    # Standard on poe.ninja, 2026-12-22: everything is priced in exalted
+    unit, chaos, exalted = _per_divine({"primary": "exalted", "rates": {"divine": 0.07083, "chaos": 0.8167}})
+    assert round(14.12 * unit, 2) == 1.0
+    assert (round(chaos, 2), round(exalted, 2)) == (11.53, 14.12)
+    assert _per_divine({"primary": "divine", "rates": {"exalted": 302.3, "chaos": 27.56}}) == (1.0, 27.56, 302.3)
+    assert _per_divine({"rates": {"exalted": 302.3, "chaos": 27.56}}) == (1.0, 27.56, 302.3)
+    assert _per_divine({"primary": "exalted", "rates": {}}) is None

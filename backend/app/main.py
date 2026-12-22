@@ -54,6 +54,7 @@ from app.passive_tree import get_passive_tree
 from app.pob_engine import pob_engine
 from app.pob_parser import (
     POB_SLOT_MAP,
+    add_minion_damage,
     cache_build_xml,
     find_local_pob2_builds,
     import_local_pob2_xml,
@@ -1146,7 +1147,8 @@ def _chat_build_with_snapshot(loaded_build: dict | None, session: dict | None) -
         build["pob_xml_path"] = stored["pob_xml_path"]
         if stored.get("local_item_names"):
             build.setdefault("local_item_names", stored["local_item_names"])
-    return build
+    # A tab opened before minion damage was read still sends 0 DPS
+    return add_minion_damage(build)
 
 
 @functools.lru_cache(maxsize=16)

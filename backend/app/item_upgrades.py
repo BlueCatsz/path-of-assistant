@@ -22,7 +22,7 @@ _TARGET_MODS = 4
 _MAX_PER_TYPE = 3
 _CANDIDATES_KEPT = 15
 _TRADE_MODS = 3
-_MIN_GAIN = 3.0
+MIN_GAIN = 3.0
 _LOOKAHEAD_LEVELS = 5
 # Waiting is only worth it when it clearly beats buying now
 _WAIT_FACTOR = 1.25
@@ -211,7 +211,7 @@ def find_upgrades(audit: dict[str, Any], try_mods: TryMods, only: str | None = N
             continue
         mods, stats = target
         gain = score(base, stats, dps_stat)
-        if gain < _MIN_GAIN:
+        if gain < MIN_GAIN:
             continue
         best_now = later = None
         mods_now = wearable_mods(all_mods, level, 0)
