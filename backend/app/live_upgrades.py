@@ -433,7 +433,7 @@ async def find_best_live_upgrades(
             weight_relax_factor=weight_relax_factor,
         )
         if not link.get("ok"):
-            raise _LookupEnded("pob_trade_query_failed", str(link.get("error") or "Could not generate PoB2 trade query."))
+            raise _LookupEnded("pob_trade_query_failed", link["message"])
         known = {
             "slot": target["slot"],
             "weighted_trade_url": link["url"],

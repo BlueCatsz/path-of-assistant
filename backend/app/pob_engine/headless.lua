@@ -730,104 +730,6 @@ function poa_skills()
 	return json.encode({ ok = true, skills = skills })
 end
 
--- Run Path of Building 2's own TradeQueryGenerator headlessly to produce the EXACT same
--- weighted trade2 query (30+ explicit/enchant/implicit/rune stat IDs, exact marginal weights,
--- baseline minWeight cutoff, and instant-buyout status) as the desktop Trader window.
-local _poa_tqg
-function poa_trade_query(argJson)
-	local build = currentBuild()
-	if not build or not build.itemsTab then
-		return json.encode({ ok = false, error = "No build loaded." })
-	end
-	local f = io.open("Data/QueryMods.lua", "r")
-	if not f then
-		return json.encode({ ok = false, error = "missing_query_mods" })
-	end
-	f:close()
-	local okArg, args = pcall(json.decode, argJson or "{}")
-	if not okArg or type(args) ~= "table" then args = { } end
-	local slotName = args.slot or "Weapon 1"
-	local slotObj = build.itemsTab.slots and build.itemsTab.slots[slotName]
-	if not slotObj then
-		return json.encode({ ok = false, error = "Unknown slot: " .. tostring(slotName) })
-	end
-	local statWeights = args.statWeights
-	if type(statWeights) ~= "table" or #statWeights == 0 then
-		statWeights = { { stat = "CombinedDPS", weightMult = 1.0 } }
-	end
-	local options = {
-		statWeights = statWeights,
-		includeCorrupted = args.includeCorrupted ~= false,
-		includeRunes = args.includeRunes ~= false,
-		includeMirrored = false,
-		includeEldritch = false,
-		maxLevel = args.maxLevel,
-		maxPrice = args.maxPrice,
-		maxPriceType = args.maxPriceType or "divine",
-		sockets = args.sockets,
-		jewelType = args.jewelType or "Any",
-		requiredMods = args.requiredMods,
-		blockedMods = args.blockedMods,
-	}
-	local origOpen = main and main.OpenPopup
-	local origClose = main and main.ClosePopup
-	local resultQuery, resultErr
-	local ok, err = pcall(function()
-		if main then
-			main.OpenPopup = function() return { controls = { progressText = { label = "" } } } end
-			main.ClosePopup = function() end
-		end
-		if not _poa_tqg then
-			_poa_tqg = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = build.itemsTab, build = build })
-		else
-			_poa_tqg.itemsTab = build.itemsTab
-		end
-		-- 1 = "securable" (instant buyout), 2 = "available", 3 = "onlineleague", 4 = "online", 5 = "any"
-		_poa_tqg.tradeTypeIndex = args.tradeTypeIndex or 1
-		_poa_tqg.lastMaxPrice = nil
-		_poa_tqg.lastMaxPriceTypeIndex = nil
-		_poa_tqg.lastMaxLevel = nil
-		_poa_tqg.requesterContext = { }
-		_poa_tqg.requesterCallback = function(_, q, e)
-			resultQuery = q
-			resultErr = e
-		end
-		_poa_tqg:StartQuery(slotObj, options)
-		if not _poa_tqg.calcContext or not _poa_tqg.calcContext.co then
-			resultErr = "Slot is not supported for weighted trade query generation."
-			return
-		end
-		local co = _poa_tqg.calcContext.co
-		local guard = 0
-		while coroutine.status(co) ~= "dead" and guard < 200000 do
-			guard = guard + 1
-			local stepOk, stepErr = coroutine.resume(co, _poa_tqg)
-			if not stepOk then
-				error("TradeQueryGenerator failed: " .. tostring(stepErr))
-			end
-		end
-		_poa_tqg:FinishQuery()
-	end)
-	if main then
-		main.OpenPopup = origOpen
-		main.ClosePopup = origClose
-	end
-	if not ok then
-		return json.encode({ ok = false, error = tostring(err) })
-	end
-	if resultErr or not resultQuery then
-		return json.encode({ ok = false, error = tostring(resultErr or "No query generated.") })
-	end
-	local wg = resultQuery.stats and resultQuery.stats[1] or { }
-	return json.encode({
-		ok = true,
-		query = resultQuery,
-		stat_count = wg.filters and #wg.filters or 0,
-		min_weight = wg.value and wg.value.min or nil,
-		slot = slotName,
-	})
-end
-
 -- ---------------------------------------------------------------------------
 -- BEGIN PoB2-weighted trade search (app/weighted_trade.py)
 -- PoB2's own TradeQueryGenerator (the desktop Trader's "Find best") without its window
@@ -835,6 +737,9 @@ end
 
 -- argText is JSON: { slot, stat_weights = { { stat, weightMult }, ... }, max_level, budget_ms };
 -- max_level (of the items) is the character's level when left out.
+-- Only the search for whole items on sale (app/pob_trade_query.py) sets: trade_type (see TradeQueryGenerator's
+-- tradeTypes), as_listed (weigh runes and corruption too), allow_empty (a slot without an item, not a weapon),
+-- max_price, currency, required_mods = { { tradeId, value }, ... }.
 -- Answers { ok, query, mods = { { id, text, weight, gain }, ... } } with the most helpful mod first, or
 -- { ok, unavailable = "<code>", detail } when PoB2 cannot weigh this slot. The loaded build is not
 -- changed and nothing is downloaded.
@@ -864,7 +769,8 @@ function poa_trade_weights(argText)
 	end
 	-- The equipped item tells which item class to search for (one- or two-handed, shield, quiver...)
 	local item = build.itemsTab.items[slot.selItemId]
-	if not item or not item.base then return unavailable("empty_slot") end
+	local classFromSlot = args.allow_empty and not slot.slotName:find("^Weapon")
+	if not (item and item.base) and not classFromSlot then return unavailable("empty_slot") end
 
 	local main = mainObject.main
 	local openPopup, closePopup = rawget(main, "OpenPopup"), rawget(main, "ClosePopup")
@@ -875,16 +781,19 @@ function poa_trade_weights(argText)
 		main.OpenPopup = function() end
 		main.ClosePopup = function() end
 		generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = build.itemsTab, build = build })
-		generator.tradeTypeIndex = 2 -- "available", like the app's other trade links
+		generator.tradeTypeIndex = args.trade_type or 2 -- "available", like the app's other trade links; 1: instant buyout
 		generator.requesterCallback = function(_, q, e) query, queryError = q, e end
 		generator:StartQuery(slot, {
 			statWeights = args.stat_weights,
 			-- Runes can be added to any item, and corruption is a gamble: weigh what the item rolled
-			includeRunes = false,
-			includeCorrupted = false,
+			includeRunes = args.as_listed or false,
+			includeCorrupted = args.as_listed or false,
 			includeMirrored = false,
 			jewelType = "Any",
 			maxLevel = args.max_level or build.characterLevel,
+			maxPrice = args.max_price,
+			maxPriceType = args.currency,
+			requiredMods = args.required_mods,
 		})
 		local co = generator.calcContext.co
 		if not co then

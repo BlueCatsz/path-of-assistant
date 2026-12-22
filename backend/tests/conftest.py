@@ -24,7 +24,7 @@ def _no_real_pob2_engine(monkeypatch):
     monkeypatch.setattr(pob_engine, "all_gems", lambda: None)
     monkeypatch.setattr(pob_engine, "audit_items", lambda build_xml: None)
     monkeypatch.setattr(pob_engine, "try_mods", lambda build_xml, slot, variants: None)
-    monkeypatch.setattr(pob_engine, "trade_weights", lambda build_xml, slot, stat_weights, max_level=None: None)
+    monkeypatch.setattr(pob_engine, "trade_weights", lambda build_xml, slot, stat_weights, max_level=None, **options: None)
     monkeypatch.setattr(pob_engine, "tree_state", lambda build_xml, depth: None)
     monkeypatch.setattr(pob_engine, "try_tree", lambda build_xml, variants, budget_s, weapon_set=None: None)
     monkeypatch.setattr(pob_engine, "apply_tree", lambda build_xml, add, remove, other_sets: None)

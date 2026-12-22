@@ -188,18 +188,6 @@ def main() -> None:
     p_fb.add_argument("--weights", default=None, help="PoB2 stat weights, e.g. 'TotalDPS:1.0' or 'TotalDPS:0.7,TotalEHP:0.4'")
     p_fb.add_argument("--max-per-item", type=float, default=None, help="Optional explicit per-slot cap")
     p_fb.add_argument("--max-candidates", type=int, default=20, help="Max live listings to compare in PoB2 (1-20)")
-    p_fb.add_argument(
-        "--require-stat",
-        dest="require_stats",
-        action="append",
-        default=[],
-        help="Required mod constraint (e.g. '+45 to Spirit' or 'pseudo:+24%% to Lightning Resistance'). Repeatable.",
-    )
-    p_fb.add_argument(
-        "--no-auto-constraints",
-        action="store_true",
-        help="Disable automatic Spirit/Resistance floor protection derived from the current build",
-    )
 
     p_tq = sub.add_parser(
         "pob-trade-query",
@@ -212,18 +200,19 @@ def main() -> None:
     p_tq.add_argument("--currency", default="divine", help="divine (default), exalted, chaos")
     p_tq.add_argument("--max-level", type=int, default=None, help="Optional max required character level")
     p_tq.add_argument("--include-offline", action="store_true", help="Include non-instant-buyout listings")
-    p_tq.add_argument(
-        "--require-stat",
-        dest="require_stats",
-        action="append",
-        default=[],
-        help="Required mod constraint (e.g. '+45 to Spirit' or 'pseudo:+24%% to Lightning Resistance'). Repeatable.",
-    )
-    p_tq.add_argument(
-        "--no-auto-constraints",
-        action="store_true",
-        help="Disable automatic Spirit/Resistance floor protection derived from the current build",
-    )
+    for p_search in (p_fb, p_tq):
+        p_search.add_argument(
+            "--require-stat",
+            dest="require_stats",
+            action="append",
+            default=[],
+            help="Required mod constraint (e.g. '+45 to Spirit' or 'pseudo:+24%% to Lightning Resistance'). Repeatable.",
+        )
+        p_search.add_argument(
+            "--no-auto-constraints",
+            action="store_true",
+            help="Disable automatic Spirit/Resistance floor protection derived from the current build",
+        )
 
     p_ts = sub.add_parser("tree-search")
     p_ts.add_argument("--query", default=None)

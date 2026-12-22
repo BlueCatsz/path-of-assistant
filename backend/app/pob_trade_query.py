@@ -1,6 +1,6 @@
 """PoB2's own weighted trade search for one slot, with what the replacement must keep.
 
-``pob_engine.trade_query`` runs PoB2's ``TradeQueryGenerator`` like "Find best" in the desktop Trader.
+``pob_engine.trade_weights`` runs PoB2's ``TradeQueryGenerator`` like "Find best" in the desktop Trader.
 On top of it come floors for what the build would lose with the item it wears now (Spirit, skill
 levels, resistances, attributes), so the search does not fill up with items the character cannot use.
 """
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import functools
 import math
 import re
 from typing import Any
@@ -18,6 +17,7 @@ from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
 from app.item_upgrades import RESIST_CAP, res_ignored
 from app.pob_engine import pob_engine
 from app.tools.trade import encode_pob_trade_url, load_trade_data, pick_default_league, resolve_stat
+from app.weighted_trade import _REASONS as REASONS
 
 _PAPERDOLL_TO_POB = {v.lower(): k for k, v in POB_TO_PAPERDOLL_ALL_SETS.items()}
 _SLOT_ALIASES = {
@@ -344,8 +344,6 @@ async def generate_pob_trade_link(
     currency: str = "divine",
     max_level: int | None = None,
     league: str | None = None,
-    include_runes: bool = True,
-    include_corrupted: bool = True,
     instant_buyout_only: bool = True,
     required_stats: list[str] | None = None,
     auto_constraints: bool = True,
@@ -371,24 +369,26 @@ async def generate_pob_trade_link(
 
     required_mods, count_groups, applied_constraints = _resolve_required_stats(req_specs, stats_data)
 
-    tq = await asyncio.to_thread(
-        functools.partial(pob_engine.trade_query, build_xml, pob_slot),
-        stat_weights=stat_weights,
+    answer = await asyncio.to_thread(
+        pob_engine.trade_weights,
+        build_xml,
+        pob_slot,
+        stat_weights,
+        max_level,
         max_price=max_price,
-        max_price_type=currency or "divine",
-        max_level=max_level,
-        include_runes=include_runes,
-        include_corrupted=include_corrupted,
-        trade_type_index=1 if instant_buyout_only else 2,
-        required_mods=required_mods or None,
+        currency=currency or "divine",
+        required_mods=required_mods,
+        trade_type=1 if instant_buyout_only else 2,
+        # The search is for whole items as they are sold, and also for a slot that is still empty
+        as_listed=True,
+        allow_empty=True,
     )
-    if not tq or not tq.get("ok") or not isinstance(tq.get("query"), dict):
-        return {
-            "ok": False,
-            "error": (tq or {}).get("error") or "pob_trade_query_failed",
-            "slot": pob_slot,
-        }
-    query_table = _site_query(tq["query"], count_groups)
+    if not answer or not isinstance(answer.get("query"), dict):
+        code = (answer or {}).get("unavailable") or ("engine_error" if pob_engine.available() else "engine_unavailable")
+        return {"ok": False, "error": code, "message": REASONS.get(code, REASONS["engine_error"]), "slot": pob_slot}
+    weighted = answer["query"]["stats"][0]
+    base_min_weight, stat_count = weighted["value"]["min"], len(weighted["filters"])
+    query_table = _site_query(answer["query"], count_groups)
     relax = max(MIN_WEIGHT_RELAX, min(1.0, float(weight_relax_factor or 1.0)))
     min_weight = _relax_min_weight(query_table, relax)
     resolved_league = (league or "").strip() or pick_default_league(data.get("leagues") or [])
@@ -399,9 +399,9 @@ async def generate_pob_trade_link(
         "slot": pob_slot,
         "league": resolved_league,
         "stat_weights": stat_weights,
-        "stat_count": tq.get("stat_count", 0),
-        "min_weight": tq.get("min_weight") if min_weight is None else min_weight,
-        "base_min_weight": tq.get("min_weight"),
+        "stat_count": stat_count,
+        "min_weight": base_min_weight if min_weight is None else min_weight,
+        "base_min_weight": base_min_weight,
         "weight_relax_factor": relax,
         "max_price": max_price,
         "currency": currency if max_price else None,

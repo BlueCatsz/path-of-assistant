@@ -10,7 +10,9 @@ import json
 import pytest
 
 from app import pob_trade_query as ptq
+from app.pob_engine import PobEngine, find_pob2_install
 from tests.test_live_upgrades import _fake_stats_data
+from tests.test_weighted_trade import _build
 
 
 @pytest.fixture
@@ -28,8 +30,6 @@ def pob2(monkeypatch):
     fake = Fake()
     fake.answer = {
         "ok": True,
-        "stat_count": 30,
-        "min_weight": 100.0,
         "query": {
             "status": {"option": "securable"},
             "filters": {"misc_filters": {"filters": {"mirrored": False, "corrupted": True}}},
@@ -41,15 +41,16 @@ def pob2(monkeypatch):
         },
     }
 
-    def trade_query(_xml, slot, **options):
-        fake.asked = {"slot": slot, **options}
+    def trade_weights(_xml, slot, stat_weights, max_level, **options):
+        fake.asked = {"slot": slot, "stat_weights": stat_weights, "max_level": max_level, **options}
         return fake.answer
 
     async def trade_data():
         return {"stats": _fake_stats_data(), "items": [],
                 "leagues": [{"id": "Hardcore Test", "realm": "poe2"}, {"id": "Test", "realm": "poe2"}]}
 
-    monkeypatch.setattr(ptq.pob_engine, "trade_query", trade_query)
+    monkeypatch.setattr(ptq.pob_engine, "trade_weights", trade_weights)
+    monkeypatch.setattr(ptq.pob_engine, "available", lambda: True)
     monkeypatch.setattr(ptq.pob_engine, "audit_items", lambda _xml: fake.audit)
     monkeypatch.setattr(ptq, "load_trade_data", trade_data)
     return fake
@@ -61,10 +62,10 @@ def _link(slot="Amulet", **options):
 
 def test_the_link_holds_pob2s_query_and_what_the_build_must_keep(pob2):
     link = _link(max_price=5, required_stats=["pseudo:+30% total to Fire Resistance", "no such mod"])
-    assert link["ok"] and link["league"] == "Test" and link["currency"] == "divine"
+    assert link["ok"] and link["league"] == "Test" and link["currency"] == "divine" and link["stat_count"] == 30
     assert link["applied_constraints"][0] == "Keep current Spirit (+45)" and "no such mod" not in link["applied_constraints"]
     assert pob2.asked["slot"] == "Amulet" and pob2.asked["max_price"] == 5
-    assert pob2.asked["trade_type_index"] == 1 and pob2.asked["stat_weights"] == [{"stat": "TotalDPS", "weightMult": 1.0}]
+    assert pob2.asked["trade_type"] == 1 and pob2.asked["stat_weights"] == [{"stat": "TotalDPS", "weightMult": 1.0}]
 
     query = link["query"]["query"]
     assert query["filters"]["misc_filters"]["filters"] == {"mirrored": {"option": "false"}, "corrupted": {"option": "true"}}
@@ -87,14 +88,17 @@ def test_a_retry_lowers_pob2s_minimum_but_only_so_far(pob2):
 
 def test_a_weapon_is_looked_up_in_the_set_the_build_uses(pob2):
     assert _link("crossbow", auto_constraints=False, instant_buyout_only=False, league=" Standard ")["league"] == "Standard"
-    assert pob2.asked["slot"] == "Weapon 1 Swap" and pob2.asked["trade_type_index"] == 2
+    assert pob2.asked["slot"] == "Weapon 1 Swap" and pob2.asked["trade_type"] == 2
 
 
-@pytest.mark.parametrize("answer", [None, {"ok": False, "error": "no such slot"}, {"ok": True, "query": "?"}])
-def test_no_query_from_pob2_is_an_error(pob2, answer):
+@pytest.mark.parametrize("answer, code", [
+    (None, "engine_error"), ({"ok": True, "query": "?"}, "engine_error"),
+    ({"ok": True, "unavailable": "empty_slot"}, "empty_slot"), ({"ok": True, "unavailable": "new code"}, "new code"),
+])
+def test_no_query_from_pob2_says_why(pob2, answer, code):
     pob2.answer = answer
     link = _link()
-    assert link["ok"] is False and link["error"] == ((answer or {}).get("error") or "pob_trade_query_failed")
+    assert link["ok"] is False and link["error"] == code and link["message"].endswith(".")
 
 
 @pytest.mark.parametrize("raw, expected", [
@@ -105,3 +109,22 @@ def test_no_query_from_pob2_is_an_error(pob2, answer):
 ])
 def test_stat_weights_from_text_or_a_list(raw, expected):
     assert [(w["stat"], w["weightMult"]) for w in ptq.parse_stat_weights(raw)] == expected
+
+
+@pytest.mark.skipif(find_pob2_install() is None, reason="Path of Building 2 is not installed")
+def test_real_pob2_asks_only_for_items_the_character_can_wear(monkeypatch):
+    """Also in a slot that is still empty; an empty hand has no item class to look for."""
+    engine = PobEngine()
+    monkeypatch.setattr(ptq, "pob_engine", engine)
+    build = _build("Sorceress", "Spark", ("Weapon 1", "Rarity: RARE\nStick\nAttuned Wand\nImplicits: 0\n30% increased Spell Damage"))
+    try:
+        for slot, level in (("Weapon 1", None), ("Ring 1", None), ("Ring 1", 30)):
+            link = asyncio.run(ptq.generate_pob_trade_link(build, slot, max_level=level, max_price=3, currency="exalted"))
+            assert link["ok"], link
+            assert link["status"] == "securable" and link["stat_count"] >= 8
+            filters = link["query"]["query"]["filters"]
+            assert filters["req_filters"]["filters"]["lvl"]["max"] == (level or 60)
+            assert filters["trade_filters"]["filters"]["price"] == {"option": "exalted", "max": 3}
+        assert asyncio.run(ptq.generate_pob_trade_link(build, "Weapon 2"))["error"] == "empty_slot"
+    finally:
+        engine.shutdown()
