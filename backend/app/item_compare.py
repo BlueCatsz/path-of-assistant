@@ -4,10 +4,10 @@ import re
 from typing import Any
 
 from app.item_parser import (
-    CONDITIONAL_MOD_PREFIXES,
     HIGHLIGHT_PATTERNS,
     NOT_AN_ITEM_MESSAGE,
     RES_PATTERNS,
+    UNCOUNTED_MOD_PREFIXES,
     looks_like_item_copy,
     parse_poe2_items,
     parse_single_item,
@@ -325,8 +325,8 @@ def _extract_metrics_from_equipped(equipped: dict[str, Any]) -> dict[str, Any]:
     highlights: dict[str, int] = {}
 
     for mod in mods:
-        if mod.startswith(CONDITIONAL_MOD_PREFIXES):
-            continue  # a rune's Bonded stat: only PoB2 knows whether the character benefits
+        if mod.startswith(UNCOUNTED_MOD_PREFIXES):
+            continue  # a rune's Bonded stat (only PoB2 knows whether it works) or a minion's stat
         all_ele = RES_PATTERNS["all_elemental"].search(mod)
         if all_ele:
             val = int(all_ele.group(1) or all_ele.group(2))
