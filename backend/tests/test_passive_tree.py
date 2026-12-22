@@ -258,3 +258,40 @@ def test_mobalytics_parser_resolves_class_variant_passives():
     assert parsed["class_name"] == "Shadow"
     assert parsed["ascendancy"] == "Assassin"
     assert parsed["variants"][0]["passives"]["notables"][0]["name"] == "Weak Points"
+
+
+def test_quest_rewards_are_known_but_never_a_place_for_points():
+    tree = get_passive_tree()
+    boon = next(nid for nid, n in tree.nodes.items() if n["name"] == "Uhtred's Boon")
+
+    found = tree.search_nodes("Uhtred's Boon")["results"]
+    assert [r["type"] for r in found] == ["quest_reward"]
+    assert "error" in tree.plan_path("Warrior", ["Uhtred's Boon"])
+    summary = tree.summarize_allocated([boon])
+    assert summary["passive_points"] == 0
+    assert "+10 to Spirit" in summary["totals"]
+
+
+def test_update_script_keeps_what_pob2_leaves_out():
+    from scripts.update_tree import merge_previous, normalize_tree
+
+    raw = {"nodes": {
+        "1": {"skill": 1, "name": "Totems", "stats": ["Totems can be Overgrown", "nThey have:", "Strikes deal 5% more"]},
+        "2": {"skill": 2, "name": "Focus", "stats": ["-20% increased Efficiency"], "isSwitchable": True,
+              "options": {"Duelist": {"id": 20, "name": "Guard", "stats": ["10% increased Armour"]}}},
+    }}
+    previous = {"nodes": {
+        "1": {"stats": ["Totems can be Overgrown\n\nThey have:\nStrikes deal 4% more"]},
+        "2": {"stats": ["20% reduced Efficiency"], "options": {
+            "Duelist": {"id": 20, "name": "Guard", "stats": ["10% increased Armour"]},
+            "Mercenary": {"id": 21, "name": "Old", "stats": ["old text"]},
+        }},
+    }}
+    nodes = merge_previous(normalize_tree(raw, "1_0"), previous)["nodes"]
+
+    # One stat stays one text, with the new number
+    assert nodes["1"]["stats"] == ["Totems can be Overgrown\nThey have:\nStrikes deal 5% more"]
+    assert nodes["2"]["stats"] == ["20% reduced Efficiency"]
+    # The default class keeps its effect id, with the current text
+    assert nodes["2"]["options"]["Mercenary"] == {"id": 21, "name": "Focus", "stats": ["20% reduced Efficiency"]}
+    assert set(nodes["2"]["options"]) == {"Duelist", "Mercenary"}

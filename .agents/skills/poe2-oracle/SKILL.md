@@ -11,7 +11,7 @@ Use this skill whenever answering Path of Exile 2 build/mechanics questions, deb
 
 Run from the `backend/` directory using the project's virtual environment Python (`.\.venv\Scripts\python.exe` on Windows, `./.venv/bin/python` on macOS/Linux):
 
-### Passive Skill Tree (PoE 2 v1.0 — 5,422 nodes, local `data/tree.json`)
+### Passive Skill Tree (PoE 2 v1.0 — 5,443 nodes, local `data/tree.json`)
 - **Search nodes:**
   ```bash
   python scripts/poe2_tool.py tree-search --query "lightning damage" --type notable --class-origin Ranger --limit 12

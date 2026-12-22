@@ -133,9 +133,9 @@ Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, Linux) or [`mcp-setup
       <sub>Drag any skill, support gem, item, or passive straight into chat.</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/screen-tree.png" alt="Interactive 5,422-Node Passive Skill Tree" width="100%" />
+      <img src="docs/assets/screen-tree.png" alt="Interactive 5,443-Node Passive Skill Tree" width="100%" />
       <br />
-      <strong>Interactive 5,422-Node Passive Tree</strong><br />
+      <strong>Interactive 5,443-Node Passive Tree</strong><br />
       <sub>Pan/zoom canvas with exact BFS shortest-path point cost &amp; summed route stats.</sub>
     </td>
   </tr>
@@ -163,7 +163,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, Linux) or [`mcp-setup
   <tr>
     <td width="50%" valign="top">
       <strong>Visual Workspace &amp; Mobalytics Inspector</strong><br />
-      Equipment Paperdoll with visual rune sockets &amp; real <code>poe2wiki.net</code> artwork, 3-column Skills Grid, 5,422-node Passive Tree canvas, Mobalytics build inspector, and isolated SQLite Build Environments with persistent memory.
+      Equipment Paperdoll with visual rune sockets &amp; real <code>poe2wiki.net</code> artwork, 3-column Skills Grid, 5,443-node Passive Tree canvas, Mobalytics build inspector, and isolated SQLite Build Environments with persistent memory.
     </td>
     <td width="50%" valign="top">
       <strong>Deterministic Local PoE 2 Engines</strong><br />
@@ -241,7 +241,7 @@ path-of-assistant/
 │   │   ├── main.py               # FastAPI API + static frontend host
 │   │   ├── app_settings.py       # Persistent Settings dialog (CLIs, models, price check, window mode)
 │   │   ├── updater.py            # In-app updater (git pull --ff-only or release archive with rollback)
-│   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine (5,422 nodes)
+│   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine (5,443 nodes)
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS, rune & resistance parser
 │   │   ├── item_compare.py       # Overlay & workspace item comparison against equipped PoB2 gear
 │   │   ├── passive_respec.py     # PoB2-measured next passive points & respec
@@ -257,7 +257,7 @@ path-of-assistant/
 │   │   ├── mobalytics_parser.py  # Visual Mobalytics build extractor
 │   │   ├── sessions.py           # SQLite Build Environments & persistent chat memory
 │   │   └── tools/                # poe2wiki.net MediaWiki/Cargo, trade2 links & opt-in price check
-│   ├── data/tree.json            # PoE 2 v1.0 Passive Skill Tree (5,422 nodes)
+│   ├── data/tree.json            # PoE 2 v1.0 Passive Skill Tree (5,443 nodes)
 │   ├── mcp_server.py             # Standalone MCP stdio server (18 PoE 2 tools)
 │   ├── scripts/                  # poe2_tool.py CLI & data refresh scripts
 │   └── tests/                    # Pytest test suite (640+ tests)
