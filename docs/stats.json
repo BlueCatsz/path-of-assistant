@@ -1,15 +1,15 @@
 {
-  "total_clones": 2626,
-  "last_14d_clones": 2626,
-  "last_14d_unique_cloners": 1243,
-  "total_app_downloads": 1305,
-  "windows_downloads": 1223,
-  "linux_downloads": 62,
-  "macos_downloads": 20,
-  "total_installer_downloads": 1053,
-  "total_release_downloads": 1376,
-  "latest_installer_downloads": 372,
-  "updated_at": "2026-12-22T02:07:31Z",
+  "total_clones": 3046,
+  "last_14d_clones": 3046,
+  "last_14d_unique_cloners": 1428,
+  "total_app_downloads": 1526,
+  "windows_downloads": 1426,
+  "linux_downloads": 72,
+  "macos_downloads": 28,
+  "total_installer_downloads": 1196,
+  "total_release_downloads": 1610,
+  "latest_installer_downloads": 57,
+  "updated_at": "2026-12-22T11:30:00Z",
   "daily": {
     "2026-12-14": {
       "count": 83,
@@ -38,6 +38,10 @@
     "2026-12-20": {
       "count": 664,
       "uniques": 343
+    },
+    "2026-12-21": {
+      "count": 420,
+      "uniques": 238
     }
   }
 }
