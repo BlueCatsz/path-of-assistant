@@ -11,6 +11,15 @@ import {
 } from "react";
 import { getAppSettings, setUiLanguage, type UiLanguage } from "./settings";
 import { localizeGameText } from "./api";
+import {
+  fill,
+  isMessageKey,
+  serverText,
+  setTranslateLanguage,
+  translate,
+  type Localize,
+  type MessageKey,
+} from "./translate";
 
 export interface LanguageOption {
   id: UiLanguage;
@@ -44,7 +53,7 @@ const EN = {
   "nav.hide": "Hide",
   "nav.settings": "Settings",
   "nav.overlay": "Overlay",
-  "nav.sync_pob": "Sync PoB2",
+  "nav.sync_pob": "Refresh PoB2",
   "nav.import_build": "Import",
   "nav.build_memory": "Build Memory",
   "nav.paste_item": "Paste Item",
@@ -146,7 +155,7 @@ const EN = {
   "settings.loading": "Loading settings...",
   "settings.language_title": "Interface Language",
   "settings.language_desc":
-    "Changes menus, buttons, and tooltips across the workspace and overlay. Official PoE 2 item, skill, and passive names stay unchanged.",
+    "Changes menus, buttons and tooltips in the app and the overlay. Items, skills and passives use the game's official translation where there is one.",
   "settings.ai_cli_title": "AI CLI",
   "settings.ai_cli_desc": "Answers the chat and the overlay. Applies from your next message.",
   "settings.ai_cli_main": "Main CLI",
@@ -206,8 +215,10 @@ const EN = {
   "trade.by_mods": "PoB2 could not weigh this slot: the search looks for the first three mods above.",
 } as const;
 
-export type TranslationKey = keyof typeof EN;
-type TranslationTable = Partial<Record<TranslationKey, string>>;
+type TableKey = keyof typeof EN;
+export type TranslationKey = TableKey | MessageKey;
+/** Every language has every key: a forgotten one does not compile. */
+type TranslationTable = Record<TableKey, string>;
 
 const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
   en: EN,
@@ -312,7 +323,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "Ayarlar yükleniyor...",
     "settings.language_title": "Arayüz Dili",
     "settings.language_desc":
-      "Çalışma alanı ve overlay'deki menüleri, butonları ve ipuçlarını değiştirir. Resmi PoE 2 eşya, skill ve pasif isimleri değişmez.",
+      "Uygulamadaki ve overlay'deki menüleri, düğmeleri ve ipuçlarını değiştirir. Eşya, yetenek ve pasifler, varsa oyunun resmî çevirisiyle gösterilir.",
     "settings.ai_cli_title": "Yapay Zeka CLI",
     "settings.ai_cli_desc": "Sohbeti ve overlay'i yanıtlar. Bir sonraki mesajdan itibaren geçerlidir.",
     "settings.ai_cli_main": "Ana CLI",
@@ -470,7 +481,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "Lade Einstellungen...",
     "settings.language_title": "Oberflächensprache",
     "settings.language_desc":
-      "Ändert Menüs, Schaltflächen und Tooltips in Workspace und Overlay. Offizielle PoE 2 Namen bleiben unverändert.",
+      "Ändert Menüs, Schaltflächen und Hinweise in App und Overlay. Gegenstände, Fertigkeiten und Passive nutzen die offizielle Übersetzung des Spiels, soweit vorhanden.",
     "settings.ai_cli_title": "KI-CLI",
     "settings.ai_cli_main": "Haupt-CLI",
     "settings.ai_cli_fallback": "Fallback-CLI",
@@ -504,12 +515,33 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.close": "Schließen",
     "trade.pob2_weighted": "PoB2-gewichtet: Die Suche bewertet Items danach, wie sehr ihre Mods diesem Build helfen. Melde dich zuerst auf der Trade-Seite an (sonst lehnt sie diese Suche ab) und klicke dann bei einem Ergebnis auf „Sum“, um die besten zuerst zu sehen.",
     "trade.by_mods": "PoB2 konnte diesen Slot nicht gewichten: Die Suche verwendet die ersten drei Mods oben.",
+    "settings.ai_cli_desc": "Beantwortet den Chat und das Overlay. Gilt ab deiner nächsten Nachricht.",
+    "settings.ai_cli_fallback_desc": "Übernimmt, wenn die Haupt-CLI ausfällt oder ihr Kontingent aufgebraucht ist.",
+    "settings.not_installed": "nicht installiert",
+    "settings.price_desc": "Lässt den Assistenten aktuelle Preise auf der PoE-2-Trade-Seite nachschlagen. Standardmäßig aus. Links zur Trade-Suche funktionieren in beiden Fällen.",
+    "settings.risk": "Risiko:",
+    "settings.currently_on": "Derzeit an. Deine Wahl bleibt gespeichert, bis du sie änderst.",
+    "settings.currently_off": "Derzeit aus. Deine Wahl bleibt gespeichert, bis du sie änderst.",
+    "settings.checking": "Wird geprüft...",
+    "settings.up_to_date": "Auf dem neuesten Stand",
+    "settings.update": "Aktualisieren",
+    "settings.updating": "Wird aktualisiert...",
+    "settings.restart": "Neu starten",
+    "settings.restarting": "Neustart...",
+    "settings.check": "Prüfen",
+    "skills.guide_title": "Fertigkeiten deines Guides",
+    "skills.requirements": "Anforderungen der Unterstützungsgemmen:",
+    "skills.drag_hint": "Zieh eine Fertigkeit in den Chat oder klicke sie an, um danach zu fragen",
+    "item.if_removed": "Wenn entfernt (PoB2)",
+    "item.no_tier": "Kein Level",
+    "item.empty_socket": "1 leere Runenfassung",
+    "item.empty_sockets": "{count} leere Runenfassungen",
   },
   fr: {
     "nav.environments": "Environnements",
     "nav.new_chat": "Nouveau chat",
     "nav.equipment": "Équipement",
-    "nav.skills": "Compétences",
+    "nav.skills": "Aptitudes",
     "nav.passive_tree": "Arbre passif",
     "nav.hide": "Masquer",
     "nav.settings": "Paramètres",
@@ -598,7 +630,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "respec.err_not_pob2": "Ce build n'a pas de données PoB2. Importez-le depuis Path of Building 2 pour utiliser l'assistant.",
     "respec.err_no_snapshot": "Les données PoB2 de ce build n'existent plus. Importez le build à nouveau.",
     "respec.err_not_installed": "Path of Building 2 est introuvable sur ce PC. L'assistant en a besoin pour calculer.",
-    "respec.err_no_dps": "PoB2 n'affiche aucun DPS pour la compétence principale de ce build. Choisissez-la dans PoB2 et rechargez le build, ou utilisez l'objectif EHP.",
+    "respec.err_no_dps": "PoB2 n'affiche aucun DPS pour la aptitude principale de ce build. Choisissez-la dans PoB2 et rechargez le build, ou utilisez l'objectif EHP.",
     "respec.err_wrong_set": "PoB2 calcule ce build avec un autre set d'armes. Sélectionnez le set dans PoB2 et rechargez le build.",
     "respec.err_failed": "PoB2 n'a pas pu calculer cela.",
     "settings.title": "Paramètres",
@@ -606,7 +638,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "Chargement des paramètres...",
     "settings.language_title": "Langue de l'interface",
     "settings.language_desc":
-      "Change les menus, boutons et infobulles dans l'espace de travail et l'overlay. Les noms officiels PoE 2 restent inchangés.",
+      "Change les menus, boutons et infobulles de l'application et de l'overlay. Objets, aptitudes et talents utilisent la traduction officielle du jeu quand elle existe.",
     "settings.ai_cli_title": "CLI IA",
     "settings.ai_cli_main": "CLI principal",
     "settings.ai_cli_fallback": "CLI de secours",
@@ -640,6 +672,27 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.close": "Fermer",
     "trade.pob2_weighted": "Pondéré par PoB2 : la recherche note les objets selon l'apport de leurs mods à ce build. Connectez-vous d'abord au site Trade (sinon il refuse cette recherche), puis cliquez sur « Sum » dans un résultat pour afficher les meilleurs en premier.",
     "trade.by_mods": "PoB2 n'a pas pu pondérer cet emplacement : la recherche utilise les trois premiers mods ci-dessus.",
+    "settings.ai_cli_desc": "Répond dans le chat et l'overlay. S'applique dès votre prochain message.",
+    "settings.ai_cli_fallback_desc": "Prend le relais si la CLI principale échoue ou atteint son quota.",
+    "settings.not_installed": "non installé",
+    "settings.price_desc": "Permet à l'assistant de consulter les prix actuels sur le site d'échange PoE 2. Désactivé par défaut. Les liens de recherche fonctionnent dans tous les cas.",
+    "settings.risk": "Risque :",
+    "settings.currently_on": "Actuellement activé. Votre choix est conservé jusqu'à ce que vous le changiez.",
+    "settings.currently_off": "Actuellement désactivé. Votre choix est conservé jusqu'à ce que vous le changiez.",
+    "settings.checking": "Vérification...",
+    "settings.up_to_date": "À jour",
+    "settings.update": "Mettre à jour",
+    "settings.updating": "Mise à jour...",
+    "settings.restart": "Redémarrer",
+    "settings.restarting": "Redémarrage...",
+    "settings.check": "Vérifier",
+    "skills.guide_title": "Aptitudes de votre guide",
+    "skills.requirements": "Prérequis des gemmes de soutien :",
+    "skills.drag_hint": "Glissez une aptitude ou cliquez dessus pour en parler dans le chat",
+    "item.if_removed": "Si retiré (PoB2)",
+    "item.no_tier": "Pas de palier",
+    "item.empty_socket": "1 châsse de rune vide",
+    "item.empty_sockets": "{count} châsses de runes vides",
   },
   es: {
     "nav.environments": "Entornos",
@@ -742,7 +795,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "Cargando ajustes...",
     "settings.language_title": "Idioma de la interfaz",
     "settings.language_desc":
-      "Cambia menús, botones e información emergente en la app y el overlay. Los nombres oficiales de PoE 2 no cambian.",
+      "Cambia menús, botones y ayudas de la app y el overlay. Objetos, habilidades y pasivas usan la traducción oficial del juego cuando existe.",
     "settings.ai_cli_title": "CLI de IA",
     "settings.ai_cli_main": "CLI principal",
     "settings.ai_cli_fallback": "CLI de respaldo",
@@ -776,6 +829,27 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.close": "Cerrar",
     "trade.pob2_weighted": "Ponderado por PoB2: la búsqueda puntúa los objetos según cuánto ayudan sus mods a esta build. Primero inicia sesión en el sitio de Trade (si no, rechaza esta búsqueda) y luego haz clic en «Sum» en un resultado para ver primero los mejores.",
     "trade.by_mods": "PoB2 no pudo ponderar este espacio: la búsqueda usa los tres primeros mods de arriba.",
+    "settings.ai_cli_desc": "Responde en el chat y el overlay. Se aplica desde tu próximo mensaje.",
+    "settings.ai_cli_fallback_desc": "Toma el relevo si la principal falla o agota su cuota.",
+    "settings.not_installed": "no instalado",
+    "settings.price_desc": "Permite al asistente consultar precios actuales en el sitio de comercio de PoE 2. Desactivado por defecto. Los enlaces de búsqueda funcionan igualmente.",
+    "settings.risk": "Riesgo:",
+    "settings.currently_on": "Activado ahora. Tu elección se guarda hasta que la cambies.",
+    "settings.currently_off": "Desactivado ahora. Tu elección se guarda hasta que la cambies.",
+    "settings.checking": "Comprobando...",
+    "settings.up_to_date": "Actualizado",
+    "settings.update": "Actualizar",
+    "settings.updating": "Actualizando...",
+    "settings.restart": "Reiniciar",
+    "settings.restarting": "Reiniciando...",
+    "settings.check": "Comprobar",
+    "skills.guide_title": "Habilidades de tu guía",
+    "skills.requirements": "Requisitos de las gemas de asistencia:",
+    "skills.drag_hint": "Arrastra una habilidad o haz clic en ella para preguntar en el chat",
+    "item.if_removed": "Si se quita (PoB2)",
+    "item.no_tier": "Sin grado",
+    "item.empty_socket": "1 engarce de runa vacío",
+    "item.empty_sockets": "{count} engarces de runas vacíos",
   },
   pt: {
     "nav.environments": "Ambientes",
@@ -878,7 +952,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "Carregando configurações...",
     "settings.language_title": "Idioma da Interface",
     "settings.language_desc":
-      "Altera menus, botões e dicas no workspace e overlay. Nomes oficiais de itens e passivas do PoE 2 permanecem inalterados.",
+      "Muda menus, botões e dicas do app e do overlay. Itens, habilidades e passivas usam a tradução oficial do jogo quando existe.",
     "settings.ai_cli_title": "CLI de IA",
     "settings.ai_cli_main": "CLI principal",
     "settings.ai_cli_fallback": "CLI reserva",
@@ -912,6 +986,27 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.close": "Fechar",
     "trade.pob2_weighted": "Ponderado pelo PoB2: a busca pontua os itens pelo quanto seus mods ajudam esta build. Primeiro entre na sua conta no site de Trade (sem login, ele recusa esta busca) e depois clique em “Sum” em um resultado para ver os melhores primeiro.",
     "trade.by_mods": "O PoB2 não conseguiu ponderar este espaço: a busca usa os três primeiros mods acima.",
+    "settings.ai_cli_desc": "Responde no chat e no overlay. Vale a partir da próxima mensagem.",
+    "settings.ai_cli_fallback_desc": "Assume quando a principal falha ou fica sem cota.",
+    "settings.not_installed": "não instalado",
+    "settings.price_desc": "Permite que o assistente consulte preços atuais no site de trocas do PoE 2. Desativado por padrão. Os links de busca funcionam de qualquer forma.",
+    "settings.risk": "Risco:",
+    "settings.currently_on": "Ativado no momento. Sua escolha fica salva até você mudar.",
+    "settings.currently_off": "Desativado no momento. Sua escolha fica salva até você mudar.",
+    "settings.checking": "Verificando...",
+    "settings.up_to_date": "Atualizado",
+    "settings.update": "Atualizar",
+    "settings.updating": "Atualizando...",
+    "settings.restart": "Reiniciar",
+    "settings.restarting": "Reiniciando...",
+    "settings.check": "Verificar",
+    "skills.guide_title": "Habilidades do seu guia",
+    "skills.requirements": "Requisitos das gemas de reforço:",
+    "skills.drag_hint": "Arraste uma habilidade ou clique nela para perguntar no chat",
+    "item.if_removed": "Se removido (PoB2)",
+    "item.no_tier": "Sem nível",
+    "item.empty_socket": "1 encaixe de runa vazio",
+    "item.empty_sockets": "{count} encaixes de runas vazios",
   },
   ru: {
     "nav.environments": "Профили",
@@ -1014,7 +1109,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "Загрузка настроек...",
     "settings.language_title": "Язык интерфейса",
     "settings.language_desc":
-      "Меняет меню, кнопки и подсказки в приложении и оверлее. Официальные названия PoE 2 не меняются.",
+      "Меняет меню, кнопки и подсказки в приложении и оверлее. Предметы, умения и пассивки показаны в официальном переводе игры, если он есть.",
     "settings.ai_cli_title": "ИИ CLI",
     "settings.ai_cli_main": "Основной CLI",
     "settings.ai_cli_fallback": "Резервный CLI",
@@ -1048,6 +1143,27 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.close": "Закрыть",
     "trade.pob2_weighted": "Взвешено PoB2: поиск оценивает предметы по тому, насколько их моды помогают этому билду. Сначала войдите в аккаунт на сайте Trade (иначе он отклонит этот поиск), затем нажмите «Sum» в любом результате, чтобы лучшие были первыми.",
     "trade.by_mods": "PoB2 не смог рассчитать веса для этого слота: поиск ищет первые три мода из списка выше.",
+    "settings.ai_cli_desc": "Отвечает в чате и оверлее. Действует со следующего сообщения.",
+    "settings.ai_cli_fallback_desc": "Подключается, если основной CLI не отвечает или исчерпал квоту.",
+    "settings.not_installed": "не установлен",
+    "settings.price_desc": "Позволяет ассистенту смотреть текущие цены на торговом сайте PoE 2. По умолчанию выключено. Ссылки на поиск работают в любом случае.",
+    "settings.risk": "Риск:",
+    "settings.currently_on": "Сейчас включено. Выбор сохраняется, пока вы его не измените.",
+    "settings.currently_off": "Сейчас выключено. Выбор сохраняется, пока вы его не измените.",
+    "settings.checking": "Проверка...",
+    "settings.up_to_date": "Последняя версия",
+    "settings.update": "Обновить",
+    "settings.updating": "Обновление...",
+    "settings.restart": "Перезапустить",
+    "settings.restarting": "Перезапуск...",
+    "settings.check": "Проверить",
+    "skills.guide_title": "Умения из вашего гайда",
+    "skills.requirements": "Требования камней поддержки:",
+    "skills.drag_hint": "Перетащите умение в чат или нажмите на него, чтобы спросить",
+    "item.if_removed": "Если снять (PoB2)",
+    "item.no_tier": "Без ранга",
+    "item.empty_socket": "1 пустое гнездо для руны",
+    "item.empty_sockets": "Пустых гнёзд для рун: {count}",
   },
   ja: {
     "nav.environments": "環境",
@@ -1150,7 +1266,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "設定を読み込み中...",
     "settings.language_title": "インターフェース言語",
     "settings.language_desc":
-      "ワークスペースとオーバーレイのメニュー・ボタン・ツールチップを切り替えます。PoE 2公式のアイテム・パッシブ名は変更されません。",
+      "アプリとオーバーレイのメニュー、ボタン、説明を切り替えます。アイテム・スキル・パッシブは、ゲームの公式訳があればそれを使います。",
     "settings.ai_cli_title": "AI CLI",
     "settings.ai_cli_main": "メインCLI",
     "settings.ai_cli_fallback": "フォールバックCLI",
@@ -1184,6 +1300,27 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.close": "閉じる",
     "trade.pob2_weighted": "PoB2による重み付け：MODがこのビルドにどれだけ役立つかでアイテムを採点して検索します。先にトレードサイトにログインし（ログインしていないとこの検索は拒否されます）、検索結果の「Sum」をクリックすると、良い順に並びます。",
     "trade.by_mods": "PoB2はこのスロットの重みを計算できませんでした。上の最初の3つのMODで検索します。",
+    "settings.ai_cli_desc": "チャットとオーバーレイで回答します。次のメッセージから適用されます。",
+    "settings.ai_cli_fallback_desc": "メインが失敗したとき、または上限に達したときに代わりに回答します。",
+    "settings.not_installed": "未インストール",
+    "settings.price_desc": "アシスタントがPoE 2トレードサイトの現在の売値を調べられるようにします。初期設定はオフです。トレード検索リンクはどちらでも使えます。",
+    "settings.risk": "リスク:",
+    "settings.currently_on": "現在オンです。変更するまで設定は保存されます。",
+    "settings.currently_off": "現在オフです。変更するまで設定は保存されます。",
+    "settings.checking": "確認中...",
+    "settings.up_to_date": "最新です",
+    "settings.update": "更新",
+    "settings.updating": "更新中...",
+    "settings.restart": "再起動",
+    "settings.restarting": "再起動中...",
+    "settings.check": "確認",
+    "skills.guide_title": "ガイドのスキル",
+    "skills.requirements": "サポートジェムの装備要求:",
+    "skills.drag_hint": "スキルをドラッグまたはクリックしてチャットで質問",
+    "item.if_removed": "外した場合 (PoB2)",
+    "item.no_tier": "ティアなし",
+    "item.empty_socket": "空のルーンソケット 1個",
+    "item.empty_sockets": "空のルーンソケット {count}個",
   },
   ko: {
     "nav.environments": "환경",
@@ -1243,7 +1380,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "설정을 불러오는 중...",
     "settings.language_title": "인터페이스 언어",
     "settings.language_desc":
-      "작업 공간과 오버레이의 메뉴, 버튼, 도움말의 언어를 변경합니다. PoE 2의 공식 아이템, 스킬, 패시브 이름은 변경되지 않습니다.",
+      "앱과 오버레이의 메뉴, 버튼, 도움말을 바꿉니다. 아이템, 스킬, 패시브는 게임의 공식 번역이 있으면 그것을 사용합니다.",
     "settings.ai_cli_title": "AI CLI",
     "settings.ai_cli_desc": "채팅과 오버레이의 질문에 답변합니다. 다음 메시지부터 적용됩니다.",
     "settings.ai_cli_main": "기본 CLI",
@@ -1447,7 +1584,7 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.loading": "載入設定中...",
     "settings.language_title": "介面語言",
     "settings.language_desc":
-      "切換工作區與覆蓋層的選單、按鈕與提示文字。PoE 2 官方物品、技能與天賦名稱保持不變。",
+      "切換應用程式與覆蓋層的選單、按鈕與提示。物品、技能與天賦若有遊戲官方翻譯則會使用。",
     "settings.ai_cli_title": "AI CLI",
     "settings.ai_cli_main": "主要 CLI",
     "settings.ai_cli_fallback": "備援 CLI",
@@ -1481,6 +1618,27 @@ const TRANSLATIONS: Record<UiLanguage, TranslationTable> = {
     "settings.close": "關閉",
     "trade.pob2_weighted": "PoB2 加權：搜尋會依詞綴對此流派的幫助程度為物品評分。請先登入交易網站（未登入時網站會拒絕此搜尋），再點擊任一結果的「Sum」，即可將最佳物品排在最前面。",
     "trade.by_mods": "PoB2 無法計算此欄位的權重：將以上方前三個詞綴搜尋。",
+    "settings.ai_cli_desc": "負責回答對話與覆蓋層，從下一則訊息開始生效。",
+    "settings.ai_cli_fallback_desc": "主要 CLI 失敗或額度用完時接手。",
+    "settings.not_installed": "未安裝",
+    "settings.price_desc": "讓助手查詢 PoE 2 交易網站目前的售價。預設關閉。交易搜尋連結不受影響。",
+    "settings.risk": "風險：",
+    "settings.currently_on": "目前開啟。你的選擇會保留到你變更為止。",
+    "settings.currently_off": "目前關閉。你的選擇會保留到你變更為止。",
+    "settings.checking": "檢查中...",
+    "settings.up_to_date": "已是最新版本",
+    "settings.update": "更新",
+    "settings.updating": "更新中...",
+    "settings.restart": "重新啟動",
+    "settings.restarting": "重新啟動中...",
+    "settings.check": "檢查",
+    "skills.guide_title": "攻略的技能",
+    "skills.requirements": "輔助寶石需求：",
+    "skills.drag_hint": "拖曳或點擊技能卡以在對話中詢問",
+    "item.if_removed": "移除後 (PoB2)",
+    "item.no_tier": "無階級",
+    "item.empty_socket": "1 個空白符文插槽",
+    "item.empty_sockets": "{count} 個空白符文插槽",
   },
 };
 
@@ -1488,12 +1646,15 @@ interface I18nContextValue {
   lang: UiLanguage;
   setLang: (next: UiLanguage) => Promise<void>;
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string;
+  /** Shows an English text made by the server in the UI language (see `serverText`). */
+  ts: (text: string, localize?: Localize) => string;
 }
 
 const I18nContext = createContext<I18nContextValue>({
   lang: "en",
   setLang: async () => {},
-  t: (key) => EN[key],
+  t: (key, vars) => (isMessageKey(key) ? translate(key, vars) : fill(EN[key], vars)),
+  ts: serverText,
 });
 
 function readStoredLanguage(): UiLanguage {
@@ -1562,16 +1723,23 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   const t = useCallback(
     (key: TranslationKey, vars?: Record<string, string | number>): string => {
-      const template = TRANSLATIONS[lang]?.[key] ?? EN[key] ?? key;
-      if (!vars) return template;
-      return template.replace(/\{(\w+)\}/g, (_, name: string) =>
-        vars[name] !== undefined ? String(vars[name]) : `{${name}}`
-      );
+      if (isMessageKey(key)) return translate(key, vars);
+      return fill(TRANSLATIONS[lang][key] ?? EN[key] ?? key, vars);
     },
     [lang]
   );
 
-  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+  // Before the children render, so texts from translate() and serverText() match this language
+  setTranslateLanguage(lang);
+
+  // A new `ts` per language makes memoised components render again
+  const ts = useCallback(
+    (text: string, localize?: Localize) => serverText(text, localize),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang]
+  );
+
+  const value = useMemo(() => ({ lang, setLang, t, ts }), [lang, setLang, t, ts]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

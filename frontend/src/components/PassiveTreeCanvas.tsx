@@ -26,6 +26,13 @@ const HIGHLIGHT_COLORS: Record<PassiveNodeAction, { ring: string; fill: string; 
   neutral: { ring: "#cbd5e1", fill: "#e2e8f0", glow: "rgba(203, 213, 225, 0.7)", haloRgb: "203, 213, 225" },
 };
 
+const NODE_TYPES: Record<string, string> = {
+  keystone: "Keystone",
+  notable: "Notable",
+  jewel: "Jewel Socket",
+  small: "Small Passive",
+};
+
 interface PassiveTreeCanvasProps {
   characterClass: string;
   ascendancy: string;
@@ -54,7 +61,7 @@ export default function PassiveTreeCanvas({
   activeWeaponSet = 1,
   plan,
 }: PassiveTreeCanvasProps) {
-  const { lang, t } = useI18n();
+  const { lang, t, ts } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -1000,7 +1007,7 @@ export default function PassiveTreeCanvas({
               )}
             </div>
             <span className="shrink-0 rounded bg-[#1e130b] px-1.5 py-0.5 text-[9px] uppercase text-[#e2b66d]">
-              {hovered.node.t}
+              {NODE_TYPES[hovered.node.t] ? ts(NODE_TYPES[hovered.node.t]) : hovered.node.t}
             </span>
           </div>
           {planNodes.has(hovered.node.id) && (

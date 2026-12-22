@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { ModelOption, fetchAvailableModels } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 
 const EFFORT_ORDER: Record<string, number> = {
   low: 0,
@@ -73,6 +74,7 @@ export default function CliModelPicker({
   disabled,
   onSelect,
 }: CliModelPickerProps) {
+  const { t } = useI18n();
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -122,7 +124,7 @@ export default function CliModelPicker({
   );
   const exact = models?.find((m) => m.id.toLowerCase() === needle);
   const groups = groupModels(cli, matches);
-  const selectedLabel = models?.find((m) => m.id === selected)?.label || selected || "Auto (default)";
+  const selectedLabel = models?.find((m) => m.id === selected)?.label || selected || t("model.auto");
 
   const rowClass = (active: boolean) =>
     `flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
@@ -147,15 +149,15 @@ export default function CliModelPicker({
   return (
     <div className="flex items-center justify-between gap-4">
       <div>
-        <div className="text-sm font-semibold text-[#f3e9dc]">{cliLabel} model</div>
+        <div className="text-sm font-semibold text-[#f3e9dc]">{t("model.title", { cli: cliLabel })}</div>
         <p className="mt-0.5 text-xs text-[#9c8985]">
-          Used whenever {cliLabel} answers, in the chat and the overlay.
+          {t("model.desc", { cli: cliLabel })}
         </p>
       </div>
       <div ref={rootRef} className="relative shrink-0">
         <button
           type="button"
-          aria-label={`${cliLabel} model`}
+          aria-label={t("model.title", { cli: cliLabel })}
           aria-haspopup="listbox"
           aria-expanded={open}
           disabled={disabled}
@@ -185,27 +187,27 @@ export default function CliModelPicker({
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && typed) choose(exact?.id ?? typed);
                 }}
-                placeholder={models?.length ? "Search or type a model name" : "Type a model name"}
-                aria-label={`${cliLabel} model name`}
+                placeholder={t(models?.length ? "model.search" : "model.type")}
+                aria-label={t("model.title", { cli: cliLabel })}
                 spellCheck={false}
                 maxLength={120}
                 className="w-full rounded border border-[#4a2023] bg-[#160b0d] px-2 py-1.5 text-xs text-[#f3e9dc] placeholder:text-[#8a7672] focus:border-[#dfba78] focus:outline-none"
               />
             </div>
-            <div role="listbox" aria-label={`${cliLabel} models`} className="max-h-72 overflow-y-auto py-1">
-              {!typed && row("", "Auto (default)")}
+            <div role="listbox" aria-label={t("model.title", { cli: cliLabel })} className="max-h-72 overflow-y-auto py-1">
+              {!typed && row("", t("model.auto"))}
               {models === null && (
                 <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#9c8985]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Loading models…
+                  {t("model.loading")}
                 </div>
               )}
               {models?.length === 0 && !typed && (
                 <p className="px-3 py-1.5 text-[11px] leading-relaxed text-[#8a7672]">
-                  {cliLabel} did not give a model list. Type the name as {cliLabel} expects it.
+                  {t("model.no_list", { cli: cliLabel })}
                 </p>
               )}
-              {typed && !exact && row(typed, `Use "${typed}"`)}
+              {typed && !exact && row(typed, t("model.use", { name: typed }))}
               {groups.map((group) => (
                 <div key={group.name} className="mt-1 border-t border-[#2a1618] pt-1">
                   {group.name && groups.length > 1 && (
@@ -231,7 +233,7 @@ export default function CliModelPicker({
                               type="button"
                               role="option"
                               aria-selected={o.id === selected}
-                              aria-label={`${m.name} ${o.effort || "Default"}`}
+                              aria-label={`${m.name} ${o.effort || t("model.default")}`}
                               onClick={() => choose(o.id)}
                               className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
                                 o.id === selected
@@ -239,7 +241,7 @@ export default function CliModelPicker({
                                   : "border-[#3a1e20] bg-[#160b0d] text-[#c9b7b0] hover:border-[#8f2929] hover:text-[#f3e9dc]"
                               }`}
                             >
-                              {o.effort || "Default"}
+                              {o.effort || t("model.default")}
                             </button>
                           ))}
                         </div>

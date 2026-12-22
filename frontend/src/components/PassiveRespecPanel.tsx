@@ -3,7 +3,7 @@
 import { type ReactNode } from "react";
 import { GitBranch, Loader2, Minus, Plus, TriangleAlert, X } from "lucide-react";
 import { type PassivePlan, type PassivePlanNode, type RespecGoal, type RespecMode } from "@/lib/api";
-import { type TranslationKey, useI18n } from "@/lib/i18n";
+import { type TranslationKey, useI18n, useLocalizedGameTexts } from "@/lib/i18n";
 import { WEAPON_SET_COLORS } from "@/lib/passiveTreeLookup";
 import { type PassiveRespecError, type PassiveRespecState } from "@/lib/usePassiveRespec";
 
@@ -76,6 +76,10 @@ export function PassivePlanSummary({ plan, onShow }: { plan: PassivePlan; onShow
 
 function NodeList({ title, nodes, added }: { title: string; nodes: PassivePlanNode[]; added: boolean }) {
   const { t } = useI18n();
+  const { locName, locStat } = useLocalizedGameTexts(
+    nodes.map((node) => node.name),
+    nodes.flatMap((node) => node.stats)
+  );
   if (nodes.length === 0) return null;
   return (
     <div className="min-w-0">
@@ -91,13 +95,13 @@ function NodeList({ title, nodes, added }: { title: string; nodes: PassivePlanNo
               {added ? node.step : "×"}
             </span>
             <span className="min-w-0">
-              <span className="font-medium text-[#f3e9dc]">{node.name}</span>
+              <span className="font-medium text-[#f3e9dc]">{locName(node.name)}</span>
               {node.weapon_set > 0 && (
                 <span className="ml-1.5 text-[10px]" style={{ color: WEAPON_SET_COLORS[node.weapon_set] }}>
                   {t("respec.set", { n: node.weapon_set })}
                 </span>
               )}
-              {node.stats.length > 0 && <span className="block text-[10.5px] text-[#9c8985]">{node.stats.join(" · ")}</span>}
+              {node.stats.length > 0 && <span className="block text-[10.5px] text-[#9c8985]">{node.stats.map(locStat).join(" · ")}</span>}
             </span>
           </li>
         ))}
@@ -118,7 +122,8 @@ function Note({ children, warn = false }: { children: ReactNode; warn?: boolean 
 function PlanHeadline({ plan, stale, onDismiss }: { plan: PassivePlan; stale: boolean; onDismiss: () => void }) {
   const { t } = useI18n();
   const { number, percent } = useNumbers();
-  const dpsLabel = plan.main_skill && plan.dps_stat !== "FullDPS" ? `DPS (${plan.main_skill})` : "DPS";
+  const { locName } = useLocalizedGameTexts(plan.main_skill ? [plan.main_skill] : [], []);
+  const dpsLabel = plan.main_skill && plan.dps_stat !== "FullDPS" ? `DPS (${locName(plan.main_skill)})` : "DPS";
   return (
     <div className="mt-3 flex items-start gap-3 border-t border-[#2c1517] pt-2.5">
       <div className="min-w-0 flex-1 space-y-1">
@@ -155,7 +160,11 @@ const isEmptyPlan = (plan: PassivePlan) => plan.remove.length === 0 && plan.add.
 export function PassivePlanDetails({ plan }: { plan: PassivePlan }) {
   const { t } = useI18n();
   const { number } = useNumbers();
-  const names = (nodes: PassivePlanNode[]) => nodes.map((n) => n.name).join(", ");
+  const { locName } = useLocalizedGameTexts(
+    [...plan.remove, ...plan.add].map((n) => n.name).concat(plan.kept_not_calculated),
+    []
+  );
+  const names = (nodes: PassivePlanNode[]) => nodes.map((n) => locName(n.name)).join(", ");
   const noEffect = plan.remove.filter((n) => n.no_effect);
   const notCalculated = plan.add.filter((n) => n.not_calculated);
   const empty = isEmptyPlan(plan);
@@ -197,7 +206,7 @@ export function PassivePlanDetails({ plan }: { plan: PassivePlan }) {
         {notCalculated.length > 0 && <Note warn>{t("respec.not_calculated", { names: names(notCalculated) })}</Note>}
         {!empty && plan.points_left > 0 && <Note>{t("respec.points_left", { count: plan.points_left })}</Note>}
         {plan.mode === "respec" && plan.kept_not_calculated.length > 0 && (
-          <Note>{t("respec.kept", { names: plan.kept_not_calculated.join(", ") })}</Note>
+          <Note>{t("respec.kept", { names: plan.kept_not_calculated.map(locName).join(", ") })}</Note>
         )}
         {!plan.search_complete && <Note>{t("respec.incomplete")}</Note>}
         <Note>{t("respec.best_found")}</Note>

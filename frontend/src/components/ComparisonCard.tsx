@@ -2,6 +2,8 @@
 
 import { AlertTriangle, CheckCircle2, Loader2, Shield, Sparkles, Trash2 } from "lucide-react";
 import { OverlayComparisonResult } from "@/lib/api";
+import { useI18n, useLocalizedGameTexts } from "@/lib/i18n";
+import { type MessageKey, statLabel } from "@/lib/translate";
 import { RuneSocketPip } from "./ItemHoverCard";
 
 interface ComparisonCardProps {
@@ -31,28 +33,28 @@ function rarityTextClass(rarity?: string | null): string {
 }
 
 function verdictStyle(verdict: OverlayComparisonResult["verdict"]): {
-  label: string;
+  label: MessageKey;
   cls: string;
 } {
   switch (verdict) {
     case "upgrade":
       return {
-        label: "UPGRADE",
+        label: "cmp.upgrade",
         cls: "border-emerald-500/45 bg-emerald-500/15 text-emerald-300",
       };
     case "downgrade":
       return {
-        label: "DOWNGRADE",
+        label: "cmp.downgrade",
         cls: "border-rose-500/45 bg-rose-500/15 text-rose-300",
       };
     case "sidegrade":
       return {
-        label: "SIDEGRADE",
+        label: "cmp.sidegrade",
         cls: "border-[#dfba78]/45 bg-[#dfba78]/15 text-[#f2d291]",
       };
     default:
       return {
-        label: "INSPECT",
+        label: "cmp.inspect",
         cls: "border-zinc-500/40 bg-zinc-500/15 text-zinc-200",
       };
   }
@@ -70,7 +72,9 @@ export default function ComparisonCard({
   onAskAI,
   askAIDisabled = false,
 }: ComparisonCardProps) {
+  const { lang, t, ts } = useI18n();
   const vStyle = verdictStyle(comparison.verdict);
+  const num = (value: number) => value.toLocaleString(lang);
   const dpsDelta = comparison.deltas.dps;
   const character = comparison.deltas.character;
   const characterShown = Boolean(
@@ -90,6 +94,14 @@ export default function ComparisonCard({
   const eqRuneMods = comparison.equipped?.rune_mods || [];
   const eqFilled = eqRunes.length > 0 ? eqRunes.length : eqRuneMods.length;
   const eqSockets = Math.max(comparison.equipped?.sockets ?? 0, eqFilled);
+  const { candidate, equipped } = comparison;
+  const { locName, locStat } = useLocalizedGameTexts(
+    [candidate.name, candidate.base_type, candidate.item_class, equipped?.name, applied?.replaced, ...eqRunes].filter(
+      (name): name is string => Boolean(name)
+    ),
+    [...(candidate.mods || []), ...candRuneMods, ...eqRuneMods]
+  );
+  const slotLabel = ts(comparison.matched_slot_label || "");
   // "Equipped" needs PoB2's result for exactly the slot shown (for rings: the one selected)
   const canEquip =
     !applied &&
@@ -106,11 +118,9 @@ export default function ComparisonCard({
           <span
             className={`rounded border px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider ${vStyle.cls}`}
           >
-            {vStyle.label}
+            {t(vStyle.label).toLocaleUpperCase(lang)}
           </span>
-          <span className="text-[11px] text-[#a69590]">
-            vs. <strong className="text-[#efe6da]">{comparison.matched_slot_label}</strong>
-          </span>
+          <span className="text-[11px] text-[#a69590]">{t("cmp.versus", { slot: slotLabel })}</span>
         </div>
 
         <div className="flex items-center gap-1">
@@ -126,18 +136,18 @@ export default function ComparisonCard({
                     : "border border-[#2f1c1e] bg-[#120a0b] text-[#9b8984] hover:text-[#efe6da]"
                 }`}
               >
-                {s.label}
+                {ts(s.label)}
               </button>
             ))}
           {onClear && (
 <button
             type="button"
             onClick={onClear}
-            title="Clear compared item"
+            title={t("cmp.clear_tip")}
             className="inline-flex items-center gap-1 rounded border border-[#3a2224] bg-[#140a0b] px-1.5 py-0.5 text-[10.5px] text-[#b49f99] transition hover:border-rose-500/50 hover:text-rose-200"
           >
             <Trash2 className="h-3 w-3" />
-            Clear
+            {t("common.clear")}
           </button>
 )}
         </div>
@@ -152,17 +162,17 @@ export default function ComparisonCard({
                 comparison.candidate.rarity
               )}`}
             >
-              {comparison.candidate.name || comparison.candidate.base_type || "Item"}
+              {locName(candidate.name || candidate.base_type || "")}
             </div>
             {comparison.candidate.base_type &&
               comparison.candidate.base_type !== comparison.candidate.name && (
                 <div className="truncate text-[11px] text-[#a69590]">
-                  {comparison.candidate.base_type}
+                  {locName(candidate.base_type || "")}
                 </div>
               )}
           </div>
           <div className="shrink-0 text-right font-mono text-[10.5px] text-[#8a7671]">
-            {comparison.candidate.item_class || ""}
+            {locName(candidate.item_class || "")}
             {comparison.candidate.item_level ? ` · iLvl ${comparison.candidate.item_level}` : ""}
           </div>
         </div>
@@ -173,18 +183,19 @@ export default function ComparisonCard({
               {Array.from({ length: Math.min(candSockets, 4) }).map((_, idx) => (
                 <RuneSocketPip
                   key={idx}
-                  rune={idx < candFilled ? candRuneMods[idx] : undefined}
+                  rune={idx < candFilled ? locStat(candRuneMods[idx]) : undefined}
+                  accentOf={idx < candFilled ? candRuneMods[idx] : undefined}
                   filled={idx < candFilled}
                   size="xs"
                 />
               ))}
             </span>
             {candRuneMods.length > 0 && (
-              <span className="text-[#d6b7ef]">{candRuneMods.join(" · ")}</span>
+              <span className="text-[#d6b7ef]">{candRuneMods.map(locStat).join(" · ")}</span>
             )}
             {candEmpty > 0 && (
               <span className="text-[#8f7c77]">
-                {candEmpty === 1 ? "1 empty socket" : `${candEmpty} empty sockets`}
+                {candEmpty === 1 ? t("item.empty_socket") : t("item.empty_sockets", { count: candEmpty })}
               </span>
             )}
           </div>
@@ -193,14 +204,15 @@ export default function ComparisonCard({
         {comparison.equipped && (
           <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#261416] pt-1.5 text-[11px] text-[#8f7c77]">
             <span className="truncate">
-              Equipped: <span className="text-[#d6c9bf]">{comparison.equipped.name}</span>
+              {ts("Equipped")}: <span className="text-[#d6c9bf]">{locName(comparison.equipped.name || "")}</span>
             </span>
             {eqSockets > 0 && (
-              <span className="inline-flex shrink-0 items-center gap-1" title={eqRunes.join(", ") || "Rune sockets"}>
+              <span className="inline-flex shrink-0 items-center gap-1" title={eqRunes.map(locName).join(", ") || t("item.sockets")}>
                 {Array.from({ length: Math.min(eqSockets, 4) }).map((_, idx) => (
                   <RuneSocketPip
                     key={idx}
-                    rune={idx < eqFilled ? eqRunes[idx] || eqRuneMods[idx] : undefined}
+                    rune={idx < eqFilled ? locName(eqRunes[idx] || "") || locStat(eqRuneMods[idx] || "") : undefined}
+                    accentOf={idx < eqFilled ? eqRunes[idx] || eqRuneMods[idx] : undefined}
                     filled={idx < eqFilled}
                     size="xs"
                   />
@@ -217,12 +229,12 @@ export default function ComparisonCard({
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <div className="text-[10px] uppercase tracking-wider text-[#c9a86a]">
-                Character {character.dps_label} · PoB2
+                {t("cmp.character", { stat: character.dps_label })}
               </div>
               <div className="font-mono text-xl font-bold text-[#f3cf88]">
-                {Math.round(character.dps_after).toLocaleString()}
+                {num(Math.round(character.dps_after))}
                 <span className="ml-1.5 text-xs font-normal text-[#8e7a74]">
-                  (was {Math.round(character.dps_before).toLocaleString()})
+                  ({t("cmp.was", { n: num(Math.round(character.dps_before)) })})
                 </span>
               </div>
             </div>
@@ -244,7 +256,7 @@ export default function ComparisonCard({
           <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
             {(
               [
-                ["Life", character.life_before, character.life_after],
+                [ts("Life"), character.life_before, character.life_after],
                 ["ES", character.energy_shield_before, character.energy_shield_after],
                 ["EHP", character.ehp_before, character.ehp_after],
               ] as [string, number | undefined, number | undefined][]
@@ -262,24 +274,25 @@ export default function ComparisonCard({
                       : "border-rose-500/30 bg-rose-500/10 text-rose-300"
                   }`}
                 >
-                  {label} {Math.round(before as number).toLocaleString()} → {Math.round(after as number).toLocaleString()}
+                  {label} {num(Math.round(before as number))} → {num(Math.round(after as number))}
                 </span>
               ))}
             <span className="rounded border border-[#2d1a1c] bg-[#0c0607] px-1.5 py-0.5 text-[#8f7c77]">
-              as {character.pob_slot}, calculated by your PoB2
+              {t("cmp.by_pob", {
+                slot: character.slot === comparison.matched_slot ? slotLabel : ts(character.pob_slot || ""),
+              })}
               {translation?.source === "game_data"
-                ? " (item translated with the game's own text)"
+                ? ` (${t("cmp.tr_game")})`
                 : translation?.source === "ai_cli"
-                ? " (item translated by the AI CLI)"
+                ? ` (${t("cmp.tr_cli")})`
                 : character.translated
-                ? " (item translated to English)"
+                ? ` (${t("cmp.tr_any")})`
                 : ""}
             </span>
           </div>
           {character.unsupported && character.unsupported.length > 0 && (
             <div className="mt-1.5 text-[10px] text-[#a08a7f]">
-              PoB2 could not read {character.unsupported.length} line
-              {character.unsupported.length > 1 ? "s" : ""}, left out of these numbers:{" "}
+              {t("cmp.unsupported", { n: character.unsupported.length })}{" "}
               {character.unsupported.join(" · ")}
             </div>
           )}
@@ -287,15 +300,13 @@ export default function ComparisonCard({
       )}
       {characterPending && !pendingTimedOut && (
         <div className="rounded-lg border border-[#dfba78]/25 bg-[#120a0b] p-2.5 text-[11px] text-[#c9a86a]">
-          <span className="animate-pulse">The AI CLI is translating this item for PoB2…</span>{" "}
-          The game&apos;s own text table did not know every line. Character DPS appears here when
-          the CLI answers; it has up to 90 seconds per attempt.
+          <span className="animate-pulse">{t("cmp.pending_title")}</span>{" "}
+          {t("cmp.pending_body")}
         </div>
       )}
       {characterPending && pendingTimedOut && (
         <div className="rounded-lg border border-[#3a2a22] bg-[#120a0b] p-2.5 text-[11px] text-[#b49f99]">
-          No character DPS: the translation did not come back in time. Copy the item again to
-          retry.
+          {t("cmp.pending_timeout")}
         </div>
       )}
 
@@ -305,17 +316,17 @@ export default function ComparisonCard({
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <div className="text-[10px] uppercase tracking-wider text-[#9c8983]">
-                Weapon Total DPS
+                {t("cmp.weapon_dps")}
                 {!characterShown && (
                   <span className="ml-1 normal-case tracking-normal text-[#8a7671]">
-                    · fallback: the weapon alone, not your character
+                    · {t("cmp.weapon_only")}
                   </span>
                 )}
               </div>
               <div className="font-mono text-xl font-bold text-[#f3cf88]">
-                {dpsDelta.candidate_total.toLocaleString()}
+                {num(dpsDelta.candidate_total)}
                 <span className="ml-1.5 text-xs font-normal text-[#8e7a74]">
-                  (was {dpsDelta.equipped_total.toLocaleString()})
+                  ({t("cmp.was", { n: num(dpsDelta.equipped_total) })})
                 </span>
               </div>
             </div>
@@ -357,10 +368,10 @@ export default function ComparisonCard({
         <div className="rounded-lg border border-[#4c2d23] bg-[#140a0b] p-3">
           <div className="flex items-baseline justify-between">
             <span className="text-[10px] uppercase tracking-wider text-[#9c8983]">
-              Parsed Total DPS
+              {t("cmp.weapon_dps")}
             </span>
             <span className="font-mono text-lg font-bold text-[#f3cf88]">
-              {comparison.candidate.dps.total_dps.toLocaleString()}
+              {num(comparison.candidate.dps.total_dps)}
             </span>
           </div>
           <div className="mt-1 flex flex-wrap gap-2 font-mono text-[11px] text-[#a69590]">
@@ -377,8 +388,8 @@ export default function ComparisonCard({
           className="rounded-lg border border-[#3a2a22] bg-[#120a0b] p-2.5 text-[11px] leading-snug text-[#b49f99]"
           data-reason={characterMissing.code}
         >
-          <span className="font-semibold text-[#c9a86a]">No character DPS.</span>{" "}
-          {characterMissing.message}
+          <span className="font-semibold text-[#c9a86a]">{t("cmp.no_character")}</span>{" "}
+          {ts(characterMissing.message)}
           {characterMissing.detail && (
             <span className="mt-0.5 block text-[10px] text-[#8a7671]">{characterMissing.detail}</span>
           )}
@@ -386,7 +397,7 @@ export default function ComparisonCard({
       )}
       {translation?.note && (
         <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] leading-snug text-amber-200">
-          {translation.note}
+          {ts(translation.note)}
         </div>
       )}
 
@@ -403,7 +414,7 @@ export default function ComparisonCard({
               }`}
             >
               {v > 0 ? "+" : ""}
-              {v} {k.replace("max_", "").replace("_", " ")}
+              {v} {statLabel(k)}
             </span>
           ))}
           {Object.entries(defDeltas).map(([k, v]) => (
@@ -416,7 +427,7 @@ export default function ComparisonCard({
               }`}
             >
               {v > 0 ? "+" : ""}
-              {v} {k.replace("_rating", "").replace("_", " ")}
+              {v} {statLabel(k)}
             </span>
           ))}
         </div>
@@ -427,7 +438,7 @@ export default function ComparisonCard({
         <div className="rounded-lg border border-[#352022] bg-[#110809] p-2.5">
           <div className="mb-1.5 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[#b7a39c]">
             <Shield className="h-3 w-3 text-[#dfba78]" />
-            Live PoB2 Resistance Cap Impact
+            {t("cmp.res_impact")}
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {comparison.resistance_impact.map((r) => (
@@ -441,7 +452,7 @@ export default function ComparisonCard({
                     : "border-[#2a181a] bg-[#0b0607] text-[#d6c9bf]"
                 }`}
               >
-                <span>{r.label}</span>
+                <span>{ts(r.label)}</span>
                 <span>
                   {r.current}% → <strong>{r.projected}%</strong>
                 </span>
@@ -460,7 +471,7 @@ export default function ComparisonCard({
               className="flex items-center gap-1.5 rounded-md border border-rose-500/45 bg-rose-500/15 px-2.5 py-1.5 text-[11.5px] font-medium text-rose-200"
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-              <span>{w}</span>
+              <span>{ts(w)}</span>
             </div>
           ))}
         </div>
@@ -472,7 +483,7 @@ export default function ComparisonCard({
           <ul className="space-y-0.5 text-[11px] text-[#9eb4e8]">
             {comparison.candidate.mods.slice(0, 8).map((mod, idx) => (
               <li key={idx} className="leading-snug">
-                {mod}
+                {locStat(mod)}
               </li>
             ))}
           </ul>
@@ -487,9 +498,8 @@ export default function ComparisonCard({
         >
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
-            Equipped as {applied.slot_label}
-            {applied.replaced ? ` (replaced ${applied.replaced})` : ""}. This session&apos;s build
-            now includes it as a local change.
+            {t("cmp.applied", { slot: ts(applied.slot_label) })}
+            {applied.replaced ? ` ${t("cmp.replaced", { name: locName(applied.replaced) })}` : ""}
           </span>
         </div>
       )}
@@ -498,7 +508,7 @@ export default function ComparisonCard({
           type="button"
           disabled={isEquipping}
           onClick={onEquip}
-          title="I equipped this item in game: update this session's build without re-importing from PoB2"
+          title={t("cmp.equip_tip")}
           className="flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
         >
           {isEquipping ? (
@@ -506,10 +516,8 @@ export default function ComparisonCard({
           ) : (
             <CheckCircle2 className="h-3.5 w-3.5" />
           )}
-          Equipped
-          <span className="font-normal text-emerald-300/80">
-            · update my build ({comparison.matched_slot_label})
-          </span>
+          {ts("Equipped")}
+          <span className="font-normal text-emerald-300/80">· {t("cmp.equip_note", { slot: slotLabel })}</span>
         </button>
       )}
       {equipError && (
@@ -526,7 +534,7 @@ export default function ComparisonCard({
         className="disabled:opacity-50 flex w-full items-center justify-center gap-1.5 rounded-md border border-[#c94648] bg-gradient-to-b from-[#b83335] to-[#9e2a2b] px-3 py-2 text-xs font-semibold text-[#fff8f0] shadow transition hover:from-[#c93d3f] hover:to-[#ab2d2f]"
       >
         <Sparkles className="h-3.5 w-3.5" />
-        Ask AI Strategist: Should I Equip This?
+        {t("cmp.ask_ai")}
       </button>
     </div>
   );
