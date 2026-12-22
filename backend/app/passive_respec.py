@@ -500,12 +500,17 @@ class _Search:
 
 
 def _changes(before: list[dict[str, Any]], after: list[dict[str, Any]], hidden: set[str]) -> list[dict[str, Any]]:
-    """Every other stat of PoB2's side bar the plan changes, what gets worse first."""
+    """Every other stat of PoB2's side bar the plan changes, what gets worse first.
+
+    A stat that leaves the side bar keeps its real value: Effective Crit Chance is not 0 because it equals Crit Chance.
+    """
     old = {(r["stat"], r["label"]): r for r in before}
     new = {(r["stat"], r["label"]): r for r in after}
     out, seen = [], set()
     for key in [*old, *(k for k in new if k not in old)]:
         row = old.get(key) or new[key]
+        if all(side[key].get("hidden") for side in (old, new) if key in side):
+            continue
         was, now = (float((side.get(key) or {}).get("value") or 0) for side in (old, new))
         if key[0] in hidden or key[0].startswith("Req") or abs(now - was) <= 0.001 or row["label"] in seen:
             continue
@@ -586,8 +591,8 @@ def find_plan(
     if goal != "ehp" and not state["base"].get(dps_key):
         raise RespecError(
             "no_dps",
-            "PoB2 shows no DPS for this build's main skill, so passives that add damage would look useless. "
-            "Choose the main skill in PoB2 and load the build again, or use the EHP goal.",
+            "PoB2 shows no DPS for this build, so passives that add damage would look useless. Sync PoB2 again: the app "
+            "then chooses a skill that deals damage, if the build has one. Or use the EHP goal.",
         )
     pools = {weapon_set} if weapon_set is not None else {SHARED} if mode == "next" else {SHARED, active}
 

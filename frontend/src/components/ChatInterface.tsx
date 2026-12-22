@@ -1068,6 +1068,10 @@ export default function ChatInterface() {
             return;
           }
 
+          if (event.type === "passive_plan" && sid === activeSessionIdRef.current) {
+            markPlanOnTree(event.plan);
+          }
+
           if (event.type === "session_updated") {
             const s = event.session;
             setActiveTitle(s.title);
@@ -1308,7 +1312,7 @@ export default function ChatInterface() {
     <button
       type="button"
       onClick={() => setSettingsOpen(true)}
-      className={`inline-flex max-w-[290px] shrink-0 items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition ${
+      className={`inline-flex min-w-[62px] max-w-[290px] items-center [@container(max-width:1199px)]:max-w-[170px] gap-1.5 overflow-hidden whitespace-nowrap rounded border px-2 py-1 text-[11px] font-medium transition ${
         isLocalModel
           ? "border-emerald-700/60 bg-emerald-950/50 text-emerald-200 hover:border-emerald-500"
           : "border-[#7a5a1e]/70 bg-[#1c1508] text-[#f3dca4] hover:border-[#dfba78]"
@@ -1430,17 +1434,31 @@ export default function ChatInterface() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [lightboxImage, pinnedPassive, planCanBeClosed, handleClearPassiveHighlight, dismissPassivePlan]);
 
-  const showPlanOnTree = useCallback(
+  // A hidden build panel stays hidden: the plan is on the tree when it is opened
+  const markPlanOnTree = useCallback(
     (plan: PassivePlan) => {
       handleClearPassiveHighlight();
       showPassivePlan(plan);
-      setBuildStageOpen(true);
       setWorkspaceTab("tree");
     },
     [handleClearPassiveHighlight, showPassivePlan]
   );
+  const showPlanOnTree = useCallback(
+    (plan: PassivePlan) => {
+      markPlanOnTree(plan);
+      setBuildStageOpen(true);
+    },
+    [markPlanOnTree]
+  );
 
   const loadedBuildId = /([0-9a-f]{40})\.xml$/.exec(loadedBuild?.pob_xml_path ?? "")?.[1];
+  // Opening a chat puts its latest plan back on the tree, as long as it is for the loaded build
+  useEffect(() => {
+    const last = messages.findLast((m) => m.passivePlan)?.passivePlan;
+    if (last?.build_id && last.build_id === loadedBuildId) showPassivePlan(last);
+    // Only when the chat changes: a plan the user closed stays closed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSessionId]);
   const planIsStale = Boolean(passivePlan?.build_id) && passivePlan?.build_id !== loadedBuildId;
 
   const activePassiveHighlight = hoveredPassive ?? pinnedPassive;
@@ -1579,7 +1597,8 @@ export default function ChatInterface() {
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Bar + Build Import */}
           <header className="[container-type:inline-size] shrink-0 border-b border-[#2a1618] bg-[#090607]/90 px-3 py-2 backdrop-blur-md">
-            <div className="flex flex-nowrap items-center gap-1.5">
+            {/* One row. Labels go first when it gets narrow, then the model name; below 660px the import field moves to its own row. */}
+            <div className="flex flex-nowrap items-center gap-1.5 [@container(max-width:659px)]:flex-wrap">
               <button
                 onClick={() => setSidebarOpen((v) => !v)}
                 className="shrink-0 rounded border border-[#3a1e20] bg-[#130a0b] p-1.5 text-[#d1c5be] transition hover:border-[#7a2a2e]"
@@ -1594,13 +1613,16 @@ export default function ChatInterface() {
                   alt="Path of Assistant"
                   className="h-7 w-7 shrink-0 rounded-sm border border-[#7a5828]/80 object-cover"
                 />
-                <span className="hidden whitespace-nowrap font-display text-sm font-semibold tracking-wide text-[#f3e9dc] [@container(min-width:860px)]:inline">
+                <span className="hidden whitespace-nowrap font-display text-sm font-semibold tracking-wide text-[#f3e9dc] [@container(min-width:1200px)]:inline">
                   Path of Assistant
                 </span>
               </div>
 
-              <form onSubmit={handleLoadMobalytics} className="flex min-w-[90px] flex-1 items-center gap-1.5">
-                <div className="relative flex-1">
+              <form
+                onSubmit={handleLoadMobalytics}
+                className="flex flex-1 items-center gap-1.5 [@container(max-width:659px)]:order-last [@container(max-width:659px)]:basis-full"
+              >
+                <div className="relative min-w-[100px] flex-1">
                   <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#806866]" />
                   <input
                     value={mobaUrl}
@@ -1612,7 +1634,7 @@ export default function ChatInterface() {
                 <button
                   type="submit"
                   disabled={mobaLoading || !mobaUrl.trim()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-gradient-to-r from-[#8f2626] to-[#b53535] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-40"
                 >
                   {mobaLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("nav.import_build")}
                 </button>
@@ -1621,17 +1643,17 @@ export default function ChatInterface() {
               <button
                 onClick={handleSyncLocalPoB}
                 disabled={mobaLoading}
-                className="inline-flex items-center gap-1.5 rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78] disabled:opacity-50"
+                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1.5 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78] disabled:opacity-50"
                 title="Reload your latest local Path of Building 2 XML save (Ctrl+S)"
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
-                <span className="hidden [@container(min-width:700px)]:inline">{t("nav.sync_pob")}</span>
+                <span className="hidden [@container(min-width:900px)]:inline">{t("nav.sync_pob")}</span>
               </button>
 
               <button
                 onClick={handleLaunchOverlay}
                 disabled={overlayLaunching}
-                className="inline-flex items-center gap-1.5 rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1.5 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] hover:bg-[#291416] disabled:opacity-50"
+                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1.5 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] hover:bg-[#291416] disabled:opacity-50"
                 title='Launch ToS-safe In-Game Overlay over PoE 2 (toggle the drawer with " or the key you set in the overlay)'
               >
                 {overlayLaunching ? (
@@ -1639,34 +1661,34 @@ export default function ChatInterface() {
                 ) : (
                   <Layers className="h-3.5 w-3.5 text-[#dfba78]" />
                 )}
-                <span className="hidden [@container(min-width:700px)]:inline">{overlayStatus || t("nav.overlay")}</span>
+                <span className="hidden [@container(min-width:900px)]:inline">{overlayStatus || t("nav.overlay")}</span>
               </button>
 
               <button
                 onClick={() => setMemoryModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
                 title={memSummary ? `Pinned build memory: ${memSummary}` : "Pinned build memory"}
                 aria-label={t("nav.build_memory")}
               >
                 <BookmarkCheck className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:820px)]:inline">{t("nav.build_memory")}</span>
+                <span className="hidden [@container(min-width:1060px)]:inline">{t("nav.build_memory")}</span>
               </button>
 
               <button
                 onClick={() => setSetupOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
+                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
                 title="Setup Checklist (PoB2 sync, Client.txt, full build guide, AI model)"
                 aria-label="Setup"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:900px)]:inline">Setup</span>
+                <span className="hidden [@container(min-width:1060px)]:inline">Setup</span>
               </button>
 
               {modelPill}
 
               <button
                 onClick={() => setSettingsOpen(true)}
-                className="relative inline-flex items-center gap-1.5 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                className="relative inline-flex shrink-0 items-center gap-1.5 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
                 title={
                   updateBadge === "update"
                     ? "New version available — open Settings to update"
@@ -1684,11 +1706,11 @@ export default function ChatInterface() {
 
               <button
                 onClick={() => setBuildStageOpen(false)}
-                className="inline-flex items-center gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
+                className="inline-flex shrink-0 items-center whitespace-nowrap gap-1 rounded border border-[#3a1e20] bg-[#130a0b] px-2.5 py-1.5 text-xs text-[#d1c5be] transition hover:border-[#9a2c2c] hover:text-[#f3e9dc]"
                 title="Hide visual build panel and expand chat"
               >
                 <X className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:820px)]:inline">{t("nav.hide")}</span>
+                <span className="hidden [@container(min-width:1060px)]:inline">{t("nav.hide")}</span>
               </button>
             </div>
 
@@ -1874,6 +1896,20 @@ export default function ChatInterface() {
                                 )}
                                 <span className="text-[9.5px] text-[#8c7873]">DPS</span>
                               </div>
+                              {loadedBuild.main_skill && (
+                                <span
+                                  className={`min-w-0 flex-1 truncate text-right text-[9.5px] ${
+                                    loadedBuild.auto_main_skill ? "text-amber-300" : "text-[#8c7873]"
+                                  }`}
+                                  title={
+                                    loadedBuild.auto_main_skill
+                                      ? t("build.main_skill_auto", loadedBuild.auto_main_skill)
+                                      : t("build.main_skill", { skill: loadedBuild.main_skill })
+                                  }
+                                >
+                                  {loadedBuild.main_skill}
+                                </span>
+                              )}
                               {boss &&
                                 loadedBuild.pob_stats.defence?.spirit != null &&
                                 loadedBuild.pob_stats.defence.spirit > 0 && (
@@ -2148,7 +2184,7 @@ export default function ChatInterface() {
               </form>
             )}
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {!buildStageOpen && (
                 <>
                   <button

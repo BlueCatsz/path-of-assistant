@@ -243,6 +243,65 @@ local function buildStats(build)
 	return picked, dpsStat(picked, useFullDPS)
 end
 
+-- Select the skill that deals the most damage when the selected main skill deals none (Wind Dancer, an aura...):
+-- every DPS comparison would be 0 to 0. A build that shows damage is left alone, so the player's choice counts.
+-- argText is JSON: { prefer = "<skill>" }, the skill used before: it wins over a stronger one when it deals damage.
+-- Attacks PoB2 adds itself (Parry, a weapon's basic attack) only count when the player supports them.
+-- Returns { changed = false } or the build XML with the new selection. Nothing is written to disk.
+function poa_damage_skill(argText)
+	local args = json.decode(argText or "") or { }
+	local build = currentBuild()
+	if not build or not build.skillsTab or not build.calcsTab then
+		return json.encode({ ok = false, error = "No build loaded." })
+	end
+	local stats, stat = buildStats(build)
+	if (stats[stat] or 0) > 0 then
+		return json.encode({ ok = true, changed = false })
+	end
+	local groups, selected = build.skillsTab.socketGroupList, build.mainSocketGroup
+	local function skillName(group)
+		local gem = group and group.gemList[1]
+		return gem and (gem.gemData and gem.gemData.name or gem.nameSpec) or nil
+	end
+	local best, bestDPS = nil, 0
+	for index, group in ipairs(groups) do
+		if group.enabled and index ~= selected and (group.source ~= "Default Attack" or #group.gemList > 1) then
+			build.mainSocketGroup = index
+			wipeGlobalCache()
+			local ok, output = pcall(function() return (select(2, build.calcsTab.calcs.getMiscCalculator(build))) end)
+			if ok and type(output) == "table" then
+				local picked = pickStats(output)
+				local dps = picked[dpsStat(picked, false)] or 0
+				local gem = group.gemList[1]
+				if dps > 0 and args.prefer and gem and (gem.nameSpec == args.prefer or skillName(group) == args.prefer) then
+					best, bestDPS = index, dps
+					break
+				end
+				if dps > bestDPS then best, bestDPS = index, dps end
+			end
+		end
+	end
+	build.mainSocketGroup = best or selected
+	wipeGlobalCache()
+	if not best then
+		return json.encode({ ok = true, changed = false })
+	end
+	build.modFlag, build.buildFlag = true, true
+	runCallback("OnFrame")
+	local xmlText = build:SaveDB("Path of Assistant")
+	if type(xmlText) ~= "string" or xmlText == "" then
+		return json.encode({ ok = false, dirty = true, error = "PoB2 could not save the build." })
+	end
+	local reloaded = json.decode(poa_load_build(xmlText))
+	if not reloaded or not reloaded.ok then
+		return json.encode({ ok = false, dirty = true, error = "PoB2 could not load the build it just saved." })
+	end
+	return json.encode({
+		ok = true, changed = true, skill = skillName(groups[best]), selected = skillName(groups[selected]),
+		dps = bestDPS, xml = xmlText,
+	})
+end
+
 -- Equip an item in one slot of the loaded build and return the new build XML.
 -- argText is JSON: { item = "<item text>", slot = "<PoB2 slot name>" }.
 -- Nothing is written to disk: SaveDB only composes the XML text. The build is then loaded again
@@ -1087,7 +1146,8 @@ do
 		return json.encode({ ok = true, base = treeStats(base), results = results })
 	end
 
-	-- The stats of PoB2's own side bar, as rows { stat, label, value, better = "higher" | "lower" }
+	-- The stats of PoB2's own side bar, as rows { stat, label, value, better = "higher" | "lower" }. A stat PoB2 leaves
+	-- out of the side bar for its value (Effective Crit Chance at 100% hit chance) is a row with hidden = true
 	local function sideBarRows(build, output)
 		local env = build.calcsTab.mainEnv
 		local rows = { }
@@ -1098,12 +1158,12 @@ do
 				if finite(value) and data.label and not data.childStat and (not data.flag or flags[data.flag])
 					and (not data.notFlag or not flags[data.notFlag]) then
 					local ok, shown = pcall(function() return not data.condFunc or data.condFunc(value, from) end)
-					if ok and shown then
+					if ok then
 						local scale = (data.pc or data.mod) and 100 or 1
 						rows[#rows + 1] = {
 							stat = prefix .. data.stat, label = prefix .. data.label, value = value * scale - (data.mod and 100 or 0),
 							percent = (data.pc or data.mod or (data.fmt or ""):find("%%%%")) and true or nil,
-							better = data.lowerIsBetter and "lower" or "higher",
+							better = data.lowerIsBetter and "lower" or "higher", hidden = not shown and true or nil,
 						}
 					end
 				end

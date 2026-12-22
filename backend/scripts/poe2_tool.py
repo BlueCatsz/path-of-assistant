@@ -30,6 +30,7 @@ Usage (from backend/):
       search ranks items by the sum. `link_type` is "pob2_weighted", or "mod_filters" when PoB2 could not do it
       (`weighted_unavailable` says why) and the link holds only the filters given here.
   python scripts/poe2_tool.py trade-price <same filters as trade-link>   (live price check; refuses near the API rate limit)
+  python scripts/poe2_tool.py pob-try --id <PoB2 build id> --item "Rarity: RARE\\nName\\nBase Type\\n+50 to maximum Life" [--slot "Ring 2"]
   python scripts/poe2_tool.py equip-compared --session <session id> [--slot left|right] [--api http://127.0.0.1:8765]
 
 trade-price is opt-in and off by default: it uses the trade site's undocumented API (api/trade2), which
@@ -62,6 +63,7 @@ from app.pob_gems import search_gems
 from app.passive_respec import GOALS, MAX_POINTS, MODES
 from app.tools.equip_compared import equip_last_compared
 from app.tools.passive_respec_tool import respec_for_build, respec_for_session
+from app.tools.pob_try import try_items
 from app.tools.trade import EQUIPMENT_FILTERS, STAT_TYPE_ALIASES, STAT_TYPES, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -223,6 +225,11 @@ def main() -> None:
     p_pr.add_argument("--mode", default="respec", choices=MODES, help="next: spend new points; respec: refund and spend again")
     p_pr.add_argument("--weapon-set", type=int, default=None, choices=range(4), help="0: shared passives only, 1-3: that set only")
     p_pr.add_argument("--api", default=None, help="Path of Assistant server address (default http://127.0.0.1:8765)")
+
+    p_try = sub.add_parser("pob-try", help="PoB2's before/after of the loaded build with an item you write down (e.g. another rune in it)")
+    p_try.add_argument("--id", required=True, help="PoB2 build id (40 characters)")
+    p_try.add_argument("--item", dest="items", action="append", required=True, help="Item text; \\n between lines. Repeat for more items")
+    p_try.add_argument("--slot", default=None, help="Only this slot, e.g. 'Ring 2' (default: every slot it fits)")
 
     p_tr = sub.add_parser("trade-link", help="Build a pathofexile.com/trade2 search URL with filters applied")
     p_tp = sub.add_parser("trade-price", help="Live price check (opt-in: TRADE_PRICE_CHECK_ENABLED=true; uses the trade site's undocumented API, "
@@ -470,6 +477,8 @@ def main() -> None:
         out = (
             respec_for_session(args.session, options, args.api) if args.session else respec_for_build(args.build or "", options)
         )
+    elif args.cmd == "pob-try":
+        out = try_items(args.id, args.items, slot=args.slot)
     elif args.cmd == "equip-compared":
         out = equip_last_compared(args.session, slot=args.slot, api_base=args.api)
     else:
