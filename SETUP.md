@@ -38,7 +38,7 @@
   - **`amp`** — Sourcegraph Amp CLI (`amp -x --stream-json`)
   - **`goose`** — Block Goose CLI (`goose run --output-format stream-json`)
 - **Deterministic PoE 2 Engines (100% Free, Local):**
-  - `backend/data/tree.json`: Full PoE 2 v1.0 Passive Skill Tree (5,422 nodes, x/y coordinates, BFS shortest-path & stat aggregation).
+  - `backend/data/tree.json`: Full PoE 2 v1.0 Passive Skill Tree (5,443 nodes, x/y coordinates, BFS shortest-path & stat aggregation).
   - `backend/app/item_parser.py`: Deterministic PoE 2 `Ctrl+C` item DPS & resistance calculator.
   - `backend/app/pob_parser.py`: Path of Building 2 (PoB2) importer (share code, `pobb.in`, and 1-click local PoB2 XML refresh) extracting authoritative `<PlayerStat>` calculations (DPS, Life/ES/Spirit, EHP, Act-adjusted resistances) and `<Config>` settings, plus `poe2wiki.net` artwork enrichment.
   - `backend/app/tools/wiki.py`: Official `poe2wiki.net` MediaWiki + Cargo JSON API (12h cache).

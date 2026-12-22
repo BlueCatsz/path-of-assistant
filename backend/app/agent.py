@@ -3672,8 +3672,7 @@ async def _answer_chat_turn(
             )
 
         compared = {card["raw_text"] for card in comparison_cards}
-        not_compared = [text for text in item_texts if text not in compared]
-        not_calculated = _format_not_calculated_block(not_compared)
+        not_calculated = _format_not_calculated_block([text for text in item_texts if text not in compared])
         if not_calculated:
             precomputed_blocks.append(not_calculated)
 
