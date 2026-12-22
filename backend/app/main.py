@@ -47,6 +47,7 @@ from app.item_translate import (
     translate_item_to_english,
 )
 from app.item_upgrades import find_upgrades
+from app.passive_respec import MAX_POINTS, passive_respec, remember_for_chat
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build
 from app.overlay_state import overlay_hub
 from app.passive_tree import get_passive_tree
@@ -210,6 +211,17 @@ class TradeLinkRequest(BaseModel):
 class ItemUpgradeRequest(ItemRatingsRequest):
     # A paperdoll slot such as "leftRing"
     slot: str = Field(..., min_length=1, max_length=40)
+
+
+class PassiveRespecRequest(ItemRatingsRequest):
+    goal: Literal["no_loss", "dps", "ehp"] = "no_loss"
+    points: int = Field(default=5, ge=1, le=MAX_POINTS)
+    # "next" spends new points, "respec" refunds passives and spends their points again
+    mode: Literal["next", "respec"] = "respec"
+    # 0: shared passives only, 1-3: that weapon set only, None: whatever the mode allows
+    weapon_set: int | None = Field(default=None, ge=0, le=3)
+    # Set by the chat tool: the result is then shown with the answer being written
+    from_chat: bool = False
 
 
 class GuideUploadRequest(BaseModel):
@@ -500,6 +512,29 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
     # A search that lost a filter would show items that do not fit: better no link
     upgrade["trade_url"] = None if link.get("unresolved") else link.get("url")
     return {"upgrade": upgrade}
+
+
+@app.post("/api/passive-respec")
+async def passive_respec_endpoint(req: PassiveRespecRequest):
+    """The best passives found to take next or to swap, measured with the user's installed PoB2.
+
+    Always answers 200 for a known session; without a result it is ``{"ok": false, "error": <code>, "message"}``.
+    """
+    session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
+    if not session:
+        raise HTTPException(status_code=404, detail="That session does not exist.")
+    loaded_build = session.get("loaded_build")
+    build_xml = read_build_xml(loaded_build)
+    if not build_xml:
+        code = "no_build" if not loaded_build else "no_pob2_snapshot" if _is_pob2_build(loaded_build) else "not_pob2_build"
+        return {"ok": False, "error": code, "message": character_unavailable(code)["message"]}
+    result = await asyncio.to_thread(
+        passive_respec, build_xml, pob_engine,
+        goal=req.goal, points=req.points, mode=req.mode, weapon_set=req.weapon_set,
+    )
+    if req.from_chat and result["ok"]:
+        remember_for_chat(req.session_id, result)
+    return result
 
 
 def _guide_session(session_id: str) -> dict[str, Any]:

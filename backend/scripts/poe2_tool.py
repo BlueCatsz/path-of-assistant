@@ -15,6 +15,10 @@ Usage (from backend/):
       (`new_points`) and `path` lists the new nodes in the order to take them. --start plans from a class start.
   python scripts/poe2_tool.py tree-nearby (--allocated "id,id,..." | --anchor <ClassOrNode>) [--max-distance 8] [--filter ...] [--class ...] [--ascendancy ...]
       With --allocated: Keystones / Notables not yet allocated, by new points needed from the allocated tree.
+  python scripts/poe2_tool.py passive-respec (--session <session id> [--api ...] | --build <build id>)
+                                         [--goal no_loss|dps|ehp] [--points 1-15] [--mode next|respec] [--weapon-set 0-3]
+      Which passives to take next (--mode next: N new points) or to swap (respec: refund up to N and spend them again),
+      measured with the installed Path of Building 2. --session asks the running app and shows it on the passive tree.
   python scripts/poe2_tool.py trade-link [--category ...] [--rarity ...] [--name ...] [--stat "+80 to maximum Life" ...]
                                          [--min-pdps N] [--max-pdps N] [--max-level N] [--max-price N --currency exalted] [--league ...]
       --stat takes exact mod text; a type prefix picks the mod source: "pseudo:+60 total maximum Life",
@@ -49,7 +53,9 @@ from app.passive_tree import get_passive_tree
 from app.pob_details import build_section
 from app.pob_engine import pob_engine
 from app.pob_gems import search_gems
+from app.passive_respec import GOALS, MAX_POINTS, MODES
 from app.tools.equip_compared import equip_last_compared
+from app.tools.passive_respec_tool import respec_for_build, respec_for_session
 from app.tools.trade import EQUIPMENT_FILTERS, STAT_TYPE_ALIASES, STAT_TYPES, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -142,6 +148,16 @@ def main() -> None:
     p_tn.add_argument("--limit", type=int, default=12)
     p_tn.add_argument("--class", dest="class_name", default=None, help="Character class for class-specific passives")
     p_tn.add_argument("--ascendancy", default=None, help="Character ascendancy for ascendancy-specific passives")
+
+    p_pr = sub.add_parser("passive-respec", help="Next passive points or a respec, measured with the installed PoB2")
+    p_source = p_pr.add_mutually_exclusive_group(required=True)
+    p_source.add_argument("--session", default=None, help="Session id of the chat: calculated by the running app")
+    p_source.add_argument("--build", default=None, help="PoB2 build id (40 characters): calculated here")
+    p_pr.add_argument("--goal", default="no_loss", choices=GOALS, help="no_loss: neither DPS nor EHP may fall")
+    p_pr.add_argument("--points", type=int, default=5, choices=range(1, MAX_POINTS + 1), metavar=f"1-{MAX_POINTS}")
+    p_pr.add_argument("--mode", default="respec", choices=MODES, help="next: spend new points; respec: refund and spend again")
+    p_pr.add_argument("--weapon-set", type=int, default=None, choices=range(4), help="0: shared passives only, 1-3: that set only")
+    p_pr.add_argument("--api", default=None, help="Path of Assistant server address (default http://127.0.0.1:8765)")
 
     p_tr = sub.add_parser("trade-link", help="Build a pathofexile.com/trade2 search URL with filters applied")
     p_tp = sub.add_parser("trade-price", help="Live price check (opt-in: TRADE_PRICE_CHECK_ENABLED=true; uses the trade site's undocumented API, "
@@ -280,6 +296,11 @@ def main() -> None:
         if stats:
             spec["stats"] = stats
         out = asyncio.run((price_check if args.cmd == "trade-price" else build_trade_search_link)(spec))
+    elif args.cmd == "passive-respec":
+        options = {"goal": args.goal, "points": args.points, "mode": args.mode, "weapon_set": args.weapon_set}
+        out = (
+            respec_for_session(args.session, options, args.api) if args.session else respec_for_build(args.build or "", options)
+        )
     elif args.cmd == "equip-compared":
         out = equip_last_compared(args.session, slot=args.slot, api_base=args.api)
     else:

@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from typing import Any
 
 MAX_NOTES_CHARS = 12000
-_BUILD_ID_RE = re.compile(r"^[0-9a-f]{40}$")
+BUILD_ID_RE = re.compile(r"^[0-9a-f]{40}$")
 _ITEM_TAG_RE = re.compile(r"\{[^}]*\}")
 _ITEM_FACT_RE = re.compile(r"^(Item Level|Quality|Sockets|Catalyst\w*|Radius|Limited to): ")
 # Bookkeeping lines of an item that say nothing about the character
@@ -235,7 +235,7 @@ def build_section(build_id: str, section: str | None = None) -> dict[str, Any]:
     from app import pob_parser
 
     build_id = (build_id or "").strip().lower()
-    if not _BUILD_ID_RE.match(build_id):
+    if not BUILD_ID_RE.match(build_id):
         return {"error": "Copy the build id from the 'PoB2 build id' line of the build context."}
     path = pob_parser.BUILD_XML_CACHE_DIR / f"{build_id}.xml"
     try:
