@@ -73,6 +73,7 @@ import SettingsModal from "./SettingsModal";
 import { SUPPORT_URL, checkForUpdates, registerAutoUpdateOnClose } from "@/lib/settings";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
+import PassiveRespecPanel, { PassivePlanDetails } from "./PassiveRespecPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
 import SkillsGrid from "./SkillsGrid";
 import { resourceWarnings } from "@/lib/resourceWarnings";
@@ -83,6 +84,7 @@ import {
   getCachedPassiveTreeLayout,
   loadPassiveTreeLayout,
 } from "@/lib/passiveTreeLookup";
+import { usePassiveRespec } from "@/lib/usePassiveRespec";
 import { useI18n } from "@/lib/i18n";
 
 interface UIMessage {
@@ -362,6 +364,7 @@ export default function ChatInterface() {
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
   const [loadedLayout, setLoadedLayout] = useState<{ key: string; data: TreeLayoutData } | null>(null);
   const [hoveredPassive, setHoveredPassive] = useState<PassiveNodeHighlight | null>(null);
+  const passiveRespec = usePassiveRespec(activeSessionId);
   const [pinnedPassive, setPinnedPassive] = useState<PassiveNodeHighlight | null>(null);
 
   // Resizable Right Chat Panel State (clamped so Build Stage never collapses)
@@ -1309,17 +1312,22 @@ export default function ChatInterface() {
     handleClearPassiveHighlight();
   }, [activeSessionId, treeKey, activeVariantIdx, handleClearPassiveHighlight]);
 
+  // Esc closes one thing at a time, what lies on top first: the picture, the pinned link, the respec result
+  const { plan: passivePlan, dismiss: dismissPassivePlan } = passiveRespec;
+  const planCanBeClosed = Boolean(passivePlan) && buildStageOpen && workspaceTab === "tree";
   useEffect(() => {
-    if (!pinnedPassive) return;
+    if (lightboxImage || (!pinnedPassive && !planCanBeClosed)) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setPinnedPassive(null);
-        setHoveredPassive(null);
-      }
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (pinnedPassive) handleClearPassiveHighlight();
+      else if (!(e.target as Element | null)?.closest?.("input, textarea, select")) dismissPassivePlan();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [pinnedPassive]);
+  }, [lightboxImage, pinnedPassive, planCanBeClosed, handleClearPassiveHighlight, dismissPassivePlan]);
+
+  const loadedBuildId = /([0-9a-f]{40})\.xml$/.exec(loadedBuild?.pob_xml_path ?? "")?.[1];
+  const planIsStale = Boolean(passivePlan?.build_id) && passivePlan?.build_id !== loadedBuildId;
 
   const activePassiveHighlight = hoveredPassive ?? pinnedPassive;
 
@@ -1643,6 +1651,11 @@ export default function ChatInterface() {
           <div className="flex-1 overflow-y-auto px-4 py-2">
             {workspaceTab === "tree" ? (
               <div className="space-y-3">
+                <PassiveRespecPanel
+                  respec={passiveRespec}
+                  activeWeaponSet={activeVariant?.passives?.active_weapon_set || 1}
+                  stale={planIsStale}
+                />
                 <PassiveTreeCanvas
                   key={treeKey}
                   characterClass={treeClass}
@@ -1652,7 +1665,11 @@ export default function ChatInterface() {
                   layoutData={treeLayout}
                   highlightedNode={activePassiveHighlight}
                   onClearHighlight={handleClearPassiveHighlight}
+                  weaponSetNodes={activeVariant?.passives?.weapon_set_nodes}
+                  activeWeaponSet={activeVariant?.passives?.active_weapon_set || 1}
+                  plan={passivePlan}
                 />
+                {passivePlan && <PassivePlanDetails plan={passivePlan} />}
                 <div className="flex justify-center pb-2 pt-1">
                   <a
                     href={SUPPORT_URL}

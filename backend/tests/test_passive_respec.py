@@ -395,11 +395,11 @@ def test_api_returns_the_plan_and_keeps_it_for_the_chat_only_when_asked(monkeypa
     monkeypatch.setattr(main_mod, "passive_respec", lambda xml, _e, **o: seen.update(xml=xml, **o) or {"ok": True, "add": []})
     client = TestClient(main_mod.app)
     body = {"session_id": "s1", "goal": "dps", "points": 3, "mode": "next"}
-    assert client.post("/api/passive-respec", json=body).json() == {"ok": True, "add": []}
+    assert client.post("/api/passive-respec", json=body).json() == {"ok": True, "add": [], "build_id": "build"}
     assert seen == {"xml": "<PathOfBuilding2/>", "goal": "dps", "points": 3, "mode": "next", "weapon_set": None}
     assert respec.take_chat_result("s1") is None
     client.post("/api/passive-respec", json={**body, "from_chat": True})
-    assert respec.take_chat_result("s1") == {"ok": True, "add": []}
+    assert respec.take_chat_result("s1") == {"ok": True, "add": [], "build_id": "build"}
     assert respec.take_chat_result("s1") is None
 
 

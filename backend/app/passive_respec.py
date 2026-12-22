@@ -12,7 +12,6 @@ PoB2 calculates with are changed, and a refunded point is only spent again in th
 
 from __future__ import annotations
 
-import hashlib
 import math
 import time
 from collections import deque
@@ -633,7 +632,7 @@ def find_plan(
     add = [entry(nid, m, i, True) for i, (nid, m) in enumerate(search.tree.add_order(chosen), 1)] if chosen else []
     result: dict[str, Any] = {
         "ok": True, "goal": goal, "mode": mode, "points": points, "weapon_set": weapon_set,
-        "active_weapon_set": active, "build_id": hashlib.sha1(build_xml.encode("utf-8")).hexdigest(),
+        "active_weapon_set": active,
         "dps_stat": dps_key, "main_skill": state.get("main_skill"),
         "remove": remove, "add": add,
         "points_left": (points if mode == "next" else len(remove)) - len(add),

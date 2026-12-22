@@ -19,6 +19,9 @@ export interface PassiveNodeLookup {
   regex: RegExp | null;
 }
 
+/** Allocated passives by weapon set: 0 is shared by all sets. */
+export const WEAPON_SET_COLORS = ["#f0c665", "#38bdf8", "#a78bfa", "#f0abfc"] as const;
+
 const layoutCache = new Map<string, TreeLayoutData>();
 const inFlightCache = new Map<string, Promise<TreeLayoutData>>();
 

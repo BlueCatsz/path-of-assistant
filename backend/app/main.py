@@ -532,6 +532,9 @@ async def passive_respec_endpoint(req: PassiveRespecRequest):
         passive_respec, build_xml, pob_engine,
         goal=req.goal, points=req.points, mode=req.mode, weapon_set=req.weapon_set,
     )
+    if result["ok"]:
+        # The app compares it with the loaded build, so an outdated result is not taken for a current one
+        result["build_id"] = Path(str(loaded_build.get("pob_xml_path") or "")).stem
     if req.from_chat and result["ok"]:
         remember_for_chat(req.session_id, result)
     return result

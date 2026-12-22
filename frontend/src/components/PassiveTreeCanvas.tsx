@@ -4,10 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Crosshair, Loader2, Minus, Plus, X } from "lucide-react";
 import {
   AttachedBuildElement,
+  PassivePlan,
+  PassivePlanNode,
   TreeLayoutData,
   TreeLayoutNode,
 } from "@/lib/api";
 import {
+  WEAPON_SET_COLORS,
   type PassiveNodeAction,
   type PassiveNodeHighlight,
   findShortestPathToNode,
@@ -31,6 +34,12 @@ interface PassiveTreeCanvasProps {
   layoutData?: TreeLayoutData | null;
   highlightedNode?: PassiveNodeHighlight | null;
   onClearHighlight?: () => void;
+  /** Passives taken with weapon set points, by set number */
+  weaponSetNodes?: Record<string, string[]>;
+  /** The set PoB2 calculates with: the other sets' passives are drawn hollow */
+  activeWeaponSet?: number;
+  /** The respec helper's result. A chat link shows on top of it and gives way to it again. */
+  plan?: PassivePlan | null;
 }
 
 export default function PassiveTreeCanvas({
@@ -41,6 +50,9 @@ export default function PassiveTreeCanvas({
   layoutData,
   highlightedNode,
   onClearHighlight,
+  weaponSetNodes,
+  activeWeaponSet = 1,
+  plan,
 }: PassiveTreeCanvasProps) {
   const { lang, t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -102,6 +114,30 @@ export default function PassiveTreeCanvas({
     }
     return { nodeMap: map, adj: adjacency };
   }, [layout]);
+
+  const setOfNode = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [set, ids] of Object.entries(weaponSetNodes ?? {})) {
+      for (const id of ids) map.set(id, Number(set));
+    }
+    return map;
+  }, [weaponSetNodes]);
+  const usedSets = useMemo(
+    () =>
+      Array.from(
+        new Set([...setOfNode.values(), ...[...(plan?.add ?? []), ...(plan?.remove ?? [])].map((n) => n.weapon_set)])
+      )
+        .filter((set) => set > 0)
+        .sort(),
+    [setOfNode, plan]
+  );
+
+  const planNodes = useMemo(() => {
+    const map = new Map<string, { entry: PassivePlanNode; action: "add" | "remove" }>();
+    for (const entry of plan?.remove ?? []) map.set(entry.id, { entry, action: "remove" });
+    for (const entry of plan?.add ?? []) map.set(entry.id, { entry, action: "add" });
+    return map;
+  }, [plan]);
 
   const previewPath = useMemo(() => {
     if (!highlightedNode || !["add", "neutral"].includes(highlightedNode.action)) return null;
@@ -177,19 +213,48 @@ export default function PassiveTreeCanvas({
     }
     ctx.stroke();
 
-    // 2. Draw highlighted build path edges (glowing gold)
-    if (activeEdges.length > 0) {
+    // 2. Draw highlighted build path edges (glowing, gold or the weapon set's colour)
+    WEAPON_SET_COLORS.forEach((color, set) => {
+      const edges = activeEdges.filter(([a, b]) => Math.max(setOfNode.get(a.id) ?? 0, setOfNode.get(b.id) ?? 0) === set);
+      if (edges.length === 0) return;
       ctx.save();
-      ctx.shadowColor = "rgba(240, 198, 101, 0.75)";
-      ctx.shadowBlur = 8;
-      ctx.lineWidth = Math.max(1.8, scale * 32);
-      ctx.strokeStyle = "#f0c665";
+      const inactive = set > 0 && set !== activeWeaponSet;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = inactive ? 0 : 8;
+      ctx.lineWidth = inactive ? Math.max(1.2, scale * 16) : Math.max(1.8, scale * 32);
+      ctx.strokeStyle = color;
       ctx.beginPath();
-      for (const [a, b] of activeEdges) {
+      for (const [a, b] of edges) {
         ctx.moveTo(toScreenX(a.x), toScreenY(a.y));
         ctx.lineTo(toScreenX(b.x), toScreenY(b.y));
       }
       ctx.stroke();
+      ctx.restore();
+    });
+
+    // 2a. The respec result: connections that go (red) and that come (green)
+    if (planNodes.size > 0) {
+      ctx.save();
+      ctx.globalAlpha = highlightedNode ? 0.35 : 1;
+      ctx.lineWidth = Math.max(2.2, scale * 36);
+      for (const action of ["remove", "add"] as const) {
+        ctx.strokeStyle = HIGHLIGHT_COLORS[action].ring;
+        ctx.beginPath();
+        for (const [aId, bId] of layout.edges) {
+          const pa = planNodes.get(aId)?.action;
+          const pb = planNodes.get(bId)?.action;
+          if (pa !== action && pb !== action) continue;
+          // The other end is part of the same change or stays allocated
+          const joins = (id: string, own?: string) => own === action || (!own && selectedSet.has(id));
+          if (!joins(aId, pa) || !joins(bId, pb)) continue;
+          const a = nodeMap.get(aId);
+          const b = nodeMap.get(bId);
+          if (!a || !b) continue;
+          ctx.moveTo(toScreenX(a.x), toScreenY(a.y));
+          ctx.lineTo(toScreenX(b.x), toScreenY(b.y));
+        }
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -248,8 +313,15 @@ export default function PassiveTreeCanvas({
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
 
-      if (isSel) {
-        ctx.fillStyle = n.t === "keystone" ? "#ffdf85" : "#f0c665";
+      const set = setOfNode.get(n.id) ?? 0;
+      if (set > 0 && set !== activeWeaponSet) {
+        ctx.fillStyle = "#040406";
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = WEAPON_SET_COLORS[set];
+        ctx.stroke();
+      } else if (isSel) {
+        ctx.fillStyle = set > 0 ? WEAPON_SET_COLORS[set] : n.t === "keystone" ? "#ffdf85" : WEAPON_SET_COLORS[0];
         ctx.fill();
         ctx.lineWidth = 1.2;
         ctx.strokeStyle = "#ffffff";
@@ -277,6 +349,52 @@ export default function PassiveTreeCanvas({
         ctx.fillStyle = "rgba(120, 112, 106, 0.45)";
         ctx.fill();
       }
+    }
+
+    // 4b. The respec result: a red cross to refund, a green number to take, ringed in the weapon set's colour
+    if (planNodes.size > 0) {
+      ctx.save();
+      ctx.globalAlpha = highlightedNode ? 0.35 : 1;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const [id, { entry, action }] of planNodes) {
+        const n = nodeMap.get(id);
+        if (!n) continue;
+        const sx = toScreenX(n.x);
+        const sy = toScreenY(n.y);
+        if (sx < -20 || sx > width + 20 || sy < -20 || sy > height + 20) continue;
+        const colors = HIGHLIGHT_COLORS[action];
+        const r = Math.min(11, Math.max(6.5, scale * 130)) * (n.t === "small" ? 1 : 1.2);
+        if (entry.weapon_set > 0) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, r + 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = WEAPON_SET_COLORS[entry.weapon_set];
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fillStyle = colors.ring;
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#040406";
+        ctx.stroke();
+        if (action === "add") {
+          ctx.fillStyle = "#022c22";
+          ctx.font = `bold ${Math.round(r * 1.35)}px sans-serif`;
+          ctx.fillText(String(entry.step), sx, sy + 0.5);
+        } else {
+          const d = r * 0.45;
+          ctx.strokeStyle = "#450a0a";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(sx - d, sy - d);
+          ctx.lineTo(sx + d, sy + d);
+          ctx.moveTo(sx + d, sy - d);
+          ctx.lineTo(sx - d, sy + d);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
     }
 
     // 5. Draw live highlighted node beacon(s) (from hovering/clicking a chat node link)
@@ -348,7 +466,7 @@ export default function PassiveTreeCanvas({
       }
       ctx.restore();
     }
-  }, [layout, nodeMap, selectedSet, highlightedNode, previewPath, previewPathSet]);
+  }, [layout, nodeMap, selectedSet, setOfNode, activeWeaponSet, planNodes, highlightedNode, previewPath, previewPathSet]);
 
   const stopCameraAnimation = useCallback(() => {
     if (camAnimRef.current != null) {
@@ -422,9 +540,40 @@ export default function PassiveTreeCanvas({
     draw();
   }, [layout, nodeMap, selectedIds, draw, stopCameraAnimation]);
 
-  // Center on build when layout or selectedIds first load (unless a node is already pinned)
+  /** Show all of the respec result; false when there is none. */
+  const showPlan = useCallback(() => {
+    const canvas = canvasRef.current;
+    const nodes = Array.from(planNodes.keys()).flatMap((id) => nodeMap.get(id) ?? []);
+    if (!canvas || nodes.length === 0) return false;
+    const xs = nodes.map((n) => n.x);
+    const ys = nodes.map((n) => n.y);
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const fit = Math.min(
+      canvas.clientWidth / (right - left + 1500),
+      canvas.clientHeight / (bottom - top + 1500)
+    );
+    savedCamRef.current = null;
+    animateCameraTo((left + right) / 2, (top + bottom) / 2, Math.min(0.09, Math.max(0.015, fit)));
+    return true;
+  }, [planNodes, nodeMap, animateCameraTo]);
+
+  // A new result comes into view, and again after a pinned chat link that covered it is closed
+  const wasPinned = useRef(false);
+  const planShownRef = useRef<PassivePlan | null>(null);
   useEffect(() => {
-    if (layout && !highlightedNode) {
+    if (highlightedNode) {
+      wasPinned.current ||= Boolean(highlightedNode.pinned);
+      return;
+    }
+    const isNew = planShownRef.current !== (plan ?? null);
+    if (layout && plan && (isNew || wasPinned.current)) showPlan();
+    if (layout) planShownRef.current = plan ?? null;
+    wasPinned.current = false;
+  }, [plan, highlightedNode, layout, showPlan]);
+
+  // Center on build when layout or selectedIds first load (unless something else is shown already)
+  useEffect(() => {
+    if (layout && !highlightedNode && !plan) {
       centerOnBuild();
     }
     // Only re-center when layout or selectedIds change, not when highlightedNode clears
@@ -710,7 +859,7 @@ export default function PassiveTreeCanvas({
         <button
           onClick={() => {
             onClearHighlight?.();
-            centerOnBuild();
+            if (!showPlan()) centerOnBuild();
           }}
           className="flex h-8 w-8 items-center justify-center rounded-md border border-[#3a1e20] bg-[#160d10]/90 text-[#dfba78] transition hover:border-[#dfba78]"
           title={t("tree.center")}
@@ -725,6 +874,29 @@ export default function PassiveTreeCanvas({
           <span>{t("tree.legend_build", { count: selectedIds.length })}</span>
         ) : (
           <span>{t("tree.legend_empty")}</span>
+        )}
+        {(usedSets.length > 0 || planNodes.size > 0) && (
+          <ul className="mt-1 flex flex-wrap justify-end gap-x-3 gap-y-0.5">
+            {[
+              { label: t("respec.shared"), color: WEAPON_SET_COLORS[0] as string, mark: "" },
+              ...usedSets.map((n) => ({ label: t("respec.set", { n }), color: WEAPON_SET_COLORS[n] as string, mark: "" })),
+              ...(plan?.remove.length
+                ? [{ label: t("respec.legend_refund"), color: HIGHLIGHT_COLORS.remove.ring, mark: "×" }]
+                : []),
+              ...(plan?.add.length ? [{ label: t("respec.legend_take"), color: HIGHLIGHT_COLORS.add.ring, mark: "1" }] : []),
+            ].map(({ label, color, mark }) => (
+              <li key={label} className="flex items-center gap-1">
+                <span
+                  aria-hidden="true"
+                  className="flex h-3 w-3 items-center justify-center rounded-full text-[9px] font-bold leading-none text-black"
+                  style={{ backgroundColor: color }}
+                >
+                  {mark}
+                </span>
+                {label}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
@@ -809,6 +981,16 @@ export default function PassiveTreeCanvas({
               {hovered.node.t}
             </span>
           </div>
+          {planNodes.has(hovered.node.id) && (
+            <div
+              className="mt-1 text-[11px] font-semibold"
+              style={{ color: HIGHLIGHT_COLORS[planNodes.get(hovered.node.id)!.action].ring }}
+            >
+              {planNodes.get(hovered.node.id)!.action === "add"
+                ? `${t("respec.legend_take")} ${planNodes.get(hovered.node.id)!.entry.step}`
+                : t("respec.legend_refund")}
+            </div>
+          )}
           {hovered.node.s.length > 0 && (
             <ul className="mt-1.5 space-y-0.5 text-[11px] text-[#dfd8cf]">
               {hovered.node.s.map((st, i) => (
