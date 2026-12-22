@@ -16,6 +16,25 @@ export interface SupportSwap {
   linked: string[];
 }
 
+/** On a support gem's card: opens the window. The card itself reacts to clicks too, so the click stops here. */
+export function SupportSwapButton({ gemName, onClick }: { gemName: string; onClick: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      title={t("swap.button")}
+      aria-label={`${t("swap.button")} (${gemName})`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className="shrink-0 rounded p-1 text-[#8a7672] transition hover:bg-[#2a1719] hover:text-[#dfba78]"
+    >
+      <ArrowLeftRight className="h-3 w-3" />
+    </button>
+  );
+}
+
 interface SupportSwapModalProps {
   sessionId: string;
   swap: SupportSwap;

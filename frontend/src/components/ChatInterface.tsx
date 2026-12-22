@@ -23,7 +23,6 @@ import {
   Link2,
   Loader2,
   Maximize2,
-  MapPin,
   MessageSquare,
   Minimize2,
   Network,
@@ -47,6 +46,7 @@ import {
   MobalyticsBuild,
   ModelMode,
   ParsedPoEItem,
+  SessionDetail,
   SessionSummary,
   SourceCitation,
   OverlayComparisonResult,
@@ -80,9 +80,12 @@ import CliQuotaAlert from "./CliQuotaAlert";
 import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
 import SettingsModal from "./SettingsModal";
-import ModelBadge from "./ModelBadge";
-import SetupWizardModal, { setupNeverSeen } from "./SetupWizardModal";
-import { CliSetting, SUPPORT_URL, checkForUpdates, getAppSettings, registerAutoUpdateOnClose } from "@/lib/settings";
+import ModelBadge, { useActiveCli } from "./ModelBadge";
+import SetupButton from "./SetupButton";
+import SetupWizardModal from "./SetupWizardModal";
+import ZoneChip from "./ZoneChip";
+import { SUPPORT_URL, checkForUpdates, registerAutoUpdateOnClose } from "@/lib/settings";
+import { useSetupWindow } from "@/lib/useSetupWindow";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveRespecPanel, { PassivePlanDetails, PassivePlanSummary } from "./PassiveRespecPanel";
@@ -364,15 +367,12 @@ export default function ChatInterface() {
   const [overlayLaunching, setOverlayLaunching] = useState(false);
   const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Closing the settings goes back to the Setup window that opened them
-  const [settingsFromSetup, setSettingsFromSetup] = useState(false);
-  const [setupOpen, setSetupOpen] = useState(false);
-  useEffect(() => setSetupOpen(setupNeverSeen()), []);
+  const setup = useSetupWindow(setSettingsOpen);
   // Bumped when the Setup window adds a guide, so the build panel reads it
   const [guideVersion, setGuideVersion] = useState(0);
   const [settingsAtUsage, setSettingsAtUsage] = useState(false);
   const [updateBadge, setUpdateBadge] = useState<"update" | "restart" | null>(null);
-  const [activeCli, setActiveCli] = useState<CliSetting | null>(null);
+  const activeCli = useActiveCli(settingsOpen);
 
   useEffect(() => {
     return registerAutoUpdateOnClose();
@@ -386,11 +386,6 @@ export default function ChatInterface() {
       else if (status.state === "restart_pending") setUpdateBadge("restart");
       else setUpdateBadge(null);
     });
-    getAppSettings()
-      .then((s) => {
-        if (!cancelled) setActiveCli(s.cli);
-      })
-      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -632,30 +627,34 @@ export default function ChatInterface() {
       .catch(() => {});
   }, []);
 
+  /** Makes a chat the open one. The build on screen stays as it is. */
+  const showChat = (chat: SessionDetail, envKey: string, envTitle: string) => {
+    setActiveSessionId(chat.id);
+    setActiveEnvKey(envKey);
+    setActiveEnvTitle(envTitle);
+    setActiveTitle(chat.title);
+    setActiveMemory(chat.character_memory || EMPTY_MEMORY);
+    setMessages((chat.messages || []).map(toUIMessage));
+  };
+
+  const showChatWithBuild = (chat: SessionDetail, envKey: string, envTitle: string) => {
+    showChat(chat, envKey, envTitle);
+    setLoadedBuild(chat.loaded_build || null);
+    setBuildStageOpen(Boolean(chat.loaded_build));
+    setMobaUrl(chat.loaded_build?.url || "");
+    setActiveVariantIdx(0);
+    setAttachedElements([]);
+    setAttachedImages([]);
+    setImageNotice(null);
+    setVisibleCount(MESSAGE_WINDOW_SIZE);
+  };
+
   const loadSession = async (sid: string) => {
     if (isStreaming) detachStream();
     try {
       const detail = await getSession(sid);
-      setActiveSessionId(detail.id);
-      setActiveEnvKey(detail.env_key || "general");
-      setActiveEnvTitle(
-        detail.env_title && detail.env_title !== "Genel / Serbest"
-          ? detail.env_title
-          : "General"
-      );
-      setActiveTitle(detail.title);
-      setActiveMemory(detail.character_memory || EMPTY_MEMORY);
-      setLoadedBuild(detail.loaded_build || null);
-      setBuildStageOpen(Boolean(detail.loaded_build));
-      setMobaUrl(detail.loaded_build?.url || "");
-      setActiveVariantIdx(0);
-      setAttachedElements([]);
-      setAttachedImages([]);
-      setImageNotice(null);
-      setMessages(
-        (detail.messages || []).map(toUIMessage)
-      );
-      setVisibleCount(MESSAGE_WINDOW_SIZE);
+      const envTitle = detail.env_title === "Genel / Serbest" ? "" : detail.env_title;
+      showChatWithBuild(detail, detail.env_key || "general", envTitle || "General");
     } catch {
       // Yoksay
     }
@@ -674,20 +673,7 @@ export default function ChatInterface() {
         envTitle
       );
       setSessions((prev) => [created, ...prev]);
-      setActiveSessionId(created.id);
-      setActiveEnvKey(created.env_key || envKey);
-      setActiveEnvTitle(created.env_title || envTitle);
-      setActiveTitle(created.title);
-      setActiveMemory(created.character_memory || EMPTY_MEMORY);
-      setLoadedBuild(created.loaded_build || null);
-      setBuildStageOpen(Boolean(created.loaded_build));
-      setMobaUrl(created.loaded_build?.url || "");
-      setActiveVariantIdx(0);
-      setAttachedElements([]);
-      setAttachedImages([]);
-      setImageNotice(null);
-      setMessages([]);
-      setVisibleCount(MESSAGE_WINDOW_SIZE);
+      showChatWithBuild(created, created.env_key || envKey, created.env_title || envTitle);
       setInput("");
     } catch {
       setActiveSessionId(null);
@@ -789,15 +775,10 @@ export default function ChatInterface() {
     setActiveVariantIdx(0);
     setWorkspaceTab("equipment");
     setAttachedElements([]);
-    if (!parsed.session) return;
-    const s = parsed.session;
-    setActiveSessionId(s.id);
-    setActiveEnvKey(s.env_key || parsed.url);
-    setActiveEnvTitle(s.env_title || parsed.title);
-    setActiveTitle(s.title);
-    setActiveMemory(s.character_memory || EMPTY_MEMORY);
-    setMessages((s.messages || []).map(toUIMessage));
-    setSessions((prev) => [s, ...prev.filter((item) => item.id !== s.id)]);
+    const chat = parsed.session;
+    if (!chat) return;
+    showChat(chat, chat.env_key || parsed.url, chat.env_title || parsed.title);
+    setSessions((prev) => [chat, ...prev.filter((item) => item.id !== chat.id)]);
   };
 
   const handleSyncLocalPoB = async () => {
@@ -1267,32 +1248,7 @@ export default function ChatInterface() {
     setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${rawItemText}` : rawItemText));
   };
 
-  const loadedBuildLevel = Number.parseInt(String(loadedBuild?.level || ""), 10) || 0;
-  const clientLevelIsStale = Boolean(
-    clientLog?.character_level && loadedBuildLevel && clientLog.character_level < loadedBuildLevel
-  );
-  const zoneChip = clientLog?.zone ? (
-    <span
-      className="inline-flex min-w-0 items-center gap-1 rounded border border-[#321e20] bg-[#190e10] px-2 py-1 text-[11px] text-[#d6c9bf]"
-      title={
-        t("zone.tip") +
-        (clientLog.character_name ? `\n${t("common.character")}: ${clientLog.character_name}` : "") +
-        (clientLevelIsStale
-          ? `\n${t("setup.log_stale", { log: clientLog.character_level ?? "?", build: loadedBuildLevel })}`
-          : "")
-      }
-    >
-      <MapPin className="h-3 w-3 shrink-0 text-[#dfba78]" />
-      <span className="max-w-[160px] truncate">{clientLog.zone}</span>
-      {clientLog.area_level ? <span className="text-[#dfba78]">L{clientLog.area_level}</span> : null}
-      {clientLog.character_level && !clientLevelIsStale ? (
-        <span className="shrink-0 text-[#9c8985]">· Lv {clientLog.character_level}</span>
-      ) : loadedBuildLevel ? (
-        <span className="shrink-0 text-[#9c8985]">· Lv {loadedBuildLevel}</span>
-      ) : null}
-    </span>
-  ) : null;
-
+  const zoneChip = <ZoneChip log={clientLog} build={loadedBuild} />;
   const treeClass = loadedBuild?.class_name || activeMemory.class_name || "";
   const treeAscendancy = loadedBuild?.ascendancy || activeMemory.ascendancy || "";
   const modelBadge = activeCli && <ModelBadge cli={activeCli} mode={mode} onClick={() => setSettingsOpen(true)} />;
@@ -1643,16 +1599,7 @@ export default function ChatInterface() {
                 <span className="hidden [@container(min-width:1060px)]:inline">{t("nav.build_memory")}</span>
               </button>
 
-              <button
-                onClick={() => setSetupOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#5c4527]/70 bg-[#18110a] px-2.5 py-1.5 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
-                title={t("nav.setup_tip")}
-                aria-label={t("nav.setup")}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span className="hidden [@container(min-width:1060px)]:inline">{t("nav.setup")}</span>
-              </button>
-
+              <SetupButton place="topBar" onClick={setup.show} />
               {modelBadge}
 
               <button
@@ -2213,15 +2160,7 @@ export default function ChatInterface() {
                     <Heart className="h-3.5 w-3.5 shrink-0 text-[#dfba78]" />
                     <span>{t("common.support")}</span>
                   </a>
-                  <button
-                    onClick={() => setSetupOpen(true)}
-                    className="inline-flex items-center gap-1 rounded border border-[#5c4527]/70 bg-[#18110a] px-2 py-1 text-xs font-medium text-[#dfba78] transition hover:border-[#c89b54]"
-                    title={t("nav.setup_tip")}
-                    aria-label={t("nav.setup")}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span className="hidden lg:inline">{t("nav.setup")}</span>
-                  </button>
+                  <SetupButton place="chatBar" onClick={setup.show} />
                   {modelBadge}
                   <button
                     onClick={() => setSettingsOpen(true)}
@@ -2803,27 +2742,22 @@ export default function ChatInterface() {
       <SettingsModal
         isOpen={settingsOpen}
         showUsage={settingsAtUsage}
-        fromSetup={settingsFromSetup}
+        fromSetup={setup.openedSettings}
         onClose={() => {
           setSettingsOpen(false);
           setSettingsAtUsage(false);
-          setSettingsFromSetup(false);
-          if (settingsFromSetup) setSetupOpen(true);
+          setup.settingsClosed();
         }}
       />
 
-      {setupOpen && (
+      {setup.open && (
         <SetupWizardModal
           sessionId={activeSessionId}
-          onClose={() => setSetupOpen(false)}
+          onClose={setup.close}
           onBuildLoaded={showImportedBuild}
           onGuideAdded={() => setGuideVersion((n) => n + 1)}
           onImport={loadBuildFrom}
-          onOpenSettings={() => {
-            setSetupOpen(false);
-            setSettingsFromSetup(true);
-            setSettingsOpen(true);
-          }}
+          onOpenSettings={setup.goToSettings}
           onStartFreshChat={() => handleNewSessionInEnv(activeEnvKey, activeEnvTitle)}
         />
       )}

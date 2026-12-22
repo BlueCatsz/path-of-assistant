@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { statLabel } from "@/lib/translate";
@@ -18,6 +19,20 @@ const RESISTANCES = [
   ["lightning", "Lightning"],
   ["chaos", "Chaos"],
 ] as const;
+
+const SHOWN_MS = 30_000;
+
+/** True for a while after each new comparison (`seq` counts them): then the bar shows the zone again. */
+export function useFreshResult(seq: number): boolean {
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (!seq) return;
+    setFresh(true);
+    const timer = window.setTimeout(() => setFresh(false), SHOWN_MS);
+    return () => window.clearTimeout(timer);
+  }, [seq]);
+  return fresh;
+}
 
 /** One decimal below 10, none above: the line is short */
 const signed = (n: number, unit = "") =>
