@@ -1048,3 +1048,38 @@ def test_res_warnings_listing_text_and_the_live_search_switch(monkeypatch):
         live_upgrades.find_best_live_upgrades("<PathOfBuilding2/>", total_budget=22, currency="divine")
     )
     assert gated["error"] == "price_check_disabled"
+
+
+@pytest.mark.parametrize("command, function, expected", [
+    (["pob-upgrades", "--limit", "2", "--max-price", "5", "--currency", "divine"], "upgrades_with_links",
+     {"slot": None, "limit": 2, "max_price": 5.0, "currency": "divine"}),
+    (["pob-find-best", "--total-budget", "22", "--slot", "leftRing", "--require-stat", "+45 to Spirit"], "find_best_live_upgrades",
+     {"total_budget": 22.0, "currency": "divine", "slot": "leftRing", "required_stats": ["+45 to Spirit"], "auto_constraints": True}),
+    (["pob-trade-query", "--slot", "Belt", "--include-offline", "--no-auto-constraints"], "generate_pob_trade_link",
+     {"instant_buyout_only": False, "required_stats": None, "auto_constraints": False}),
+])
+def test_the_command_line_passes_its_options_on(monkeypatch, capsys, command, function, expected):
+    from scripts import poe2_tool
+
+    asked = {}
+
+    async def answer(xml, *_slot, **options):
+        asked.update(options, xml=xml)
+        return {"ok": True, "query": {"many": "filters"}} if function == "generate_pob_trade_link" else {"ok": True}
+
+    monkeypatch.setattr(poe2_tool, "stored_build_xml", lambda _id: ("<x/>", None))
+    monkeypatch.setattr(poe2_tool, function, answer)
+    monkeypatch.setattr(poe2_tool.pob_engine, "shutdown", lambda: None)
+    monkeypatch.setattr("sys.argv", ["poe2_tool.py", command[0], "--id", "b", *command[1:]])
+    poe2_tool.main()
+    assert json.loads(capsys.readouterr().out) == {"ok": True}
+    assert asked["xml"] == "<x/>" and {key: asked[key] for key in expected} == expected
+
+
+def test_the_command_line_names_an_unknown_build(monkeypatch, capsys):
+    from scripts import poe2_tool
+
+    monkeypatch.setattr(poe2_tool.pob_engine, "shutdown", lambda: None)
+    monkeypatch.setattr("sys.argv", ["poe2_tool.py", "pob-trade-query", "--id", "0" * 40, "--slot", "Belt"])
+    poe2_tool.main()
+    assert json.loads(capsys.readouterr().out).get("error")
