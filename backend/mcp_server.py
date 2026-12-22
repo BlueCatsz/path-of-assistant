@@ -47,7 +47,9 @@ from app.pob_parser import (
     import_local_pob2_xml,
     import_pob2_build,
 )
+from app.passive_respec import MAX_POINTS
 from app.tools.equip_compared import equip_last_compared
+from app.tools.passive_respec_tool import respec_for_build
 from app.tools.trade import EQUIPMENT_FILTERS, build_trade_search_link
 from app.tools.trade_price import price_check
 from app.tools.wiki import (
@@ -753,6 +755,41 @@ def poe2_pob_build_section(
     if "error" in out and "sections" not in out:
         out["error"] = "No stored PoB2 build with that id. Import it first and pass the `pob_xml_path` of the result."
     return out
+
+
+@mcp.tool(
+    title="Find Passive Respec or Next Passive Points",
+    description=(
+        "Find which passives a build should take next, or refund and replace, by letting the installed Path of Building 2 calculate each change.\n"
+        "Use when: the user asks where to put their next passive points, which passives can be refunded, or how to respec. "
+        "Call `poe2_import_pob` or `poe2_import_local_pob` first and pass its `pob_xml_path`.\n"
+        "Behavior: Read-only, offline; needs Path of Building 2 on this PC and can take around 20 seconds. Returns `remove` and `add` "
+        "(in the order to do them, `weapon_set` 0 = shared), `before`/`after` DPS and EHP, `changes` (other stats) and `summary`, or "
+        "`ok: false` with `message`. It is the best result found, not a proven optimum: say so, call it 'no DPS/EHP loss' and never "
+        "'free', and name what gets lower. `no_effect` marks refunds PoB2 cannot see, often a condition that is off in its Config."
+    ),
+    annotations=_OFFLINE_READONLY,
+)
+@_reports_errors
+async def poe2_passive_respec(
+    build: Annotated[
+        str, Field(min_length=1, description="The `pob_xml_path` an import tool returned, or just its 40-character file name.")
+    ],
+    goal: Annotated[
+        Literal["no_loss", "dps", "ehp"],
+        Field(description="no_loss: neither DPS nor EHP may fall. dps / ehp: raise that one; the other may fall by up to 2%."),
+    ] = "no_loss",
+    points: Annotated[int, Field(ge=1, le=MAX_POINTS, description="New points to spend, or passives to refund at most.")] = 5,
+    mode: Annotated[
+        Literal["next", "respec"], Field(description="next: spend new points only. respec: refund passives and spend their points again.")
+    ] = "respec",
+    weapon_set: Annotated[
+        int | None,
+        Field(ge=0, le=3, description="0: shared passives only; 1-3: that weapon set's only (the one PoB2 has active). Omit normally."),
+    ] = None,
+) -> dict[str, Any]:
+    options = {"goal": goal, "points": points, "mode": mode, "weapon_set": weapon_set}
+    return await asyncio.to_thread(respec_for_build, build, options)
 
 
 @mcp.tool(

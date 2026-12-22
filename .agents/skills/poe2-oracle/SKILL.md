@@ -63,6 +63,8 @@ Run from the `backend/` directory using the project's virtual environment Python
 - **Raw PoB2 file of a loaded build**, part by part (the id is the "PoB2 build id" in the build context):
   ```bash
   python scripts/poe2_tool.py pob-build --id <build id> --section Items
+  # Next passive points / respec measured by the installed PoB2 (--goal no_loss|dps|ehp, --mode next|respec)
+  python scripts/poe2_tool.py passive-respec --build <build id> --goal dps --points 5 --mode next
   ```
 
 ### Official `pathofexile.com/trade2` Search Links

@@ -176,7 +176,7 @@ Or follow [`SETUP.md`](SETUP.md) manually (Windows, macOS, Linux) or [`mcp-setup
       Works with <code>agy</code> (free Google account), <code>codex</code>, <code>opencode</code> (free or <a href="LOCAL-AI-GUIDE.md">100% local Ollama</a>), <code>cursor</code>, <code>copilot</code>, <code>qwen</code>, <code>amp</code>, <code>goose</code>, and <code>claude</code>. Switch main/fallback CLIs &amp; models anytime in <strong>Settings</strong>.
     </td>
     <td width="50%" valign="top">
-      <strong>Standalone MCP Server (17 Tools)</strong><br />
+      <strong>Standalone MCP Server (18 Tools)</strong><br />
       Run <code>backend/mcp_server.py</code> over <code>stdio</code> inside Antigravity, Claude Desktop/Code, Cursor, or Codex (<a href="mcp-setup.md"><code>mcp-setup.md</code></a>). Visual workspace panels remain exclusive to the full Hybrid Workspace.
     </td>
   </tr>
@@ -244,6 +244,7 @@ path-of-assistant/
 │   │   ├── passive_tree.py       # PoE 2 v1.0 Passive Tree BFS & stat engine (5,422 nodes)
 │   │   ├── item_parser.py        # Deterministic Ctrl+C PoE 2 item DPS, rune & resistance parser
 │   │   ├── item_compare.py       # Overlay & workspace item comparison against equipped PoB2 gear
+│   │   ├── passive_respec.py     # PoB2-measured next passive points & respec
 │   │   ├── item_ratings.py       # Equipped gear mod-tier & PoB2 removal audit ratings
 │   │   ├── item_upgrades.py      # PoB2-tested best upgrade mods per slot + trade links
 │   │   ├── build_guide.py        # .build & Mobalytics .zip build guide checklist parser
@@ -257,7 +258,7 @@ path-of-assistant/
 │   │   ├── sessions.py           # SQLite Build Environments & persistent chat memory
 │   │   └── tools/                # poe2wiki.net MediaWiki/Cargo, trade2 links & opt-in price check
 │   ├── data/tree.json            # PoE 2 v1.0 Passive Skill Tree (5,422 nodes)
-│   ├── mcp_server.py             # Standalone MCP stdio server (17 PoE 2 tools)
+│   ├── mcp_server.py             # Standalone MCP stdio server (18 PoE 2 tools)
 │   ├── scripts/                  # poe2_tool.py CLI & data refresh scripts
 │   └── tests/                    # Pytest test suite (640+ tests)
 ├── frontend/                     # Next.js + Tailwind visual workspace & overlay UI

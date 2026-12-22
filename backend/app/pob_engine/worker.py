@@ -8,6 +8,7 @@ answers JSON-line requests on stdin:
     {"op": "load", "xml": "<PathOfBuilding2>...</PathOfBuilding2>"}
     {"op": "compare", "item": "Item Class: Bows\\n..."}
     {"op": "equip", "item": "Item Class: Bows\\n...", "slot": "Weapon 1"}
+    {"op": "try_tree", "variants": [{"add": [{"id": 1, "mode": 0}], "remove": [2]}]}
 
 Every request gets exactly one JSON line back on stdout.
 """
@@ -24,6 +25,8 @@ from pathlib import Path
 
 HEADLESS_LUA = Path(__file__).resolve().parent / "headless.lua"
 LUA_GLOBALSINDEX = -10002
+# Passive respec: these take the whole request as their JSON argument
+_TREE_FUNCTIONS = {"tree_state": "poa_tree_state", "try_tree": "poa_try_tree", "tree_apply": "poa_tree_apply"}
 
 _POSIX_LUAJIT_PATHS = (
     "/usr/lib/x86_64-linux-gnu/libluajit-5.1.so.2",
@@ -217,6 +220,9 @@ def main() -> int:
                 _reply(json.loads(lua.call("poa_try_mods", arg)))
             elif op == "trade_weights":
                 _reply(json.loads(lua.call("poa_trade_weights", json.dumps(req.get("params") or {}))))
+            elif op in _TREE_FUNCTIONS:
+                arg = json.dumps({k: v for k, v in req.items() if k != "op"})
+                _reply(json.loads(lua.call(_TREE_FUNCTIONS[op], arg)))
             else:
                 _reply({"ok": False, "error": f"unknown op: {op}"})
         except Exception as exc:  # noqa: BLE001 - one bad request must not kill the worker

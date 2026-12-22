@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   BookmarkCheck,
@@ -44,7 +44,9 @@ import {
   OverlayComparisonResult,
   OverlayLocalChangeResponse,
   SourcesMode,
+  PassivePlan,
   StoredMessage,
+  TreeLayoutData,
   askAboutComparison,
   createSession,
   deleteSession,
@@ -72,9 +74,18 @@ import SettingsModal from "./SettingsModal";
 import { SUPPORT_URL, checkForUpdates, registerAutoUpdateOnClose } from "@/lib/settings";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
+import PassiveRespecPanel, { PassivePlanDetails, PassivePlanSummary } from "./PassiveRespecPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
 import SkillsGrid from "./SkillsGrid";
 import { resourceWarnings } from "@/lib/resourceWarnings";
+import {
+  type PassiveNodeHighlight,
+  buildPassiveNodeLookup,
+  computeDistancesFromAllocated,
+  getCachedPassiveTreeLayout,
+  loadPassiveTreeLayout,
+} from "@/lib/passiveTreeLookup";
+import { usePassiveRespec } from "@/lib/usePassiveRespec";
 import { useI18n } from "@/lib/i18n";
 
 interface UIMessage {
@@ -86,6 +97,7 @@ interface UIMessage {
   statuses?: string[];
   sources?: SourceCitation[];
   comparisons?: ChatComparison[];
+  passivePlan?: PassivePlan | null;
   isStreaming?: boolean;
   error?: string;
 }
@@ -97,6 +109,7 @@ function toUIMessage(m: StoredMessage): UIMessage {
     content: m.content,
     sources: m.sources || [],
     comparisons: m.comparisons || [],
+    passivePlan: m.passive_plan,
     statuses: m.statuses || [],
   };
 }
@@ -306,11 +319,12 @@ interface EnvGroup {
 // makes the whole app jank. Only render the most recent window, and grow
 // it as the user scrolls up toward older history.
 const MESSAGE_WINDOW_SIZE = 60;
+const NO_PASSIVES: string[] = [];
 const MAX_ATTACHED_IMAGES = 4;
 const MAX_IMAGE_DATA_URL_CHARS = 12_000_000;
 
 export default function ChatInterface() {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [activeEnvKey, setActiveEnvKey] = useState("general");
@@ -351,6 +365,10 @@ export default function ChatInterface() {
   const [loadedBuild, setLoadedBuild] = useState<MobalyticsBuild | null>(null);
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("equipment");
+  const [loadedLayout, setLoadedLayout] = useState<{ key: string; data: TreeLayoutData } | null>(null);
+  const [hoveredPassive, setHoveredPassive] = useState<PassiveNodeHighlight | null>(null);
+  const passiveRespec = usePassiveRespec(activeSessionId);
+  const [pinnedPassive, setPinnedPassive] = useState<PassiveNodeHighlight | null>(null);
 
   // Resizable Right Chat Panel State (clamped so Build Stage never collapses)
   const [chatWidth, setChatWidth] = useState(DEFAULT_CHAT_WIDTH);
@@ -1046,6 +1064,9 @@ export default function ChatInterface() {
               if (event.type === "comparisons") {
                 return { ...msg, comparisons: event.comparisons };
               }
+              if (event.type === "passive_plan") {
+                return { ...msg, passivePlan: event.plan };
+              }
               if (event.type === "citations") {
                 return { ...msg, sources: event.sources };
               }
@@ -1232,6 +1253,99 @@ export default function ChatInterface() {
   const activeVariant =
     loadedBuild?.variants?.[activeVariantIdx] || loadedBuild?.variants?.[0] || null;
   const isWideChat = chatWidth >= Math.min(540, computeMaxChatWidth(sidebarOpen) - 20);
+
+  const treeKey = `${treeClass}:${treeAscendancy}:${lang}`;
+  useEffect(() => {
+    const cached = getCachedPassiveTreeLayout(treeClass, treeAscendancy, lang);
+    if (cached) {
+      setLoadedLayout({ key: treeKey, data: cached });
+      return;
+    }
+    let cancelled = false;
+    loadPassiveTreeLayout(treeClass, treeAscendancy, lang)
+      .then((data) => {
+        if (!cancelled) setLoadedLayout({ key: treeKey, data });
+      })
+      .catch(() => {
+        // Non-fatal: PassiveTreeCanvas retries if the user opens the tree tab.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [treeClass, treeAscendancy, lang, treeKey]);
+  // Never the tree of the class or language shown before
+  const treeLayout = loadedLayout?.key === treeKey ? loadedLayout.data : null;
+
+  const passiveLookup = useMemo(
+    () => (treeLayout ? buildPassiveNodeLookup(treeLayout) : null),
+    [treeLayout]
+  );
+
+  const selectedPassiveIds = activeVariant?.passives?.selected_ids ?? NO_PASSIVES;
+  const allocatedNodeIdSet = useMemo(
+    () => new Set(selectedPassiveIds),
+    [selectedPassiveIds]
+  );
+
+  const allocatedDistances = useMemo(
+    () =>
+      passiveLookup && allocatedNodeIdSet.size > 0
+        ? computeDistancesFromAllocated(passiveLookup.adj, allocatedNodeIdSet)
+        : undefined,
+    [passiveLookup, allocatedNodeIdSet]
+  );
+
+  const handleHoverPassiveNode = useCallback((hl: PassiveNodeHighlight | null) => {
+    setHoveredPassive(hl);
+  }, []);
+
+  const handleClickPassiveNode = useCallback((hl: PassiveNodeHighlight) => {
+    setPinnedPassive((prev) =>
+      prev?.node.id === hl.node.id ? null : { ...hl, pinned: true }
+    );
+    setHoveredPassive(null);
+    setBuildStageOpen(true);
+    setWorkspaceTab("tree");
+  }, []);
+
+  const handleClearPassiveHighlight = useCallback(() => {
+    setPinnedPassive(null);
+    setHoveredPassive(null);
+  }, []);
+
+  // A highlight belongs to the chat and the build it was made for
+  useEffect(() => {
+    handleClearPassiveHighlight();
+  }, [activeSessionId, treeKey, activeVariantIdx, handleClearPassiveHighlight]);
+
+  // Esc closes one thing at a time, what lies on top first: the picture, the pinned link, the respec result
+  const { plan: passivePlan, dismiss: dismissPassivePlan, show: showPassivePlan } = passiveRespec;
+  const planCanBeClosed = Boolean(passivePlan) && buildStageOpen && workspaceTab === "tree";
+  useEffect(() => {
+    if (lightboxImage || (!pinnedPassive && !planCanBeClosed)) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (pinnedPassive) handleClearPassiveHighlight();
+      else if (!(e.target as Element | null)?.closest?.("input, textarea, select")) dismissPassivePlan();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxImage, pinnedPassive, planCanBeClosed, handleClearPassiveHighlight, dismissPassivePlan]);
+
+  const showPlanOnTree = useCallback(
+    (plan: PassivePlan) => {
+      handleClearPassiveHighlight();
+      showPassivePlan(plan);
+      setBuildStageOpen(true);
+      setWorkspaceTab("tree");
+    },
+    [handleClearPassiveHighlight, showPassivePlan]
+  );
+
+  const loadedBuildId = /([0-9a-f]{40})\.xml$/.exec(loadedBuild?.pob_xml_path ?? "")?.[1];
+  const planIsStale = Boolean(passivePlan?.build_id) && passivePlan?.build_id !== loadedBuildId;
+
+  const activePassiveHighlight = hoveredPassive ?? pinnedPassive;
 
   return (
     <div className="vaal-bg flex h-screen overflow-hidden">
@@ -1553,13 +1667,25 @@ export default function ChatInterface() {
           <div className="flex-1 overflow-y-auto px-4 py-2">
             {workspaceTab === "tree" ? (
               <div className="space-y-3">
+                <PassiveRespecPanel
+                  respec={passiveRespec}
+                  activeWeaponSet={activeVariant?.passives?.active_weapon_set || 1}
+                  stale={planIsStale}
+                />
                 <PassiveTreeCanvas
-                  key={`${treeClass}:${treeAscendancy}`}
+                  key={treeKey}
                   characterClass={treeClass}
                   ascendancy={treeAscendancy}
-                  selectedIds={activeVariant?.passives?.selected_ids || []}
+                  selectedIds={selectedPassiveIds}
                   onSelectElement={attachElement}
+                  layoutData={treeLayout}
+                  highlightedNode={activePassiveHighlight}
+                  onClearHighlight={handleClearPassiveHighlight}
+                  weaponSetNodes={activeVariant?.passives?.weapon_set_nodes}
+                  activeWeaponSet={activeVariant?.passives?.active_weapon_set || 1}
+                  plan={passivePlan}
                 />
+                {passivePlan && <PassivePlanDetails plan={passivePlan} />}
                 <div className="flex justify-center pb-2 pt-1">
                   <a
                     href={SUPPORT_URL}
@@ -2200,13 +2326,26 @@ export default function ChatInterface() {
                       ))}
 
                       {msg.content ? (
-                        <MarkdownRenderer content={msg.content} />
+                        <MarkdownRenderer
+                          content={msg.content}
+                          passiveLookup={passiveLookup}
+                          allocatedNodeIds={allocatedNodeIdSet}
+                          allocatedDistances={allocatedDistances}
+                          pinnedPassiveNodeId={pinnedPassive?.node.id ?? null}
+                          isTreeTabOpen={buildStageOpen && workspaceTab === "tree"}
+                          onHoverPassiveNode={handleHoverPassiveNode}
+                          onClickPassiveNode={handleClickPassiveNode}
+                        />
                       ) : msg.isStreaming ? (
                         <div className="flex items-center gap-2 text-xs text-[#9e8c88]">
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e05252]" />
                           <span>{t("chat.analyzing")}</span>
                         </div>
                       ) : null}
+
+                      {msg.passivePlan && (
+                        <PassivePlanSummary plan={msg.passivePlan} onShow={showPlanOnTree} />
+                      )}
 
                       {msg.error && (
                         <div className="mt-2.5 space-y-2 rounded-md border border-[#8f2929]/70 bg-[#220c0e] px-3.5 py-3 text-xs text-[#f3d4d4]">
