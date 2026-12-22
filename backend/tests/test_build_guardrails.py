@@ -181,7 +181,7 @@ def test_agent_injects_guardrails_and_updates_context_hash():
     assert "### Build Guardrails & Guide Drift" in tight
 
 
-def test_guardrails_api_endpoint(monkeypatch, tmp_path):
+def test_setup_window_counts_the_guardrails_of_the_open_session(monkeypatch, tmp_path):
     store = SessionStore(tmp_path / "guardrails.db")
     monkeypatch.setattr(main_mod, "session_store", store)
     client = TestClient(main_mod.app)
@@ -195,13 +195,12 @@ def test_guardrails_api_endpoint(monkeypatch, tmp_path):
     session = store.get_session(sid, include_messages=False)
     store.set_guide(session, _sample_guide())
 
-    resp = client.get("/api/build-guide/guardrails", params={"session_id": sid})
-    assert resp.status_code == 200
-    data = resp.json()
+    data = evaluate_build_guardrails(build, store.get_guide(session))
     assert data["has_checks"] is True
     assert any(w["category"] == "resistances" and "60%" in w["message"] for w in data["warnings"])
     assert any(w["category"] == "uniques" for w in data["warnings"])
-    assert client.get("/api/build-guide/guardrails", params={"session_id": "missing"}).status_code == 404
+    status = client.get("/api/setup/status", params={"session_id": sid}).json()
+    assert status["session"]["guardrails_count"] == len(data["warnings"])
 
 
 def test_chaos_inoculation_suppresses_negative_chaos_res_warning():

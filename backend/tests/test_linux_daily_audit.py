@@ -9,8 +9,7 @@ from typing import Any
 
 import pytest
 
-from app import debug_trace, live_upgrades, local_llm
-from app.economy_cache import EconomyCache, economy_cache, log_price_mismatch
+from app import debug_trace, live_listings, live_upgrades, local_llm, pob_trade_query
 from app.tools import trade, trade_price
 
 from tests.test_local_llm import _FakeAsyncClient, _FakeStreamResponse
@@ -100,49 +99,11 @@ def test_debug_trace_clip_tolerates_non_json_values():
     assert "/tmp/a.xml" in rec["output_preview"]
 
 
-# --------------------------------------------------------------------------- economy cache
-
-
-def test_mismatch_log_without_path_respects_debug_trace_opt_in(monkeypatch, tmp_path):
-    monkeypatch.setenv("POA_DEBUG_TURNS", "1")
-    trace_file = tmp_path / "debug_turns.jsonl"
-    monkeypatch.setattr(debug_trace, "TRACE_LOG_PATH", trace_file)
-
-    monkeypatch.setattr(debug_trace, "is_enabled", lambda: False)
-    assert log_price_mismatch(item_name="U", local_div=1.0, live_div=10.0) is False
-    assert not trace_file.exists()
-
-    monkeypatch.setattr(debug_trace, "is_enabled", lambda: True)
-    assert log_price_mismatch(item_name="U", local_div=1.0, live_div=10.0) is True
-    payload = json.loads(trace_file.read_text(encoding="utf-8").splitlines()[0])
-    assert payload["event"] == "LOCAL_VS_LIVE_MISMATCH"
-    assert "ts" in payload
-
-
-def test_corrupt_economy_cache_file_does_not_crash(tmp_path):
-    bad = tmp_path / "economy_cache.json"
-    bad.write_text(json.dumps({"entries": [{"name": "X", "div_value": 1}], "chaos_per_div": "oops"}), encoding="utf-8")
-    ec = EconomyCache(cache_path=bad)
-    assert ec.lookup("X") is None
-    assert ec.status()["entries"] == 0
-
-
-def test_economy_cache_converts_between_currencies(tmp_path):
-    f = tmp_path / "economy_cache.json"
-    f.write_text(json.dumps({"updated_at": 1, "chaos_per_div": 100.0, "exalted_per_div": 400.0, "entries": []}), encoding="utf-8")
-    ec = EconomyCache(cache_path=f)
-    assert ec.convert(200, "exalted", "divine") == 0.5
-    assert ec.convert(1, "divine", "exalted") == 400.0
-    assert ec.convert(3, "div", "divine") == 3.0
-    assert ec.convert(5, "mirror", "divine") is None
-    assert ec.to_divine(float("nan"), "divine") is None
-
-
 # --------------------------------------------------------------------------- live upgrades
 
 
 def test_parse_stat_weights_list_drops_zero_and_invalid_weights():
-    out = live_upgrades.parse_stat_weights(
+    out = pob_trade_query.parse_stat_weights(
         [
             {"stat": "dps", "weightMult": 1},
             {"stat": "ehp", "weightMult": 0},
@@ -156,13 +117,13 @@ def test_parse_stat_weights_list_drops_zero_and_invalid_weights():
         {"stat": "Mana", "weightMult": 1.0},
         {"stat": "Spirit", "weightMult": 1.0},
     ]
-    assert live_upgrades.parse_stat_weights("TotalDPS:inf,TotalEHP:0.5") == [{"stat": "TotalEHP", "weightMult": 0.5}]
+    assert pob_trade_query.parse_stat_weights("TotalDPS:inf,TotalEHP:0.5") == [{"stat": "TotalEHP", "weightMult": 0.5}]
 
 
 def test_resolve_pob_slot_offhand_aliases():
-    assert live_upgrades.resolve_pob_slot("weapon 2") == "Weapon 2"
-    assert live_upgrades.resolve_pob_slot("Off Hand") == "Weapon 2"
-    assert live_upgrades.resolve_pob_slot("shield") == "Weapon 2"
+    assert pob_trade_query.resolve_pob_slot("weapon 2") == "Weapon 2"
+    assert pob_trade_query.resolve_pob_slot("Off Hand") == "Weapon 2"
+    assert pob_trade_query.resolve_pob_slot("shield") == "Weapon 2"
 
 
 def _patch_find_best(monkeypatch, listings: list[dict[str, Any]], compare):
@@ -209,8 +170,12 @@ def test_find_best_ranks_listings_priced_in_other_currencies(monkeypatch):
         return {"base": base, "slots": [{"slot": "Ring 1", "stats": {**base, "CombinedDPS": 11000}}]}
 
     _patch_find_best(monkeypatch, listings, compare)
-    monkeypatch.setattr(economy_cache, "league", "Standard")
-    monkeypatch.setattr(economy_cache, "convert", lambda amt, frm, to: amt / 400.0 if frm == "exalted" else None)
+
+    async def loaded(_league):
+        return True
+
+    monkeypatch.setattr(live_upgrades.exchange_rates, "load", loaded)
+    monkeypatch.setattr(live_upgrades.exchange_rates, "_per_divine", {"divine": 1.0, "exalted": 400.0})
     res = asyncio.run(live_upgrades.find_best_live_upgrades("<x/>", total_budget=20, slot="Ring 1"))
     # 100 ex == 0.25 div for the same gain beats 4 div; before, the ex listing had no value score at all.
     assert res["winner"]["name"] == "ExPriced Gold Ring"
@@ -240,28 +205,6 @@ def test_find_best_rejects_invalid_budget(monkeypatch, bad):
 
 
 # --------------------------------------------------------------------------- weighted trade links / VRAM status
-
-
-def test_weighted_trade_query_skips_zero_weights_and_keeps_negative():
-    from tests.test_live_upgrades import _fake_stats_data
-
-    data = {"stats": _fake_stats_data(), "leagues": [{"id": "Standard", "text": "Standard"}], "items": []}
-    spec = {
-        "stat_mode": "weight",
-        "stats": [
-            {"text": "+#% total to Lightning Resistance", "weight": 0},
-            {"text": "+#% total to Fire Resistance", "weight": -2},
-        ],
-    }
-    link = trade.build_trade_query(spec, data)
-    weights = {
-        f["id"]: f["value"]["weight"]
-        for g in link["query"]["query"]["stats"]
-        if g.get("type") == "weight"
-        for f in g["filters"]
-    }
-    assert "pseudo.pseudo_total_lightning_resistance" not in weights
-    assert weights.get("pseudo.pseudo_total_fire_resistance") == -2.0
 
 
 def test_local_llm_status_tolerates_malformed_sizes(monkeypatch):

@@ -57,11 +57,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import pob_parser
-from app.item_upgrades import find_upgrades
+from app.live_upgrades import find_best_live_upgrades
 from app.passive_tree import get_passive_tree
-from app.pob_details import build_section
+from app.pob_details import build_section, stored_build_xml
 from app.pob_engine import pob_engine
 from app.pob_gems import search_gems
+from app.pob_trade_query import generate_pob_trade_link
 from app.passive_respec import GOALS, MAX_POINTS, MODES
 from app.tools.equip_compared import equip_last_compared
 from app.tools.passive_respec_tool import respec_for_build, respec_for_session
@@ -74,7 +75,44 @@ from app.tools.wiki import (
     query_poe2_skills,
     search_poe2_wiki,
 )
+from app.upgrade_links import upgrades_with_links
 from app.weighted_trade import build_trade_link
+
+
+async def run_market_command(args: argparse.Namespace) -> dict:
+    """Upgrades for a stored build: what to look for, the search for it, or the best listing right now."""
+    build_xml, error = stored_build_xml(args.id)
+    if error:
+        return error
+    if args.cmd == "pob-upgrades":
+        return await upgrades_with_links(
+            build_xml, slot=args.slot, limit=args.limit, max_price=args.max_price, currency=args.price_currency
+        )
+    if args.cmd == "pob-find-best":
+        return await find_best_live_upgrades(
+            build_xml,
+            total_budget=args.total_budget,
+            currency=args.currency,
+            slot=args.slot,
+            weights=args.weights,
+            max_per_item=args.max_per_item,
+            max_candidates=args.max_candidates,
+            required_stats=args.require_stats or None,
+            auto_constraints=not args.no_auto_constraints,
+        )
+    link = await generate_pob_trade_link(
+        build_xml,
+        args.slot,
+        weights=args.weights,
+        max_price=args.max_price,
+        currency=args.currency,
+        max_level=args.max_level,
+        instant_buyout_only=not args.include_offline,
+        required_stats=args.require_stats or None,
+        auto_constraints=not args.no_auto_constraints,
+    )
+    link.pop("query", None)  # the link holds the same search; printing its filters only costs tokens
+    return link
 
 
 def split_stat_type(raw: str) -> dict[str, str] | str:
@@ -326,97 +364,11 @@ def main() -> None:
             pob_engine.shutdown()
     elif args.cmd == "pob-build":
         out = build_section(args.id, args.section)
-    elif args.cmd == "pob-upgrades":
-        import functools
-
-        bid = (args.id or "").strip().lower()
-        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
-        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
-            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
-        else:
-            try:
-                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-                audit = pob_engine.audit_items(build_xml)
-                if not audit:
-                    out = {"error": "PoB2 could not audit the items of this build."}
-                else:
-                    found = find_upgrades(
-                        audit,
-                        functools.partial(pob_engine.try_mods, build_xml),
-                        args.slot,
-                    )
-                    upgrades = []
-                    for up in found[: max(1, min(args.limit, 10))]:
-                        spec = dict(up.pop("trade_spec"))
-                        w_spec = dict(up.pop("weighted_trade_spec"))
-                        if args.max_price is not None:
-                            spec["max_price"] = args.max_price
-                            spec["price_currency"] = args.price_currency or "exalted"
-                            w_spec["max_price"] = args.max_price
-                            w_spec["price_currency"] = args.price_currency or "exalted"
-                        link = asyncio.run(build_trade_search_link(spec))
-                        w_link = asyncio.run(build_trade_search_link(w_spec))
-                        up["trade_url"] = None if link.get("unresolved") else link.get("url")
-                        up["weighted_trade_url"] = None if w_link.get("unresolved") else w_link.get("url")
-                        if link.get("unresolved"):
-                            up["trade_unresolved"] = link.get("unresolved")
-                        upgrades.append(up)
-                    out = {"count": len(upgrades), "upgrades": upgrades}
-            finally:
-                pob_engine.shutdown()
-    elif args.cmd == "pob-find-best":
-        from app.live_upgrades import find_best_live_upgrades
-
-        bid = (args.id or "").strip().lower()
-        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
-        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
-            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
-        else:
-            try:
-                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-                out = asyncio.run(
-                    find_best_live_upgrades(
-                        build_xml,
-                        total_budget=args.total_budget,
-                        currency=args.currency,
-                        slot=args.slot,
-                        weights=args.weights,
-                        max_per_item=args.max_per_item,
-                        max_candidates=args.max_candidates,
-                        required_stats=args.require_stats or None,
-                        auto_constraints=not args.no_auto_constraints,
-                    )
-                )
-            finally:
-                pob_engine.shutdown()
-    elif args.cmd == "pob-trade-query":
-        from app.live_upgrades import generate_pob_trade_link
-
-        bid = (args.id or "").strip().lower()
-        xml_path = pob_parser.BUILD_XML_CACHE_DIR / f"{bid}.xml"
-        if not re.fullmatch(r"[0-9a-f]{40}", bid) or not xml_path.is_file():
-            out = {"error": "That PoB2 build snapshot is not stored here. Copy the 'PoB2 build id' from build context."}
-        else:
-            try:
-                build_xml = xml_path.read_text(encoding="utf-8", errors="replace")
-                res = asyncio.run(
-                    generate_pob_trade_link(
-                        build_xml,
-                        args.slot,
-                        weights=args.weights,
-                        max_price=args.max_price,
-                        currency=args.currency,
-                        max_level=args.max_level,
-                        instant_buyout_only=not args.include_offline,
-                        required_stats=args.require_stats or None,
-                        auto_constraints=not args.no_auto_constraints,
-                    )
-                )
-                # Omit raw 33-filter query blob from CLI stdout to save LLM tokens
-                res.pop("query", None)
-                out = res
-            finally:
-                pob_engine.shutdown()
+    elif args.cmd in ("pob-upgrades", "pob-find-best", "pob-trade-query"):
+        try:
+            out = asyncio.run(run_market_command(args))
+        finally:
+            pob_engine.shutdown()
     elif args.cmd == "tree-search":
         tree = get_passive_tree()
         if args.class_origin and args.class_origin.strip() and not tree.resolve_start_id(args.class_origin)[0]:

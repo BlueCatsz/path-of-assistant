@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main_mod
-from app import agent, live_upgrades
+from app import agent, pob_trade_query
 from app import pob_parser as pp
 from app.item_compare import character_impact_from_pob
 from app.pob_engine import PobEngine, find_pob2_install, pob_engine
@@ -190,7 +190,7 @@ def test_live_lookup_asks_for_attributes_the_gear_needs():
         "base": {"Str": 109, "ReqStr": 103, "Dex": 50, "ReqDex": 80, "Int": 94, "ReqInt": 75},
         "slots": [{"slot": "Belt", "without": {"Str": 94, "ReqStr": 103, "Dex": 40, "ReqDex": 80, "Int": 83, "ReqInt": 75}}],
     }
-    found = [(c["text"], c["stat_type"], c["min"]) for c in live_upgrades.compute_slot_constraints(audit, "Belt")]
+    found = [(c["text"], c["stat_type"], c["min"]) for c in pob_trade_query.compute_slot_constraints(audit, "Belt")]
     # Dexterity was short before, so no replacement has to fix it
     assert found == [("+9 total to Strength", "pseudo", 9)]
 

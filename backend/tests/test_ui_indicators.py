@@ -261,110 +261,51 @@ def test_local_llm_vram_status_unload_and_auto_unload_on_switch(monkeypatch):
     assert unload_calls == ["http://127.0.0.1:11434/v1"]
 
 
-def test_item_upgrades_endpoint_applies_budget_and_drops_unresolved_links(monkeypatch):
-    from app import main as app_main
+def test_upgrade_list_applies_the_budget_and_drops_unresolved_links(monkeypatch):
+    from app import upgrade_links
 
-    captured_specs: list[dict] = []
+    asked: list[dict] = []
 
     async def fake_link(spec: dict):
-        captured_specs.append(spec)
-        if spec.get("category") == "helmet":
-            return {"url": "https://www.pathofexile.com/trade2/search/poe2/x?q=1", "unresolved": []}
-        return {"url": "https://www.pathofexile.com/trade2/search/poe2/x?q=2", "unresolved": ["bad stat"]}
+        asked.append(spec)
+        broken = spec["category"] == "boots"
+        return {"url": "https://www.pathofexile.com/trade2/search/poe2/x?q=1", "unresolved": ["bad stat"] if broken else []}
 
-    monkeypatch.setattr(app_main, "_session_build_xml", lambda _sid: "<PathOfBuilding2/>")
+    found = [{"slot": slot, "trade_spec": {"category": slot, "stats": []}} for slot in ("helmet", "boots", "belt")]
+    monkeypatch.setattr(upgrade_links.pob_engine, "audit_items", lambda _xml: {"slots": []})
+    monkeypatch.setattr(upgrade_links, "find_upgrades", lambda *_a: [dict(up) for up in found])
+    monkeypatch.setattr(upgrade_links, "build_trade_search_link", fake_link)
 
-    async def fake_audit(_xml):
-        return {"base": {}, "slots": [], "level": 92}
-
-    monkeypatch.setattr(app_main, "_audit_items", fake_audit)
-    monkeypatch.setattr(
-        app_main,
-        "find_upgrades",
-        lambda *_a, **_k: [
-            {
-                "slot": "helmet",
-                "gain": 12.0,
-                "trade_spec": {"category": "helmet", "stats": []},
-                "weighted_trade_spec": {"category": "helmet", "stat_mode": "weight", "sort_by_weight": True, "stats": []},
-            },
-            {
-                "slot": "boots",
-                "gain": 8.0,
-                "trade_spec": {"category": "boots", "stats": []},
-                "weighted_trade_spec": {"category": "boots", "stat_mode": "weight", "sort_by_weight": True, "stats": []},
-            },
-        ],
-    )
-    monkeypatch.setattr(app_main, "build_trade_search_link", fake_link)
-
-    client = TestClient(app_main.app)
-    resp = client.post(
-        "/api/item-upgrades",
-        json={"session_id": "abc", "max_price": 50, "currency": "exalted", "limit": 2},
-    )
-    assert resp.status_code == 200
-    ups = resp.json()["upgrades"]
-    assert len(ups) == 2
-    assert ups[0]["trade_url"] == "https://www.pathofexile.com/trade2/search/poe2/x?q=1"
-    assert ups[0]["weighted_trade_url"] == "https://www.pathofexile.com/trade2/search/poe2/x?q=1"
-    assert ups[1]["trade_url"] is None
-    assert ups[1]["trade_unresolved"] == ["bad stat"]
-    assert captured_specs[0]["max_price"] == 50
-    assert captured_specs[0]["price_currency"] == "exalted"
-    assert captured_specs[1]["stat_mode"] == "weight"
-
-
-def test_weighted_trade_query_res_warnings_and_live_upgrade_ranking(monkeypatch):
-    from app import item_upgrades, live_upgrades
-    from app.tools import trade, trade_price
-
-    # 1. Weighted Sum query matches PoE2's official `type: "weight"` format and sorts by statgroup.0 desc
-    fake_data = {
-        "leagues": [{"id": "Test League", "text": "Test League", "realm": "poe2"}],
-        "stats": [
-            {
-                "id": "explicit",
-                "label": "Explicit",
-                "entries": [
-                    {"id": "explicit.stat_3299347043", "text": "# to maximum Life", "type": "explicit"},
-                    {"id": "explicit.stat_3372524247", "text": "#% to Fire Resistance", "type": "explicit"},
-                ],
-            }
-        ],
-        "items": [],
-        "filters": [
-            {
-                "id": "type_filters",
-                "filters": [
-                    {"id": "category", "option": {"options": [{"id": "accessory.ring", "text": "Ring"}]}}
-                ],
-            }
+    out = asyncio.run(upgrade_links.upgrades_with_links("<x/>", max_price=50, limit=2))
+    assert out == {
+        "count": 2,
+        "upgrades": [
+            {"slot": "helmet", "trade_url": "https://www.pathofexile.com/trade2/search/poe2/x?q=1"},
+            {"slot": "boots", "trade_url": None, "trade_unresolved": ["bad stat"]},
         ],
     }
-    w_spec = item_upgrades.weighted_trade_spec(
-        "Ring",
-        [
-            {"lines": ["+(60-79) to maximum Life"], "gain": 8.5},
-            {"lines": ["+(30-35)% to Fire Resistance"], "gain": 4.2},
-        ],
-        92,
-    )
-    built = trade.build_trade_query(w_spec, fake_data)
-    sg = built["query"]["query"]["stats"][0]
-    assert sg["type"] == "weight"
-    assert sg["filters"][0]["value"]["weight"] == 8.5
-    assert built["query"]["sort"] == {"statgroup.0": "desc"}
+    assert all(spec["max_price"] == 50 and spec["price_currency"] == "exalted" for spec in asked)
 
-    # 2. Resistance cap break warning flags Lightning dropping below 75%
+    asked.clear()
+    asyncio.run(upgrade_links.upgrades_with_links("<x/>", limit=1))
+    assert asked == [{"category": "helmet", "stats": []}]
+    monkeypatch.setattr(upgrade_links.pob_engine, "audit_items", lambda _xml: None)
+    assert "error" in asyncio.run(upgrade_links.upgrades_with_links("<x/>"))
+
+
+def test_res_warnings_listing_text_and_the_live_search_switch(monkeypatch):
+    from app import item_upgrades, live_listings, live_upgrades
+    from app.tools import trade_price
+
+    # 1. Resistance cap break warning flags Lightning dropping below 75%
     res_warns = item_upgrades._res_cap_warnings(
         {"FireResist": 80, "ColdResist": 75, "LightningResist": 75},
         {"FireResist": 75, "ColdResist": 75, "LightningResist": 69},
     )
     assert res_warns == ["Lightning Res drops below cap: 75% -> 69% (needs +6%)"]
 
-    # 3. Listing -> PoE 2 clipboard text
-    text = live_upgrades.listing_to_item_text(
+    # 2. Listing -> PoE 2 clipboard text
+    text = live_listings.listing_to_item_text(
         {
             "item": {
                 "frameType": 2,
@@ -380,7 +321,7 @@ def test_weighted_trade_query_res_warnings_and_live_upgrade_ranking(monkeypatch)
     assert "Storm Band" in text
     assert "+78 to maximum Life" in text
 
-    # 4. Opt-in gate blocks live search when Live price check is OFF
+    # 3. Opt-in gate blocks live search when Live price check is OFF
     monkeypatch.setattr(trade_price, "price_check_enabled", lambda: False)
     gated = asyncio.run(
         live_upgrades.find_best_live_upgrades("<PathOfBuilding2/>", total_budget=22, currency="divine")
@@ -393,7 +334,7 @@ def test_pob_trade_url_roundtrip_and_weight_parsing():
     import gzip
     import json
 
-    from app.live_upgrades import parse_stat_weights, resolve_pob_slot
+    from app.pob_trade_query import parse_stat_weights, resolve_pob_slot
     from app.tools.trade import encode_pob_trade_url
 
     assert resolve_pob_slot("leftRing") == "Ring 1"

@@ -292,7 +292,7 @@ def format_guardrails_for_prompt(report: dict[str, Any] | None) -> str:
             tag = w["severity"].upper()
             lines.append(f"- [{tag}] {w['message']}")
         if len(warnings) > 16:
-            lines.append(f"- (+{len(warnings) - 16} more guardrail notices; check `/api/build-guide/guardrails`)")
+            lines.append(f"- (+{len(warnings) - 16} more guardrail notices)")
 
     if equipped:
         kept = ", ".join(f"{u['name']} ({u['slot']})" for u in equipped)

@@ -158,28 +158,6 @@ def trade_spec(item_type: str, mods: list[dict[str, Any]], level: int) -> dict[s
     return {"category": item_type, "rarity": "nonunique", "max_level": level, "stats": stats}
 
 
-def weighted_trade_spec(item_type: str, mods: list[dict[str, Any]], level: int) -> dict[str, Any]:
-    """PoB2-style Weighted Sum trade search: any strong combination of high-gain mods ranks first."""
-    stats: list[dict[str, Any]] = []
-    seen_texts: set[str] = set()
-    for mod in mods[:_TARGET_MODS]:
-        weight = max(1.0, round(float(mod.get("gain") or 1.0), 2))
-        for line in mod["lines"]:
-            template = RANGE.sub(lambda m: m[1] + str(min((m[2], m[3]), key=lambda v: abs(float(v)))), line)
-            if template in seen_texts:
-                continue
-            seen_texts.add(template)
-            stats.append({"text": template, "weight": weight})
-    return {
-        "category": item_type,
-        "rarity": "nonunique",
-        "max_level": level,
-        "stat_mode": "weight",
-        "sort_by_weight": True,
-        "stats": stats,
-    }
-
-
 def _res_cap_warnings(base: dict[str, Any], stats: dict[str, Any]) -> list[str]:
     """Flag elemental resistances that drop below the 75% cap after swapping this slot."""
     warnings: list[str] = []
@@ -230,6 +208,5 @@ def find_upgrades(audit: dict[str, Any], try_mods: TryMods, only: str | None = N
             "res_warnings": _res_cap_warnings(base, stats),
             "advice": _advice(level, best_now, later),
             "trade_spec": trade_spec(item_type, mods, level),
-            "weighted_trade_spec": weighted_trade_spec(item_type, mods, level),
         })
     return sorted(out, key=lambda u: -u["gain"])

@@ -35,6 +35,7 @@ from app.cli_models import list_cli_models
 from app.cli_quota import cli_quota
 from app.config import CliProvider, get_settings
 from app.item_compare import (
+    POB_TO_PAPERDOLL_ALL_SETS,
     SLOT_LABELS,
     active_weapon_slot,
     character_unavailable,
@@ -51,6 +52,7 @@ from app.item_translate import (
     translate_item_to_english,
 )
 from app.item_upgrades import find_upgrades
+from app.live_upgrades import find_best_live_upgrades
 from app.passive_respec import MAX_POINTS, passive_respec, remember_for_chat
 from app.mobalytics_parser import fetch_and_parse_mobalytics_build, parse_mobalytics_html
 from app.overlay_state import overlay_hub
@@ -69,6 +71,7 @@ from app.pob_parser import (
     rebuild_build_from_xml,
     reuse_icons,
 )
+from app.pob_trade_query import generate_pob_trade_link, resolve_pob_slot
 from app.sessions import session_store
 from app.system_report import build_report, watch_errors
 from app.tools.trade import build_trade_search_link
@@ -226,13 +229,6 @@ class TradeLinkRequest(BaseModel):
 class ItemUpgradeRequest(ItemRatingsRequest):
     # A paperdoll slot such as "leftRing"
     slot: str = Field(..., min_length=1, max_length=40)
-
-
-class ItemUpgradesRequest(ItemRatingsRequest):
-    slot: str | None = Field(default=None, max_length=40)
-    max_price: float | None = Field(default=None, ge=0)
-    currency: str | None = Field(default=None, max_length=32)
-    limit: int = Field(default=3, ge=1, le=10)
 
 
 class ItemFindBestRequest(ItemRatingsRequest):
@@ -650,7 +646,6 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
         return {"upgrade": None}
     upgrade = found[0]
     spec = upgrade.pop("trade_spec")
-    upgrade.pop("weighted_trade_spec", None)  # PoB2 weighs the slot itself below
     link = await slot_trade_link(
         build_xml, upgrade["pob_slot"], {"max_level": spec["max_level"]}, spec, build_trade_search_link
     )
@@ -662,39 +657,9 @@ async def item_upgrade_endpoint(req: ItemUpgradeRequest):
     return {"upgrade": upgrade}
 
 
-@app.post("/api/item-upgrades")
-async def item_upgrades_endpoint(req: ItemUpgradesRequest):
-    """Top PoB2-verified slot upgrades with optional budget-capped official trade2 links."""
-    build_xml = _session_build_xml(req.session_id)
-    audit = await _audit_items(build_xml)
-    found = await asyncio.to_thread(
-        find_upgrades, audit, functools.partial(pob_engine.try_mods, build_xml), req.slot
-    )
-    upgrades = []
-    for up in found[: req.limit]:
-        spec = dict(up.pop("trade_spec"))
-        w_spec = dict(up.pop("weighted_trade_spec"))
-        if req.max_price is not None:
-            spec["max_price"] = req.max_price
-            spec["price_currency"] = req.currency or "exalted"
-            w_spec["max_price"] = req.max_price
-            w_spec["price_currency"] = req.currency or "exalted"
-        link = await build_trade_search_link(spec)
-        w_link = await build_trade_search_link(w_spec)
-        up["trade_url"] = None if link.get("unresolved") else link.get("url")
-        up["weighted_trade_url"] = None if w_link.get("unresolved") else w_link.get("url")
-        if link.get("unresolved"):
-            up["trade_unresolved"] = link.get("unresolved")
-        upgrades.append(up)
-    return {"upgrades": upgrades}
-
-
 @app.post("/api/item-find-best")
 async def item_find_best_endpoint(req: ItemFindBestRequest):
     """Fetch live PoB2-weighted trade2 listings (opt-in), evaluate each in PoB2, return the #1 winner."""
-    from app.live_upgrades import find_best_live_upgrades, resolve_pob_slot
-    from app.item_compare import POB_TO_PAPERDOLL_ALL_SETS
-
     build_xml = _session_build_xml(req.session_id)
     guide_slot_info: dict[str, Any] | None = None
     session = session_store.get_session(req.session_id, include_messages=False, include_build=True)
@@ -726,8 +691,6 @@ async def item_find_best_endpoint(req: ItemFindBestRequest):
 @app.post("/api/pob-trade-query")
 async def pob_trade_query_endpoint(req: PobTradeQueryRequest):
     """Run PoB2's own TradeQueryGenerator headlessly and return the compact H4sI... trade2 URL."""
-    from app.live_upgrades import generate_pob_trade_link
-
     build_xml = _session_build_xml(req.session_id)
     res = await generate_pob_trade_link(
         build_xml,
@@ -901,17 +864,6 @@ async def get_build_guide_endpoint(session_id: str = Query(..., max_length=100),
     session = _guide_session(session_id)
     guide = session_store.get_guide(session)
     return {"guide": guide_view(guide, session.get("loaded_build"), variant) if guide else None}
-
-
-@app.get("/api/build-guide/guardrails")
-async def get_build_guide_guardrails_endpoint(
-    session_id: str = Query(..., max_length=100),
-    variant: int = Query(0, ge=0),
-):
-    """Deterministic resistance, resource, unique, skill, and slot-gap guardrails for this build."""
-    session = _guide_session(session_id)
-    guide = session_store.get_guide(session)
-    return evaluate_build_guardrails(session.get("loaded_build"), guide, variant)
 
 
 @app.post("/api/build-guide")
@@ -1175,23 +1127,6 @@ async def import_pob_endpoint(req: ImportPoBRequest):
         loaded_build=build,
     )
     return {**build, "session": created_session}
-
-
-@app.get("/api/economy/status")
-async def economy_status_endpoint():
-    """Return offline poe.ninja cache status without making network calls."""
-    from app.economy_cache import economy_cache
-
-    return economy_cache.status()
-
-
-@app.post("/api/economy/refresh")
-async def economy_refresh_endpoint(league: str | None = None):
-    """Refresh the local poe.ninja PoE 2 price cache."""
-    from app.economy_cache import economy_cache
-
-    ok, message = await economy_cache.refresh(league=league)
-    return {"ok": ok, "message": message, "status": economy_cache.status()}
 
 
 @app.post("/api/mobalytics/parse-html")
