@@ -715,6 +715,8 @@ def test_an_http_error_says_why_the_trade_site_refused(body, detail):
         (b'{"error": {"message": "Bad\\n\\n# query\\u001b[31m \\u202ehere\\ud800"}}', "Bad # query[31m here"),
         (b'{"error": {"message": ["not", "text"]}}', None),
         (b"[" * 200_000, None),
+        (b'["not", "an", "object"]', None),
+        (b'{"error": "' + b"x" * 5000 + b'"}', "x" * 200),
     ],
 )
 def test_an_odd_refusal_body_stays_a_structured_error(body, detail):
