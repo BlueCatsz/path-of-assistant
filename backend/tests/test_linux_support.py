@@ -462,21 +462,24 @@ def test_headless_lua_hands_no_directive_to_the_lua_parser(tmp_path: Path):
     start = headless.index("local function _dofile_strip_directive(path)")
     helper = headless[start:headless.index('_dofile_strip_directive("Launch.lua")')]
     launch = tmp_path / "Launch.lua"
-    launch.write_bytes(b"#@ SimpleGraphic\r\nreturn '#@ kept'\r\n")
+    launch.write_bytes(b"\xef\xbb\xbf#@ SimpleGraphic\r\nreturn '#@ kept'\r\n")
 
     lua = pob_worker.LuaJit(_luajit_dir())
     lua.run(
         "local real_loadstring, seen = loadstring, nil\n"
-        "loadstring = function(src, name) seen = src; return real_loadstring(src, name) end\n"
+        "loadstring = function(src, name) seen = name .. '|' .. src; return real_loadstring(src, name) end\n"
         + helper
         + f"_dofile_strip_directive([[{launch}]])\n"
         "loadstring = real_loadstring\n"
         "function seen_source(_) return seen end\n"
     )
-    assert lua.call("seen_source", "") == "\r\nreturn '#@ kept'\r\n"
+    assert lua.call("seen_source", "") == f"@{launch}|\r\nreturn '#@ kept'\r\n"
 
 
-@pytest.mark.skipif(_luajit_dir() is None, reason="No LuaJIT library available")
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux") or pob_worker.find_luajit_library() is None,
+    reason="Requires Linux with libluajit-5.1 installed (Lua errors print a fault dump on Windows)",
+)
 def test_headless_lua_strips_directive_after_utf8_bom_and_reports_clean_errors(tmp_path: Path):
     """A BOM before `#@ SimpleGraphic` must not break loading; syntax errors must name Launch.lua."""
     headless = (Path(__file__).resolve().parents[1] / "app" / "pob_engine" / "headless.lua").read_text(encoding="utf-8")
