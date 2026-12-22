@@ -41,7 +41,13 @@ function Card({ title, tone = "", children }: { title: ReactNode; tone?: string;
 
 function ReplaceCard({ upgrade }: { upgrade: ItemUpgrade }) {
   const { lang, t, ts } = useI18n();
-  const { locStat } = useLocalizedGameTexts([], upgrade.mods.flatMap((mod) => mod.lines));
+  // The advice can name a mod of a higher tier, which is not among the mods above
+  const adviceLines: string[] = [];
+  ts(upgrade.advice.text, (text) => {
+    adviceLines.push(...text.split(" / "));
+    return text;
+  });
+  const { locStat } = useLocalizedGameTexts([], [...upgrade.mods.flatMap((mod) => mod.lines), ...adviceLines]);
   const adviceText = ts(upgrade.advice.text, joinedLines(locStat));
   const linkKind = t(upgrade.trade_link_type === "pob2_weighted" ? "trade.pob2_weighted" : "trade.by_mods");
   return (
