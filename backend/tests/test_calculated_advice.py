@@ -144,6 +144,8 @@ def test_every_pasted_item_is_compared(monkeypatch):
 def test_items_without_a_result_are_named_and_get_no_verdict():
     block = agent._format_not_calculated_block([_glove("Pain Claw"), _glove("Sol Talons")])
     assert "Pain Claw" in block and "Sol Talons" in block and "no verdict" in block.lower()
+    gem = "Item Class: Skill Gems\nRarity: Gem\nSpark\n--------\nLevel: 12\n"
+    assert agent._format_not_calculated_block([gem]) == ""
 
 
 def test_prompts_forbid_estimates():

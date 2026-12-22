@@ -1583,7 +1583,7 @@ async def _translate_for_chat(item_text: str) -> dict[str, Any] | None:
         return None
 
 
-# Every pasted item goes through PoB2 (well under a second each). The cap only stops a pasted stash tab;
+# Every pasted item goes through PoB2 (about 10 ms each). The cap only stops a pasted stash tab;
 # the prompt names the items beyond it as not calculated.
 MAX_CHAT_COMPARISONS = 20
 # An item the game text table cannot translate costs an AI CLI run

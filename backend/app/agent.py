@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from app.config import get_settings
-from app.item_compare import apply_english_metrics, character_unavailable
+from app.item_compare import apply_english_metrics, character_unavailable, infer_candidate_slots
 from app.item_parser import (
     ITEM_CLASS_PREFIXES,
     RARITY_PREFIXES,
@@ -3349,12 +3349,15 @@ _CHARACTER_RESULT_NOTE = (
 
 
 def _format_not_calculated_block(item_texts: list[str]) -> str:
-    """Names pasted items without a comparison, so the model does not judge them by their mod lines."""
+    """Names pasted gear without a comparison, so the model does not judge it by its mod lines ("" for gems etc.)."""
     names = [
         str(item.get("name") or item.get("base_type") or "unknown item")
         for text in item_texts
         for item in parse_poe2_items(text)[:1]
+        if infer_candidate_slots(item)
     ]
+    if not names:
+        return ""
     return (
         "### PASTED BUT NOT CALCULATED IN PoB2\n"
         f"PoB2 has no result for: {', '.join(names)}. Give no verdict on these from their mods. Say in one sentence that "
@@ -3663,8 +3666,9 @@ async def _answer_chat_turn(
 
         compared = {card["raw_text"] for card in comparison_cards}
         not_compared = [text for text in item_texts if text not in compared]
-        if not_compared:
-            precomputed_blocks.append(_format_not_calculated_block(not_compared))
+        not_calculated = _format_not_calculated_block(not_compared)
+        if not_calculated:
+            precomputed_blocks.append(not_calculated)
 
     parsed_items: list[dict[str, Any]] = []
     if is_poe_item_text(latest_user_text):
