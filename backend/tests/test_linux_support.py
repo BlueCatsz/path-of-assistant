@@ -451,6 +451,34 @@ def test_headless_lua_strips_simplegraphic_directive_header(tmp_path: Path):
     assert lua.call("test_loaded", "poe2") == "ok:poe2"
 
 
+def _luajit_dir() -> Path | None:
+    """Where LuaJit() finds its library: PoB2's folder on Windows, anywhere when the system has LuaJIT."""
+    if sys.platform == "win32":
+        return find_pob2_install()
+    return Path.cwd() if pob_worker.find_luajit_library() else None
+
+
+@pytest.mark.skipif(_luajit_dir() is None, reason="No LuaJIT library available")
+def test_headless_lua_hands_no_directive_to_the_lua_parser(tmp_path: Path):
+    """LuaJIT before October 2026 skips any first line starting with `#`, so check the source it is given."""
+    headless = (Path(__file__).resolve().parents[1] / "app" / "pob_engine" / "headless.lua").read_text(encoding="utf-8")
+    start = headless.index("local function _dofile_strip_directive(path)")
+    helper = headless[start:headless.index('_dofile_strip_directive("Launch.lua")')]
+    launch = tmp_path / "Launch.lua"
+    launch.write_bytes(b"#@ SimpleGraphic\r\nreturn 1\r\n")
+
+    lua = pob_worker.LuaJit(_luajit_dir())
+    lua.run(
+        "local real_loadstring, seen = loadstring, nil\n"
+        "loadstring = function(src, name) seen = src; return real_loadstring(src, name) end\n"
+        + helper
+        + f"_dofile_strip_directive([[{launch}]])\n"
+        "loadstring = real_loadstring\n"
+        "function seen_source(_) return seen end\n"
+    )
+    assert lua.call("seen_source", "") == "\r\nreturn 1\r\n"
+
+
 @pytest.mark.skipif(
     not sys.platform.startswith("linux") or pob_worker.find_luajit_library() is None,
     reason="Requires Linux with libluajit-5.1 installed",
