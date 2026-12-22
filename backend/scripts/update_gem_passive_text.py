@@ -10,7 +10,8 @@ The four files map a UI language code ('ja', 'ko', ...) to the game's own text:
     passive_text.json  names         English node name -> local     (PassiveSkills.Name; the
                                      English side keeps its raw markup, as tree.json has it)
                        stats         [local template, English template]
-                                     (passive_skill_stat_descriptions.csd)
+                                     (passive_skill_stat_descriptions.csd, and the texts of
+                                     several lines in stat_descriptions.csd)
     class_text.json    English class or ascendancy name -> local   (Characters.Name, Ascendancy.Name)
     name_text.json     formats       how rare and magic names are put together (ClientStrings)
                        first, second words of a rare name          (Words, word lists 1 and 2)
@@ -66,12 +67,21 @@ def _read_csd(export: Path, name: str) -> str:
     return text.lstrip("\ufeff")
 
 
-def _stats(export: Path, language: str, names: tuple[str, ...]) -> list[list[str]]:
-    """Unique [local, English] templates of the files, longest English text first."""
+def _stats(
+    export: Path, language: str, names: tuple[str, ...], multiline_from: tuple[str, ...] = ()
+) -> list[list[str]]:
+    """Unique [local, English] templates of the files, longest English text first.
+
+    ``multiline_from`` names files of which only the texts of several lines are wanted.
+    """
     seen: dict[tuple[str, str], None] = {}
     for name in names:
         for local, en in parse_stat_descriptions(_read_csd(export, name), language)[0]:
             seen.setdefault((local, en))
+    for name in multiline_from:
+        for local, en in parse_stat_descriptions(_read_csd(export, name), language, multiline=True)[0]:
+            if "\n" in en:
+                seen.setdefault((local, en))
     return [list(pair) for pair in sorted(seen, key=lambda p: -len(p[1]))]
 
 
@@ -112,7 +122,13 @@ def build_gems(export: Path, language: str) -> dict:
 def build_passives(export: Path, language: str) -> dict:
     return {
         "names": _texts(export, language, "PassiveSkills", "Name"),
-        "stats": _stats(export, language, ("passive_skill_stat_descriptions",)),
+        # The other passive stats come from item_text_<language>.json, which has single lines only
+        "stats": _stats(
+            export,
+            language,
+            ("passive_skill_stat_descriptions",),
+            multiline_from=("passive_skill_stat_descriptions", "stat_descriptions"),
+        ),
     }
 
 
