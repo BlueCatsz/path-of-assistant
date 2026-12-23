@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -512,16 +513,34 @@ class SupportSwapRequest(BaseModel):
     new: str = Field(..., min_length=1, max_length=100)
 
 
+class PassiveWhatIfRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=100)
+    passive_id: str = Field(..., pattern=r"^\d{1,10}$")
+    refund: bool = False
+
+
 @app.post("/api/what-if/support")
 async def support_swap_endpoint(req: SupportSwapRequest):
     """PoB2's before and after for one support gem swapped on a temporary copy of the session's build."""
     from app.tools.pob_try import try_support_swap
 
-    build_xml = _session_build_xml(req.session_id)
+    return await _what_if_answer(req.session_id, try_support_swap, req.skill, req.old, req.new)
+
+
+@app.post("/api/what-if/passive")
+async def passive_what_if_endpoint(req: PassiveWhatIfRequest):
+    """PoB2's before and after for one passive taken or refunded on a temporary copy of the session's build."""
+    from app.tools.pob_try import try_passive
+
+    return await _what_if_answer(req.session_id, try_passive, req.passive_id, refund=req.refund)
+
+
+async def _what_if_answer(session_id: str, calculate: Callable[..., dict[str, Any]], *args: Any, **options: Any) -> dict[str, Any]:
+    build_xml = _session_build_xml(session_id)
     if not pob_engine.available():
         why = getattr(pob_engine, "unavailable_reason", lambda: None)() or {"code": "pob2_not_installed"}
         raise HTTPException(status_code=503, detail=character_unavailable(why["code"])["message"])
-    result = await asyncio.to_thread(try_support_swap, build_xml, req.skill, req.old, req.new)
+    result = await asyncio.to_thread(calculate, build_xml, *args, **options)
     if not result.pop("ok"):
         raise HTTPException(status_code=422, detail=result["message"])
     return result

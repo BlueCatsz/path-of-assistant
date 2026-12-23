@@ -1222,8 +1222,8 @@ export async function getFittingSupports(skill: string, lang: string): Promise<F
   return data.supports;
 }
 
-/** PoB2's before and after for one support gem swapped on a temporary copy of the build */
-export interface SupportSwapResult {
+/** PoB2's before and after for one change on a temporary copy of the build */
+export interface WhatIfResult {
   /** The skill whose damage is shown */
   dps_of: string;
   dps_before: number;
@@ -1238,8 +1238,17 @@ export interface SupportSwapResult {
 }
 
 /** `skill` is a name, or "#N" for PoB2's skill group N. */
-export function trySupportSwap(sessionId: string, skill: string, old: string, gem: string): Promise<SupportSwapResult> {
+export function trySupportSwap(sessionId: string, skill: string, old: string, gem: string): Promise<WhatIfResult> {
   return postItemCheck("/api/what-if/support", { session_id: sessionId, skill, old, new: gem });
+}
+
+export interface PassiveWhatIfResult extends WhatIfResult {
+  /** With the way to the passive, or with those behind it */
+  points: number;
+}
+
+export function tryPassive(sessionId: string, passiveId: string, refund: boolean): Promise<PassiveWhatIfResult> {
+  return postItemCheck("/api/what-if/passive", { session_id: sessionId, passive_id: passiveId, refund });
 }
 
 /** What a build guide file asks for in one slot, checked against the equipped item. */

@@ -89,6 +89,7 @@ import MarkdownRenderer from "./MarkdownRenderer";
 import { DRAG_MIME } from "./MobalyticsPanel";
 import PassiveRespecPanel, { PassivePlanDetails, PassivePlanSummary } from "./PassiveRespecPanel";
 import PassiveTreeCanvas from "./PassiveTreeCanvas";
+import PassiveWhatIf from "./PassiveWhatIf";
 import SkillsGrid from "./SkillsGrid";
 import { resourceWarnings } from "@/lib/resourceWarnings";
 import {
@@ -1689,19 +1690,29 @@ export default function ChatInterface() {
                   activeWeaponSet={activeVariant?.passives?.active_weapon_set || 1}
                   stale={planIsStale}
                 />
-                <PassiveTreeCanvas
-                  key={treeKey}
-                  characterClass={treeClass}
-                  ascendancy={treeAscendancy}
-                  selectedIds={selectedPassiveIds}
+                <PassiveWhatIf
+                  sessionId={activeSessionId}
+                  buildId={loadedBuildId}
+                  takenIds={allocatedNodeIdSet}
                   onSelectElement={attachElement}
-                  layoutData={treeLayout}
-                  highlightedNode={activePassiveHighlight}
-                  onClearHighlight={handleClearPassiveHighlight}
-                  weaponSetNodes={activeVariant?.passives?.weapon_set_nodes}
-                  activeWeaponSet={activeVariant?.passives?.active_weapon_set || 1}
-                  plan={passivePlan}
-                />
+                  onAskAI={prefillInput}
+                >
+                  {(onSelect) => (
+                    <PassiveTreeCanvas
+                      key={treeKey}
+                      characterClass={treeClass}
+                      ascendancy={treeAscendancy}
+                      selectedIds={selectedPassiveIds}
+                      onSelectElement={onSelect}
+                      layoutData={treeLayout}
+                      highlightedNode={activePassiveHighlight}
+                      onClearHighlight={handleClearPassiveHighlight}
+                      weaponSetNodes={activeVariant?.passives?.weapon_set_nodes}
+                      activeWeaponSet={activeVariant?.passives?.active_weapon_set || 1}
+                      plan={passivePlan}
+                    />
+                  )}
+                </PassiveWhatIf>
                 {passivePlan && <PassivePlanDetails plan={passivePlan} />}
                 <div className="flex justify-center pb-2 pt-1">
                   <a

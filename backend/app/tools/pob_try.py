@@ -214,10 +214,24 @@ def try_support_swap(build_xml: str, skill: str, old: str, new: str) -> dict[str
             report = _report(result, measures_one_skill=bool(setup))
             if report["dps_before"] or report["dps_after"]:
                 break
+    return _for_a_button(report)
+
+
+def try_passive(build_xml: str, passive_id: str, *, refund: bool) -> dict[str, Any]:
+    """One passive taken or refunded, for a button in the app. ``points`` also counts the way to it, or those behind it."""
+    result = pob_engine.what_if(build_xml, {}, {
+        "gems": [], "items": [], "mods": [], "passives": {"add": [], "remove": [], "remove" if refund else "add": [passive_id]},
+    })
+    answer = _for_a_button(_report(result, measures_one_skill=False) if result else None)
+    return {**answer, "points": result["passive_points"]} if result else answer
+
+
+def _for_a_button(report: dict[str, Any] | None) -> dict[str, Any]:
+    """The part of a report that a person sees, without the advice for the AI."""
     if report is None:
         return {"ok": False, "message": str(pob_engine.last_error or "PoB2 could not calculate this change.")}
     keys = ("dps_of", "dps_before", "dps_after", "dps_pct", "ehp_before", "ehp_after", "ehp_pct", "breaks", "other_stats")
-    # The advice after the colon is a command for the AI
+    # What stands after the colon is a command for the AI
     warnings = [re.sub(r": run again with --config .*$", ".", warning) for warning in report["warnings"]]
     return {"ok": True, **{key: report[key] for key in keys}, "warnings": warnings}
 

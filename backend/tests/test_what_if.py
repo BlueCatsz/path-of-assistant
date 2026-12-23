@@ -26,6 +26,8 @@ SPARK_BUILD = (
     "</SkillSet></Skills><Tree/><Config/></PathOfBuilding2>"
 )
 
+RANGER = 2  # the class's number in PoB2's tree
+
 
 def _side(dps: float, *, skill: str = "Spark", stat: str = "CombinedDPS", rows: list | None = None, **stats) -> dict:
     return {
@@ -337,6 +339,25 @@ class TestRealPob2:
         assert "for weapon set 2" in second[0]["changes"][0]
         assert any("weapon set 2 do not count here" in w for w in second[0]["warnings"])
 
+    def test_the_points_count_the_way_to_a_passive_and_those_behind_it(self, engine):
+        nodes = {n["id"]: n for n in engine.tree_state(SPARK_BUILD, 6)["nodes"]}
+        notable = next(n["id"] for n in nodes.values() if n["type"] == "Notable" and not n["alloc"])
+        ways = [[id_] for id_, node in nodes.items() if node["alloc"]]
+        while ways[0][-1] != notable:  # breadth first from the start of the class
+            way = ways.pop(0)
+            ways += [[*way, link] for link in nodes[way[-1]]["links"] if link in nodes and link not in way]
+        way = ways[0][1:]
+        result = self._run(engine, changes={"passives": {"add": [str(notable)]}})
+        assert result["passive_points"] == len(way) > 1
+
+        ids = ",".join(map(str, ways[0]))
+        spec = f'<Spec classInternalId="{RANGER}" ascendancyInternalId="" nodes="{ids}"/>'
+        by_hand = SPARK_BUILD.replace("<Tree/>", f'<Tree activeSpec="1">{spec}</Tree>')
+        back = engine.what_if(by_hand, {}, {"passives": {"remove": [str(way[0])]}})
+        assert back["passive_points"] == len(way)
+        assert self._dps(back["before"]) == pytest.approx(self._dps(result["after"]))
+        assert self._dps(back["after"]) == pytest.approx(self._dps(result["before"]))
+
     def test_the_minion_is_chosen_like_in_the_list_of_pob2(self, engine):
         beast = {"skill": "Companion", "minion": "Hungry Wolf"}
         result = self._run(
@@ -425,3 +446,32 @@ def test_the_supports_of_a_skill_are_listed_by_name(monkeypatch):
     found = client.get("/api/gems/supports", params={"skill": "Spark"}).json()["supports"]
     assert [(gem["name"], gem["effects"]) for gem in found] == [("Arc Focus", []), ("Zeal", ["a"])]
     assert client.get("/api/gems/supports", params={"skill": "Default Attack"}).status_code == 404
+
+
+# -- one passive taken or refunded with a button on the tree ------------------------------------------------
+@pytest.mark.parametrize(("refund", "asked_for"), [
+    (False, {"add": ["28992"], "remove": []}),
+    (True, {"add": [], "remove": ["28992"]}),
+])
+def test_the_passive_button_asks_pob2_and_says_the_points(monkeypatch, refund, asked_for):
+    seen = []
+    answer = _answer(_side(100), _side(110), passive_points=5)
+    monkeypatch.setattr(main_mod, "_session_build_xml", lambda _session_id: "<x/>")
+    monkeypatch.setattr(pob_engine, "available", lambda: True)
+    monkeypatch.setattr(pob_engine, "what_if", lambda _xml, setup, changes: (seen.append((setup, changes["passives"])), answer)[1])
+    body = {"session_id": "s", "passive_id": "28992", "refund": refund}
+    result = TestClient(main_mod.app).post("/api/what-if/passive", json=body).json()
+    assert seen == [({}, asked_for)]
+    assert (result["points"], result["dps_of"], result["dps_pct"]) == (5, "Spark", 10.0)
+    assert "how_to_report" not in result
+
+
+def test_a_refused_passive_says_why(monkeypatch):
+    monkeypatch.setattr(main_mod, "_session_build_xml", lambda _session_id: "<x/>")
+    monkeypatch.setattr(pob_engine, "available", lambda: True)
+    monkeypatch.setattr(pob_engine, "last_error", "PoB2 cannot connect the passive 'X' to this tree.")
+    monkeypatch.setattr(pob_engine, "what_if", lambda *_args: None)
+    post = TestClient(main_mod.app).post
+    response = post("/api/what-if/passive", json={"session_id": "s", "passive_id": "1"})
+    assert (response.status_code, response.json()["detail"]) == (422, "PoB2 cannot connect the passive 'X' to this tree.")
+    assert post("/api/what-if/passive", json={"session_id": "s", "passive_id": "set 2: 1"}).status_code == 422
