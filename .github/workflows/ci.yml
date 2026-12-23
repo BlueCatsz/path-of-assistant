@@ -56,8 +56,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # GitHub's Macs can take long to become free: a pull request does not wait for them
-        system: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "macos-latest"]') }}
+        # GitHub often has no Mac free and then marks the run as failed: macOS runs only when started by hand
+        system: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-latest", "macos-15-intel"]' || '["windows-latest"]') }}
     defaults:
       run:
         working-directory: backend
