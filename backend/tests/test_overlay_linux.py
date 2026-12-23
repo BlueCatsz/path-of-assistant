@@ -1,4 +1,4 @@
-"""Linux overlay: its rules, without a window. GTK is replaced by a stand-in, so this runs anywhere."""
+"""Linux overlay: its rules, without a window. GTK is replaced by a stand-in, so no desktop is needed."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+
+pytest.importorskip("fcntl")  # not on Windows
 
 SCRIPT = Path(__file__).resolve().parent.parent / "overlay_linux.py"
 BOW = "Item Class: Bows\nRarity: Rare\nStorm Song\nDualstring Bow\n--------\nItem Level: 81"
