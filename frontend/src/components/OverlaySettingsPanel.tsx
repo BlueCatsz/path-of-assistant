@@ -5,6 +5,7 @@ import { MapPin, PanelRightOpen } from "lucide-react";
 import {
   ClientLogState,
   OverlayPreferences,
+  closeInGameOverlay,
   getOverlayState,
   launchInGameOverlay,
   sendOverlayCommand,
@@ -121,8 +122,9 @@ export default function OverlaySettingsPanel() {
 
   const toggleOverlay = async () => {
     try {
-      if (running) await sendOverlayCommand("quit");
+      if (running) await closeInGameOverlay();
       else setNotice(serverText((await launchInGameOverlay()).message));
+      await refresh();
     } catch (err) {
       setNotice(errorText("err.overlay_response", err));
     }

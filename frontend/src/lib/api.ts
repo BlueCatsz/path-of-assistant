@@ -694,7 +694,15 @@ export interface OverlayBuildSummary {
   local_changes?: OverlayLocalChange[];
 }
 
-export interface OverlayStateResponse {
+export interface OverlayWindowState {
+  /** The native overlay window is open (it applies its own settings). */
+  overlay_running: boolean;
+  drawer_key: string;
+  /** Linux: the desktop gives out the key and has its own window to change it */
+  desktop_owns_key: boolean;
+}
+
+export interface OverlayStateResponse extends OverlayWindowState {
   sessions: SessionSummary[];
   active_session: {
     id: string;
@@ -709,11 +717,6 @@ export interface OverlayStateResponse {
   latest_comparison: OverlayComparisonResult | null;
   latest_comparison_raw: string;
   latest_comparison_at: number;
-  /** The native overlay window is open (it applies its own settings). */
-  overlay_running: boolean;
-  drawer_key: string;
-  /** Linux: the desktop gives out the key and has its own window to change it */
-  desktop_owns_key: boolean;
 }
 
 export async function getOverlayState(
@@ -839,7 +842,7 @@ export async function updateOverlayConfig(patch: {
 
 /** Ask the running overlay window to do something (see OverlayHUD.applyOverlayCommand). */
 export async function sendOverlayCommand(
-  command: "set_drawer_key" | "reset_drawer_key" | "quit",
+  command: "set_drawer_key" | "reset_drawer_key",
   payload?: Record<string, unknown>
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/overlay/command`, {
@@ -904,6 +907,18 @@ export async function getSystemReport(): Promise<string> {
   const res = await fetch(`${API_BASE}/api/system-report`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Failed to load the system report (${res.status})`);
   return (await res.json()).text;
+}
+
+export async function getOverlayWindow(): Promise<OverlayWindowState> {
+  const res = await fetch(`${API_BASE}/api/overlay/window`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Failed to look for the overlay (${res.status})`);
+  return res.json();
+}
+
+/** Closes the overlay window; on Linux also one that hangs. */
+export async function closeInGameOverlay(): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/overlay/close`, { method: "POST" });
+  if (!res.ok) throw new Error(`Could not close the overlay (${res.status})`);
 }
 
 export async function launchInGameOverlay(): Promise<{

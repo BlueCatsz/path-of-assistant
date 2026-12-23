@@ -1,13 +1,15 @@
-"""Starts the Linux overlay (backend/overlay_linux.py) from the app and tells whether it runs.
+"""Starts and ends the Linux overlay (backend/overlay_linux.py) from the app and tells whether it runs.
 
 It is a program of its own, because it needs the system's Python: GTK is not in the app's venv. While it
-runs it holds a lock on a small file, which also contains the key the desktop gave it. A crash frees the lock.
+runs it holds a lock on a small file, which also contains the key the desktop gave it and its process id.
+A crash frees the lock.
 """
 
 from __future__ import annotations
 
 import fcntl
 import os
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -18,6 +20,7 @@ LOG_PATH = BACKEND_DIR / "data" / "overlay.log"
 SYSTEM_PYTHON = "/usr/bin/python3"
 DEFAULT_KEY = "Ctrl+Alt+O"
 START_TIMEOUT_S = 15.0
+STOP_TIMEOUT_S = 3.0
 
 _started: subprocess.Popen | None = None
 
@@ -28,17 +31,29 @@ def lock_path(port: int) -> Path:
     return Path(folder) / f"path-of-assistant-overlay-{port}.lock"
 
 
-def running_key(port: int) -> str:
-    """The drawer key of the running overlay, or "" while none runs."""
+def lock_text(key: str) -> str:
+    """What a running overlay writes into its lock file."""
+    return f"{key}\n{os.getpid()}"
+
+
+def _running(port: int) -> tuple[str, int] | None:
+    """The key and the process id of the running overlay, or None while none runs."""
     try:
         with lock_path(port).open("r", encoding="utf-8") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
-                return lock.read().strip() or DEFAULT_KEY
+                key, _, pid = lock.read().partition("\n")
+                return key.strip() or DEFAULT_KEY, int(pid or 0)
     except OSError:
         pass
-    return ""
+    return None
+
+
+def running_key(port: int) -> str:
+    """The drawer key of the running overlay, or "" while none runs."""
+    running = _running(port)
+    return running[0] if running else ""
 
 
 def problem() -> str:
@@ -70,6 +85,34 @@ def start(port: int) -> str:
             return _last_line(LOG_PATH.read_text(encoding="utf-8", errors="replace"))
         time.sleep(0.1)
     return "The overlay did not start in time."
+
+
+def stop(port: int) -> bool:
+    """End the overlay, also one that hangs and ignores the first request. False when it still runs."""
+    for request in (signal.SIGTERM, signal.SIGKILL):
+        deadline = time.monotonic() + STOP_TIMEOUT_S
+        sent = False
+        while running := _running(port):
+            if running[1] and not sent:  # 0 for a moment while the overlay writes the file
+                _send(running[1], request)
+                sent = True
+            if time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
+        else:
+            return True
+    return False
+
+
+def _send(pid: int, request: signal.Signals) -> None:
+    try:
+        # Started by the app it leads its own session: then its helpers (wl-paste, xprop) must not outlive it
+        if request == signal.SIGKILL and os.getsid(pid) == pid:
+            os.killpg(pid, request)
+        else:
+            os.kill(pid, request)
+    except ProcessLookupError:
+        pass
 
 
 def _last_line(text: str) -> str:

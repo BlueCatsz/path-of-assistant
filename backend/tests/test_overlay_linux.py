@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -235,6 +236,19 @@ def test_only_web_links_open_in_the_browser(overlay_linux, monkeypatch, uri, ope
     assert bool(seen) is opened
 
 
+@pytest.mark.parametrize("active, number", [("DP-3", 1), ("DP-2", 0), ("gone", 0), (None, 0)])
+def test_without_the_game_it_opens_on_the_screen_the_user_is_on(overlay_linux, monkeypatch, active, number):
+    monkeypatch.setattr(overlay_linux.GLib, "Error", OSError)
+    call = overlay_linux.Gio.bus_get_sync.return_value.call_sync
+    call.side_effect = None if active else OSError("no KWin")
+    call.return_value.unpack.return_value = (active,)
+    display = overlay_linux.Gdk.Display.get_default.return_value
+    display.get_n_monitors.return_value = 2
+    display.get_monitor.side_effect = lambda n: n
+    overlay_linux.Gdk.Screen.get_default.return_value.get_monitor_plug_name.side_effect = ["DP-2", "DP-3"].__getitem__
+    assert overlay_linux.users_screen() == number
+
+
 def test_only_one_overlay_runs_for_each_app(overlay_linux, monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     first = overlay_linux.RunningLock(8765)
@@ -242,7 +256,7 @@ def test_only_one_overlay_runs_for_each_app(overlay_linux, monkeypatch, tmp_path
     first.write_key("Meta+O")
     with pytest.raises(SystemExit, match="already running"):
         overlay_linux.RunningLock(8765)
-    assert overlay_linux.lock_path(8765).read_text() == "Meta+O"
+    assert overlay_linux.lock_path(8765).read_text() == f"Meta+O\n{os.getpid()}"
     overlay_linux.RunningLock(8790)  # a test copy of the app has its own
 
 

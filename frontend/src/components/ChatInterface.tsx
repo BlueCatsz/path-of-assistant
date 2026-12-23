@@ -19,7 +19,6 @@ import {
   FolderKanban,
   Heart,
   ImagePlus,
-  Layers,
   Link2,
   Loader2,
   Maximize2,
@@ -62,7 +61,6 @@ import {
   getOverlayState,
   getSession,
   importPoB2Build,
-  launchInGameOverlay,
   listSessions,
   parseMobalyticsBuild,
   parsePoE2Items,
@@ -79,6 +77,7 @@ import ChatItemComparison from "./ChatItemComparison";
 import CliQuotaAlert from "./CliQuotaAlert";
 import ChatToolbar from "./ChatToolbar";
 import ItemPasteModal from "./ItemPasteModal";
+import OverlayButton from "./OverlayButton";
 import SettingsModal from "./SettingsModal";
 import ModelBadge, { useActiveCli } from "./ModelBadge";
 import SetupButton from "./SetupButton";
@@ -364,8 +363,6 @@ export default function ChatInterface() {
   const [mobaUrl, setMobaUrl] = useState("");
   const [mobaLoading, setMobaLoading] = useState(false);
   const [mobaError, setMobaError] = useState<string | null>(null);
-  const [overlayLaunching, setOverlayLaunching] = useState(false);
-  const [overlayStatus, setOverlayStatus] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const setup = useSetupWindow(setSettingsOpen);
   // Bumped when the Setup window adds a guide, so the build panel reads it
@@ -733,22 +730,6 @@ export default function ChatInterface() {
           : s
       )
     );
-  };
-
-  const handleLaunchOverlay = async () => {
-    setOverlayLaunching(true);
-    setMobaError(null);
-    try {
-      const res = await launchInGameOverlay();
-      setOverlayStatus(t(res.already_running ? "nav.overlay_active" : "nav.overlay_launched"));
-      window.setTimeout(() => {
-        setOverlayStatus(null);
-      }, 4000);
-    } catch (err) {
-      setMobaError(errorText("err.overlay_launch", err));
-    } finally {
-      setOverlayLaunching(false);
-    }
   };
 
   // Discard items equipped from the overlay, the chat or the paste dialog
@@ -1575,19 +1556,7 @@ export default function ChatInterface() {
                 <span className="hidden [@container(min-width:900px)]:inline">{t("nav.sync_pob")}</span>
               </button>
 
-              <button
-                onClick={handleLaunchOverlay}
-                disabled={overlayLaunching}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1.5 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] hover:bg-[#291416] disabled:opacity-50"
-                title={t("nav.overlay_tip")}
-              >
-                {overlayLaunching ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#dfba78]" />
-                ) : (
-                  <Layers className="h-3.5 w-3.5 text-[#dfba78]" />
-                )}
-                <span className="hidden [@container(min-width:900px)]:inline">{overlayStatus || t("nav.overlay")}</span>
-              </button>
+              <OverlayButton place="topBar" onError={setMobaError} />
 
               <button
                 onClick={() => setMemoryModalOpen(true)}
@@ -2117,19 +2086,7 @@ export default function ChatInterface() {
                     <RefreshCw className={`h-3.5 w-3.5 text-[#dfba78] ${mobaLoading ? "animate-spin" : ""}`} />
                     <span className="hidden sm:inline">{t("nav.sync_pob")}</span>
                   </button>
-                  <button
-                    onClick={handleLaunchOverlay}
-                    disabled={overlayLaunching}
-                    className="inline-flex items-center gap-1 rounded border border-[#6e3a2b] bg-[#1f1011] px-2.5 py-1 text-xs font-medium text-[#f6d99a] transition hover:border-[#dfba78] disabled:opacity-50"
-                    title={t("nav.overlay_tip")}
-                  >
-                    {overlayLaunching ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#dfba78]" />
-                    ) : (
-                      <Layers className="h-3.5 w-3.5 text-[#dfba78]" />
-                    )}
-                    <span className="hidden sm:inline">{overlayStatus || t("nav.overlay")}</span>
-                  </button>
+                  <OverlayButton place="chatBar" onError={setMobaError} />
                   <button
                     onClick={() => setBuildStageOpen(true)}
                     className="inline-flex items-center gap-1 rounded border border-[#4a2225] bg-[#190e10] px-2.5 py-1 text-xs font-medium text-[#f3dca4] transition hover:border-[#dfba78]"
