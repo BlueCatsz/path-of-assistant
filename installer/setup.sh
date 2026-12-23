@@ -208,6 +208,28 @@ open(dst, "w", encoding="utf-8", newline="\n").write(text)
     ok_msg "Created backend/.env with free Google (Antigravity) defaults."
 }
 
+# What the browser calls the app's window on Wayland. The menu entry needs it, so that the taskbar shows our name and
+# icon. The browsers are those of launch_app.sh, in the same order.
+app_window_name() {
+    local browser
+    for browser in \
+        google-chrome google-chrome-stable \
+        chromium chromium-browser \
+        brave-browser brave \
+        microsoft-edge microsoft-edge-stable \
+        vivaldi vivaldi-stable; do
+        command -v "$browser" >/dev/null 2>&1 || continue
+        case "$browser" in
+            brave*) browser="brave" ;;
+            microsoft-edge*) browser="msedge" ;;
+            vivaldi*) browser="vivaldi" ;;
+            *) browser="chrome" ;;
+        esac
+        echo "${browser}-127.0.0.1__-Default"
+        return 0
+    done
+}
+
 install_shortcuts() {
     chmod +x "${ROOT_DIR}/launch_app.sh" "${ROOT_DIR}/stop_app.sh" "${SCRIPT_DIR}/setup.sh" 2>/dev/null || true
 
@@ -269,6 +291,8 @@ EOF
 
     local apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     local icon_path="${ROOT_DIR}/assets/poe2-oracle.png"
+    local window_name
+    window_name="$(app_window_name)"
     mkdir -p "$apps_dir"
     cat > "${apps_dir}/path-of-assistant.desktop" <<EOF
 [Desktop Entry]
@@ -281,6 +305,7 @@ Icon=${icon_path}
 Terminal=false
 Categories=Game;Utility;
 StartupNotify=false
+${window_name:+StartupWMClass=${window_name}}
 EOF
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "$apps_dir" >/dev/null 2>&1 || true

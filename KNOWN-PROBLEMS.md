@@ -30,6 +30,13 @@ Set the path of `Client.txt` in **Settings → Game log**. With Steam it is in t
 - It is found, but every question fails: run it once in a terminal and sign in there.
 - Its quota is used up: choose a fallback in **Settings → Fallback CLI**.
 
+## The taskbar on Linux shows the browser's name and icon
+
+- Run the installer again (`installer/setup.sh`): it writes the menu entry for the browser that opens the app.
+- **Chromium on KDE:** still the same if Chromium's own menu entry has the line `StartupWMClass=chromium`, because KDE
+  then gives it every Chromium window. Copy `/usr/share/applications/chromium.desktop` to
+  `~/.local/share/applications/` and delete that line in the copy. Normal Chromium windows keep their icon.
+
 ## The overlay on Linux
 
 | What you see | Fix |
