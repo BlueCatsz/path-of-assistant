@@ -56,7 +56,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [windows-latest, macos-latest]
+        # GitHub's Macs can take long to become free: a pull request does not wait for them
+        system: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "macos-latest"]') }}
     defaults:
       run:
         working-directory: backend
