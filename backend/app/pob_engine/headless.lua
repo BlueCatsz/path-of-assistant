@@ -1635,9 +1635,10 @@ do
 		fail(allocated and "The build has not taken a passive '%s'.%s" or "There is no passive '%s' left to take.%s", name, similar(name, names))
 	end
 
-	-- "set 2: <name>" takes a passive for one weapon set only, like the weapon set mode of PoB2's tree
+	-- "set 2: <name>" takes a passive for one weapon set only, like the weapon set mode of PoB2's tree.
+	-- Returns how many points were moved: the way to a passive and those behind it count too.
 	local function changePassives(build, passives, log, warnings, touchedSets)
-		local spec = build.spec
+		local spec, moved = build.spec, 0
 		local function difference(before)
 			local names = { }
 			for id, node in pairs(spec.allocNodes) do
@@ -1657,8 +1658,10 @@ do
 		for _, name in ipairs(passives.remove or { }) do
 			local node, before = findPassive(spec, name, true), taken()
 			if node.isFreeAllocate or node.isGrantedPassive then fail("%s costs no point, so it cannot be refunded.", node.dn) end
+			if (node.allocMode or 0) > 0 then touchedSets[node.allocMode] = true end
 			spec:DeallocNode(node)
 			local names = difference(before)
+			moved = moved + #names
 			log[#log + 1] = ("Refund %s (%d points: %s)"):format(before[node.id], #names, table.concat(names, ", "))
 		end
 		local function weaponSetPoints() return math.max(select(5, spec:CountAllocNodes())) end
@@ -1688,6 +1691,7 @@ do
 			spec:AllocNode(node)
 			spec.allocMode = 0
 			local names = difference(before)
+			moved = moved + #names
 			if not spec.allocNodes[node.id] then fail("PoB2 cannot connect the passive '%s' to this tree.", label) end
 			if set > 0 then touchedSets[set] = true end
 			log[#log + 1] = ("Take %s%s (%d points: %s)"):format(label, set > 0 and " for weapon set " .. set or "", #names, table.concat(names, ", "))
@@ -1698,6 +1702,7 @@ do
 		if most and points > most and points > pointsBefore then
 			warnings[#warnings + 1] = ("Needs %d weapon set points, the character has %d."):format(points, most)
 		end
+		return moved
 	end
 
 	local function putOn(build, entry, log, warnings)
@@ -1788,7 +1793,7 @@ do
 			local build = assert(currentBuild(), "No build loaded.")
 			assert(build.spec and build.calcsTab and build.skillsTab and build.configTab, "No build loaded.")
 			local warnings, watched, unmeasured, touchedSets = { }, { }, { }, { }
-			local addsMainSkill = false
+			local addsMainSkill, passivePoints = false, nil
 			for _, entry in ipairs(changes.gems or { }) do
 				if entry.new and setup.main_skill and same(entry.new[1].name, setup.main_skill) then
 					addsMainSkill = not pcall(findGroup, build, setup.main_skill)
@@ -1809,7 +1814,7 @@ do
 				for _, entry in ipairs(setup.config or { }) do setConfig(build, entry, log, warnings) end
 			end)
 			step(function(log)
-				if changes.passives then changePassives(build, changes.passives, log, warnings, touchedSets) end
+				if changes.passives then passivePoints = changePassives(build, changes.passives, log, warnings, touchedSets) end
 				for _, entry in ipairs(changes.items or { }) do putOn(build, entry, log, warnings) end
 				for _, entry in ipairs(changes.gems or { }) do
 					if entry.new then
@@ -1841,6 +1846,7 @@ do
 			return {
 				ok = true, setup = measured, changes = steps[#steps].log, warnings = warnings, saved = saved,
 				before = steps[math.max(#steps - 1, 1)].result, after = steps[#steps].result, config = configInUse(build),
+				passive_points = passivePoints,
 			}
 		end)
 		if not ok then result = { ok = false, error = tostring(result) } end

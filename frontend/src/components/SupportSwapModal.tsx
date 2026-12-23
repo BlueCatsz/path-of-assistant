@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, Loader2, Sparkles, TriangleAlert } from "lucide-react";
-import { type FittingSupport, type SupportSwapResult, getFittingSupports, trySupportSwap } from "@/lib/api";
+import { ArrowLeftRight, Loader2 } from "lucide-react";
+import { type FittingSupport, type WhatIfResult, getFittingSupports, trySupportSwap } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { errorText } from "@/lib/translate";
 import ModalFrame from "./ModalFrame";
-import { tone, useNumbers } from "./PassiveRespecPanel";
+import { useNumbers } from "./PassiveRespecPanel";
+import WhatIfAnswer from "./WhatIfAnswer";
 
 export interface SupportSwap {
   /** The skill's name, and its number in PoB2 when the import knows it */
@@ -47,12 +48,12 @@ interface SupportSwapModalProps {
 
 /** "What if I use another support gem here?": PoB2's before and after, without the AI. */
 export default function SupportSwapModal({ sessionId, swap, locName, onClose, onAskAI }: SupportSwapModalProps) {
-  const { lang, t, ts } = useI18n();
-  const { number, percent } = useNumbers();
+  const { lang, t } = useI18n();
+  const { percent } = useNumbers();
   const [supports, setSupports] = useState<FittingSupport[] | null>(null);
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<FittingSupport | null>(null);
-  const [result, setResult] = useState<SupportSwapResult | null>(null);
+  const [result, setResult] = useState<WhatIfResult | null>(null);
   const [error, setError] = useState("");
   // Bumped with every pick, so a slow answer for the previous gem is dropped
   const requestRef = useRef(0);
@@ -91,13 +92,6 @@ export default function SupportSwapModal({ sessionId, swap, locName, onClose, on
       if (request === requestRef.current) setError(errorText("swap.failed", err));
     }
   };
-
-  const rows = result
-    ? ([
-        [`DPS (${locName(result.dps_of)})`, result.dps_before, result.dps_after, result.dps_pct],
-        ["EHP", result.ehp_before, result.ehp_after, result.ehp_pct],
-      ] as const)
-    : [];
 
   return (
     <ModalFrame
@@ -158,49 +152,12 @@ export default function SupportSwapModal({ sessionId, swap, locName, onClose, on
           )}
           {error && <p className="text-xs text-rose-200">{error}</p>}
           {picked && result && (
-            <div className="space-y-2 rounded border border-[#4a2225] bg-[#120a0c] p-3 text-xs text-[#dfd8cf]">
-              <div className="font-semibold text-[#f3dca4]">{picked.localized_name}</div>
-              <table className="w-full text-right font-mono">
-                <tbody>
-                  {rows.map(([label, before, after, pct]) => (
-                    <tr key={label}>
-                      <th scope="row" className="py-0.5 pr-3 text-left font-sans font-normal text-[#b8a5a1]">
-                        {label}
-                      </th>
-                      <td>{number(before)}</td>
-                      <td className="px-2 text-[#6e5a57]">→</td>
-                      <td className="font-semibold text-[#f3e9dc]">{number(after)}</td>
-                      <td className={`w-20 font-semibold ${tone(pct)}`}>{percent(pct)}</td>
-                    </tr>
-                  ))}
-                  {result.other_stats.map((row) => (
-                    <tr key={row.label} className="text-[11px]">
-                      <th scope="row" className="py-0.5 pr-3 text-left font-sans font-normal text-[#9c8985]">
-                        {row.label}
-                      </th>
-                      <td>
-                        {number(row.before, 2)}
-                        {row.percent ? "%" : ""}
-                      </td>
-                      <td className="px-2 text-[#6e5a57]">→</td>
-                      <td className={tone(row.better ? 1 : -1)}>
-                        {number(row.after, 2)}
-                        {row.percent ? "%" : ""}
-                      </td>
-                      <td />
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {[...result.breaks, ...result.warnings].map((text) => (
-                <p key={text} className="flex gap-1.5 text-[11px] leading-snug text-amber-200">
-                  <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
-                  <span>{ts(text)}</span>
-                </p>
-              ))}
-              <button
-                type="button"
-                onClick={() =>
+            <div className="rounded border border-[#4a2225] bg-[#120a0c] p-3">
+              <WhatIfAnswer
+                title={picked.localized_name}
+                result={result}
+                locName={locName}
+                onAskAI={() =>
                   onAskAI(
                     t("swap.question", {
                       skill: swap.skill,
@@ -211,11 +168,7 @@ export default function SupportSwapModal({ sessionId, swap, locName, onClose, on
                     }) + " "
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded border border-[#b58a42]/80 bg-[#24170c] px-2.5 py-1 font-semibold text-[#f2d291] transition hover:border-[#ebd094] hover:text-[#fff0c9]"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {t("swap.ask_ai")}
-              </button>
+              />
             </div>
           )}
         </div>
