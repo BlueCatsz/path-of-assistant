@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import configparser
 import os
+import re
+import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -424,6 +428,50 @@ def test_linux_shell_scripts_use_lf_and_exist():
         raw = path.read_bytes()
         assert raw.startswith(b"#!/usr/bin/env bash\n"), f"{rel} must start with bash shebang and LF"
         assert b"\r\n" not in raw, f"{rel} contains CRLF line endings"
+
+
+def _shell_function(script: str, name: str) -> str:
+    return re.search(rf"^{name}\(\) {{\n.*?^}}\n", script, re.S | re.M)[0]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="The menu entry of Linux")
+@pytest.mark.parametrize(("browsers", "window_name"), [
+    (["google-chrome-stable", "brave"], "chrome-127.0.0.1__-Default"),
+    (["chromium"], "chrome-127.0.0.1__-Default"),
+    (["brave"], "brave-127.0.0.1__-Default"),
+    (["microsoft-edge-stable"], "msedge-127.0.0.1__-Default"),
+    (["vivaldi"], "vivaldi-127.0.0.1__-Default"),
+    ([], None),
+])
+def test_the_menu_entry_names_the_window_of_the_browser_that_opens(tmp_path: Path, browsers, window_name):
+    setup = (Path(__file__).resolve().parents[2] / "installer" / "setup.sh").read_text(encoding="utf-8")
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    for tool in ("mkdir", "ln", "cat", "chmod"):
+        (programs / tool).symlink_to(shutil.which(tool))
+    for browser in browsers:
+        (programs / browser).write_text("#!/bin/sh\n")
+        (programs / browser).chmod(0o755)
+    script = "set -euo pipefail\nok_msg() { :; }\n" + "".join(
+        _shell_function(setup, name) for name in ("app_window_name", "install_shortcuts")
+    ) + "install_shortcuts\n"
+    env = {"HOME": str(tmp_path), "PATH": str(programs), "IS_MACOS": "0", "ROOT_DIR": str(tmp_path), "SCRIPT_DIR": str(tmp_path)}
+    subprocess.run([shutil.which("bash"), "-c", script], env=env, check=True)
+
+    entry = configparser.ConfigParser(interpolation=None)
+    entry.optionxform = str
+    entry.read(tmp_path / ".local/share/applications/path-of-assistant.desktop", encoding="utf-8")
+    assert entry["Desktop Entry"]["Name"] == "Path of Assistant"
+    assert entry["Desktop Entry"].get("StartupWMClass") == window_name
+
+
+def test_the_installer_and_the_launcher_know_the_same_browsers():
+    root = Path(__file__).resolve().parents[2]
+    lists = [
+        re.search(r"for \w+ in \\\n(\s+google-chrome .*?); do", (root / rel).read_text(encoding="utf-8"), re.S)[1]
+        for rel in ("launch_app.sh", "installer/setup.sh")
+    ]
+    assert lists[0].replace("\\", "").split() == lists[1].replace("\\", "").split()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX chmod verification")
