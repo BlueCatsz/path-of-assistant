@@ -371,7 +371,7 @@ export default function SkillsGrid({
                             {gemLevelLabel(sub)}
                           </span>
                         )}
-                        {canTrySupports && sessionId && !skill.source && (
+                        {canTrySupports && sessionId && (
                           <SupportSwapButton
                             gemName={lSub}
                             onClick={() => {
