@@ -80,6 +80,14 @@ _NO_WORKING_NOTES = (
     "commands, file paths, shells, failed attempts or retries."
 )
 
+# Comes with every message, so a running chat follows it too
+_ANSWER_STYLE = (
+    "Answer like a friend who knows the game: the answer first, in plain words, then why it helps and what to do in game. "
+    "Under 150 words unless the question needs more. Round numbers, show before → after, at most 3 options. Never list PoB2 "
+    "settings or side stats; name a condition only when it changes the advice, in words (\"only while the enemy is frozen\"). "
+    "The user asks when they want details."
+)
+
 BASE_SYSTEM_PROMPT = """You are an expert Path of Exile 2 (PoE 2) build strategist, mechanics specialist, and gear advisor.
 
 ## Your Live PoE 2 Tools (Use Them Autonomously!)
@@ -1490,7 +1498,7 @@ def _build_fresh_prompt(
 
     parts.append(f"## LATEST USER MESSAGE\n{latest_user_text}")
     parts.append(
-        "Use your tools as needed, then give a clear, accurate, grounded response. "
+        f"Use your tools as needed, then give a clear, accurate, grounded response. {_ANSWER_STYLE} "
         + _language_directive(latest_user_text)
     )
 
@@ -1534,7 +1542,7 @@ def _build_resumed_prompt(
         parts.append("## PRECOMPUTED DETERMINISTIC DATA\n" + "\n\n".join(precomputed_blocks))
 
     parts.append(latest_user_text)
-    parts.append(_language_directive(latest_user_text))
+    parts.append(f"{_ANSWER_STYLE} {_language_directive(latest_user_text)}")
     return "\n\n---\n\n".join(parts)
 
 

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from app import agent
 from app.agent import (
     _build_fresh_prompt,
     _build_resumed_prompt,
@@ -190,3 +191,10 @@ Item Level: 80
     assert pasted[0]["dps"]["physical_dps"] == 180.0
     assert len(remaining) == 1
     assert remaining[0]["name"] == "Lightning Arrow"
+
+
+def test_every_message_asks_for_a_short_plain_answer():
+    """Also a follow-up in a chat whose first prompt did not say it yet."""
+    question = "Is this crossbow worth it?"
+    assert agent._ANSWER_STYLE in _build_fresh_prompt([{"role": "user", "content": question}], "wiki_only")
+    assert agent._ANSWER_STYLE in _build_resumed_prompt(question, context_changed=False)
