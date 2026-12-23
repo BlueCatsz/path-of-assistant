@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from app import item_translate
+from app import item_parser, item_text_table, item_translate
 from app.item_translate import (
     clean_reply,
     is_english_item,
@@ -867,3 +867,12 @@ def test_korean_reverse_table_localizes_tooltips():
     assert rev.localize_stat("+42 to maximum Life") == "생명력 최대치 +42"
     assert load_passive_table("ko").fallback is rev
     assert load_gem_table("ko").fallback is rev
+
+
+def test_recognising_an_item_builds_no_stat_lists_of_the_nine_languages():
+    """They are 270,000 patterns, which made the first copied item of a session take three times as long."""
+    item_text_table.load_table.cache_clear()
+    item_parser._known_header_labels.cache_clear()
+    assert item_parser.looks_like_item_copy("Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\nItem Level: 75\n")
+    tables = [item_text_table.load_table(language) for language in item_text_table.available_languages()]
+    assert len(tables) == 9 and not any({"templates", "english"} & set(vars(table)) for table in tables)
