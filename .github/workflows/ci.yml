@@ -50,6 +50,34 @@ jobs:
           DEBUG_TRACE_LOG: "false"
         run: python -m pytest -q -rs
 
+  other-systems:
+    name: Backend tests (${{ matrix.system }})
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run tests
+        env:
+          TRADE_PRICE_CHECK_ENABLED: "false"
+          DEBUG_TRACE_LOG: "false"
+        run: python -m pytest -q -rs
+
   frontend:
     name: Frontend build
     runs-on: ubuntu-latest
