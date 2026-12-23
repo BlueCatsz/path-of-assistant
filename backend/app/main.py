@@ -2290,6 +2290,22 @@ async def overlay_launch_endpoint(request: Request):
     }
 
 
+@app.get("/api/overlay/window")
+async def overlay_window_endpoint(request: Request):
+    """Whether the overlay runs, and its key: the small part of /api/overlay/state for the Overlay button."""
+    return _overlay_window_state(request)
+
+
+@app.post("/api/overlay/close", dependencies=[Depends(_same_site_request)])
+async def overlay_close_endpoint(request: Request):
+    """Close the overlay. On Linux the program itself is ended, so this also works when its page hangs."""
+    if sys.platform != "linux":
+        overlay_hub.publish("overlay_command", {"command": "quit", "payload": {}})
+    elif not await asyncio.to_thread(overlay_linux_start.stop, _own_port(request)):
+        raise HTTPException(status_code=500, detail="The overlay did not close.")
+    return {"ok": True}
+
+
 @app.get("/api/overlay/events")
 async def overlay_events_endpoint():
     """Live Server-Sent Events stream for the In-Game Overlay (clipboard compares, Client.txt zone/level, hotkeys)."""

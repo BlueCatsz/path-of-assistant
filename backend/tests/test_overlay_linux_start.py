@@ -1,9 +1,10 @@
-"""The app's Overlay button on Linux: starts the overlay once and says in plain words why it cannot."""
+"""The app's Overlay button on Linux: starts the overlay once, closes it, and says in plain words why it cannot."""
 
 from __future__ import annotations
 
 import ast
 import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -18,16 +19,17 @@ from app import overlay_linux_start  # noqa: E402
 
 BACKEND = Path(__file__).resolve().parent.parent
 RUNS = """
-import fcntl, sys, time
+import fcntl, signal, sys, time
 sys.path.insert(0, {backend!r})
-from app.overlay_linux_start import lock_path
+from app.overlay_linux_start import lock_path, lock_text
 if "--check" in sys.argv: sys.exit()
 time.sleep(0.3)
 lock = lock_path(int(sys.argv[-1])).open("w")
 fcntl.flock(lock, fcntl.LOCK_EX)
-lock.write("Meta+O"); lock.flush()
+lock.write(lock_text("Meta+O")); lock.flush()
 time.sleep(60)
 """
+HANGS = RUNS.replace("time.sleep(0.3)", "signal.signal(signal.SIGTERM, signal.SIG_IGN)")
 FAILS = "import sys; print('12:00 [window] something'); sys.exit('Not installed: xprop (xorg-xprop).')"
 
 
@@ -44,10 +46,12 @@ def overlay(monkeypatch, tmp_path):
     client = TestClient(main_mod.app)
 
     def launch(script: str):
-        overlay_linux_start.SCRIPT.write_text(script.format(backend=str(BACKEND)) if script is RUNS else script)
+        overlay_linux_start.SCRIPT.write_text(script.replace("{backend!r}", repr(str(BACKEND))))
         return client.post("/api/overlay/launch")
 
     launch.state = lambda: client.get("/api/overlay/state").json()
+    launch.window = lambda: client.get("/api/overlay/window").json()
+    launch.close = lambda: client.post("/api/overlay/close")
     yield launch
     if overlay_linux_start._started:
         overlay_linux_start._started.kill()
@@ -63,6 +67,29 @@ def test_the_button_starts_the_overlay_once_and_names_its_key(overlay):
     assert (overlay.state()["overlay_running"], overlay.state()["drawer_key"]) == (True, "Meta+O")
     again = overlay(RUNS).json()
     assert again["already_running"] is True and overlay_linux_start._started is process
+
+
+@pytest.mark.parametrize("script", [RUNS, HANGS])
+def test_the_button_closes_the_overlay_also_one_that_hangs(overlay, monkeypatch, script):
+    monkeypatch.setattr(overlay_linux_start, "STOP_TIMEOUT_S", 0.5)
+    overlay(script)
+    assert overlay.window()["overlay_running"] is True
+    assert overlay.close().status_code == 200
+    assert overlay_linux_start._started.wait(5) == (-signal.SIGTERM if script is RUNS else -signal.SIGKILL)
+    assert overlay.window()["overlay_running"] is False
+    assert overlay(RUNS).json()["launched"] is True
+
+
+def test_closing_without_an_overlay_does_nothing(overlay):
+    assert overlay.close().status_code == 200
+
+
+def test_an_overlay_that_names_no_process_is_left_alone(overlay, monkeypatch):
+    """Process 0 would be the app itself and everything it started."""
+    monkeypatch.setattr(overlay_linux_start, "STOP_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(overlay_linux_start, "_send", lambda *args: pytest.fail(f"killed {args}"))
+    overlay(RUNS.replace('lock_text("Meta+O")', '"Meta+O"'))
+    assert overlay.close().status_code == 500 and overlay.window()["drawer_key"] == "Meta+O"
 
 
 def test_a_crashed_overlay_does_not_count_as_running(overlay):

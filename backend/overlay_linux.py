@@ -49,7 +49,7 @@ except (ImportError, ValueError) as exc:
     )
 
 from app.item_parser import is_poe_item_text
-from app.overlay_linux_start import BACKEND_DIR, lock_path
+from app.overlay_linux_start import BACKEND_DIR, lock_path, lock_text
 from overlay_app import (
     GAME_EXE_PREFIX,
     MODE_GEOMETRY,
@@ -150,6 +150,19 @@ def game_screen() -> Any:
         x11.close()
 
 
+def users_screen() -> Any:
+    """The screen the user works on, as KWin sees it: the one with the app when its button was just pressed."""
+    display, screen = Gdk.Display.get_default(), Gdk.Screen.get_default()
+    try:
+        name = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
+            "org.kde.KWin", "/KWin", "org.kde.KWin", "activeOutputName", None, None,
+            Gio.DBusCallFlags.NO_AUTO_START, 1000, None).unpack()[0]
+    except GLib.Error:  # another desktop
+        name = ""
+    numbers = range(display.get_n_monitors())
+    return display.get_monitor(next((n for n in numbers if screen.get_monitor_plug_name(n) == name), 0))
+
+
 class Overlay:
     """The window: a layer-shell surface above everything, showing the normal overlay page."""
 
@@ -203,7 +216,7 @@ class Overlay:
         self.window.add(self.view)
         self.window.connect("destroy", Gtk.main_quit)
         self.window.connect("notify::is-active", lambda *_: self.update_visibility())
-        self._use_screen(monitor or game_screen() or Gdk.Display.get_default().get_monitor(0))
+        self._use_screen(monitor or game_screen() or users_screen())
         self.set_mode("mini")
         self.view.show()
         self.window.show()
@@ -539,7 +552,7 @@ class ClipboardWatcher(LineWatcher):
 
 
 class RunningLock:
-    """Held while the overlay runs, so there is only one. The app reads the key from the file."""
+    """Held while the overlay runs, so there is only one. The app reads the key and the process id from the file."""
 
     def __init__(self, port: int) -> None:
         path = lock_path(port)
@@ -554,7 +567,7 @@ class RunningLock:
     def write_key(self, label: str) -> None:
         self.file.seek(0)
         self.file.truncate()
-        self.file.write(label)
+        self.file.write(lock_text(label))
         self.file.flush()
 
 

@@ -210,7 +210,7 @@ A frameless, always-on-top HUD over Path of Exile 2 powered by the same local se
 
 | Step | Action | Result |
 | :---: | :--- | :--- |
-| **1** | Click **Overlay** in the app *(or run `launch_overlay.vbs`)* | Mini HUD appears at the top of the screen with your current zone and build DPS. |
+| **1** | Click **Overlay** in the app *(or run `launch_overlay.vbs`)* | Mini HUD appears at the top of the screen with your current zone and build DPS. Click the button again to close it. |
 | **2** | Press **`Ctrl+C`** on any item in game | **Item Compare** opens with an upgrade / sidegrade / downgrade verdict and exact **character DPS before → after** (plus Life, ES, EHP &amp; uncapped resists) calculated by your installed PoB2. |
 | **3** | Click **Ask AI Strategist: Should I Equip This?** | **Quick AI** answers using your real PoB2 stats, resistances, and skills. |
 | **4** | Press **`"`** *(left of `1` on TR-Q, `` ` `` on US — rebindable)* | Toggles the drawer cleanly back to the mini HUD. |

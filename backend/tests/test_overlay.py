@@ -494,6 +494,17 @@ def test_overlay_launch_endpoint_spawns_or_reuses(monkeypatch):
     assert len(spawned) == 1
 
 
+def test_closing_the_overlay_on_windows_asks_its_window_to_quit(monkeypatch):
+    import sys
+    import app.main as main_mod
+
+    sent = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(main_mod.overlay_hub, "publish", lambda name, payload: sent.append((name, payload["command"])))
+    assert TestClient(app).post("/api/overlay/close").status_code == 200
+    assert sent == [("overlay_command", "quit")]
+
+
 def test_overlay_launch_message_uses_bound_drawer_key(monkeypatch, tmp_path: Path):
     import sys
     import app.main as main_mod
