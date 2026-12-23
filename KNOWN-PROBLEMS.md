@@ -46,5 +46,6 @@ Set the path of `Client.txt` in **Settings → Game log**. With Steam it is in t
 | The key does nothing | It only works while the game or the overlay is in front. The desktop asks once to approve it: open **Settings → Drawer key** in the app and approve or change it there. |
 | The bar is on the wrong screen | It moves to the game's screen as soon as the game is in front. Without the game it opens on the screen with the app: click **Quit overlay**, move the app there and open it again. |
 | The bar does not react | Click the lit **Quit overlay** button in the app. It also ends an overlay that hangs. |
+| Key, copied items and automatic hiding do nothing while the game runs inside gamescope | The overlay does not recognise the game there. Start the game without gamescope. |
 | Clicks go through the bar | It is locked. The drawer key unlocks it. |
 | Anything else | The overlay's own messages are in `backend/data/overlay.log`. |
