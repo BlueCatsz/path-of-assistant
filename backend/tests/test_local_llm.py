@@ -616,7 +616,7 @@ def test_local_llm_status_tolerates_malformed_sizes(monkeypatch):
         status_code = 200
 
         def json(self):
-            return {"models": [{"name": "qwen", "size_vram": "n/a", "size": 4.5e9}]}
+            return {"models": [{"name": "qwen", "size_vram": "n/a", "size": 4.5e9}, {"name": "gemma", "size": float("inf")}]}
 
     class _Client:
         def __init__(self, **_kw): pass
@@ -628,7 +628,7 @@ def test_local_llm_status_tolerates_malformed_sizes(monkeypatch):
     status = local_llm.get_local_llm_status("http://127.0.0.1:11434/v1")
     assert status["reachable"] is True
     assert status["loaded_models"][0]["size_vram_bytes"] == 0
-    assert status["loaded_models"][0]["size_bytes"] == 4_500_000_000
+    assert [model["size_bytes"] for model in status["loaded_models"]] == [4_500_000_000, 0]
 
 
 def _feed(deltas: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:

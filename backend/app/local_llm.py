@@ -143,7 +143,7 @@ def is_local_llm_reachable(base_url: str, timeout: float = 1.5, use_cache: bool 
 def _safe_int(value: Any) -> int:
     try:
         return max(0, int(float(value or 0)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 

@@ -388,5 +388,5 @@ def guide_view(guide: dict[str, Any], build: dict[str, Any] | None, variant: int
 def build_level(build: dict[str, Any] | None) -> int:
     try:
         return int(float((build or {}).get("level") or 1))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 1

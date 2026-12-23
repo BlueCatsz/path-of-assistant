@@ -641,7 +641,7 @@ def parse_pob_xml(xml_text: str, source_url: str = "") -> dict[str, Any]:
     tree = get_passive_tree()
     tree_el = root.find("Tree")
     if tree_el is not None:
-        active_spec = int(tree_el.attrib.get("activeSpec") or 1)
+        active_spec = int(_to_number(tree_el.attrib.get("activeSpec")) or 1)
         specs = tree_el.findall("Spec")
         spec = specs[active_spec - 1] if 0 < active_spec <= len(specs) else (specs[0] if specs else None)
         if spec is not None:
