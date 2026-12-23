@@ -45,6 +45,7 @@ This repository is a local-first **Path of Exile 2** Hybrid Workspace (FastAPI b
 - **Run backend tests:**
   - Windows: `cd backend && .\.venv\Scripts\pytest.exe -v`
   - macOS/Linux: `cd backend && ./.venv/bin/pytest -v`
+- **Check the Linux overlay** after changing it: `cd backend && ./.venv/bin/python tests/overlay_desktop/check_overlay.py`. It presses keys and clicks in an invisible KDE desktop, about a minute ([README](backend/tests/overlay_desktop/README.md)).
 - **Build static frontend:**
   - Windows: `cd frontend && $env:NEXT_PUBLIC_API_URL=""; npm run build`
   - macOS/Linux: `cd frontend && NEXT_PUBLIC_API_URL="" npm run build`
