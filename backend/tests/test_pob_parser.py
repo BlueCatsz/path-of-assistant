@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 import app.main as main_mod
 import app.pob_parser as pob_parser
 from app.agent import _format_compact_build
+from app.build_guide import build_level
 from app.pob_parser import decode_pob_xml, parse_pob_xml
 from app.sessions import SessionStore
 
@@ -452,3 +453,10 @@ def test_a_sync_during_a_wiki_outage_keeps_the_pictures(tmp_path, monkeypatch):
         assert [it["icon_url"] for it in variant["items"]] == ["charm.png", ""]
         assert variant["skills"][0]["icon_url"] == "spark.png"
         assert variant["skills"][0]["supports"][0]["icon_url"] == "gem.png"
+
+
+@pytest.mark.parametrize("odd", ["nil", "inf", "nan", "1.5", "-3", "999"])
+def test_a_damaged_level_or_tree_number_still_loads_the_build(odd):
+    xml = f'<PathOfBuilding2><Build level="{odd}" className="Ranger"/><Tree activeSpec="{odd}"><Spec nodes=""/></Tree></PathOfBuilding2>'
+    build = parse_pob_xml(xml)
+    assert build["variants"] and isinstance(build_level(build), int)

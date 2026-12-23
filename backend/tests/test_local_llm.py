@@ -616,7 +616,7 @@ def test_local_llm_status_tolerates_malformed_sizes(monkeypatch):
         status_code = 200
 
         def json(self):
-            return {"models": [{"name": "qwen", "size_vram": "n/a", "size": 4.5e9}]}
+            return {"models": [{"name": "qwen", "size_vram": "n/a", "size": 4.5e9}, {"name": "gemma", "size": float("inf")}]}
 
     class _Client:
         def __init__(self, **_kw): pass
@@ -628,7 +628,7 @@ def test_local_llm_status_tolerates_malformed_sizes(monkeypatch):
     status = local_llm.get_local_llm_status("http://127.0.0.1:11434/v1")
     assert status["reachable"] is True
     assert status["loaded_models"][0]["size_vram_bytes"] == 0
-    assert status["loaded_models"][0]["size_bytes"] == 4_500_000_000
+    assert [model["size_bytes"] for model in status["loaded_models"]] == [4_500_000_000, 0]
 
 
 def _feed(deltas: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
@@ -790,3 +790,31 @@ def test_local_llm_vram_status_unload_and_auto_unload_on_switch(monkeypatch):
     resp = client.put("/api/settings", json={"cli_provider": "agy"})
     assert resp.status_code == 200
     assert unload_calls == ["http://127.0.0.1:11434/v1"]
+
+
+def test_a_mistyped_server_address_is_reported_like_a_server_that_is_off():
+    address = "http://[::1"
+    assert local_llm.get_local_llm_status(address)["reachable"] is False
+    assert local_llm.unload_local_llm_models(address, model="qwen3")["errors"]
+
+    async def turn():
+        return [event async for event in local_llm.run_ollama_turn(address, model="qwen3", prompt="hi", use_tools=False)]
+
+    (event,) = asyncio.run(turn())
+    assert event["type"] == "_turn_error" and "Could not reach local LLM" in event["message"]
+
+
+def test_tool_arguments_sent_as_an_object_are_read_like_text():
+    calls: dict = {}
+    part = {"id": "a", "function": {"name": "poe2_tree_search", "arguments": {"query": "life"}}}
+    local_llm._OpenAiApi("http://x/v1", "m").read_line(_sse({"choices": [{"delta": {"tool_calls": [part]}}]}), calls, {})
+    assert calls[0]["function"] == {"name": "poe2_tree_search", "arguments": '{"query": "life"}'}
+
+
+@pytest.mark.parametrize("odd", [5, True, "text", [None], [[]], [3], {"a": 1}, {"tool_calls": 5}, {"tool_calls": [{"function": 5}]}])
+def test_an_answer_of_the_wrong_shape_never_ends_the_turn(odd):
+    openai, ollama = local_llm._OpenAiApi("http://x/v1", "m"), local_llm._OllamaApi("http://x", "m", 1024)
+    for chunk in ({"choices": odd}, {"choices": [{"delta": odd}]}, {"choices": [{"delta": {"content": odd, "tool_calls": odd}}]}):
+        assert isinstance(openai.read_line(_sse(chunk), {}, {}), str)
+    for chunk in ({"message": odd}, {"message": {"content": odd, "tool_calls": odd}}):
+        assert isinstance(ollama.read_line(json.dumps(chunk), {}, {}), str)

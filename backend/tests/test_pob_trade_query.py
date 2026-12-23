@@ -177,3 +177,12 @@ def test_pob_trade_url_roundtrip_and_weight_parsing():
     tok += "=" * ((4 - len(tok) % 4) % 4)
     decoded = json.loads(gzip.decompress(base64.urlsafe_b64decode(tok)))
     assert decoded == sample
+
+
+def test_without_the_trade_sites_data_the_answer_says_so(pob2, monkeypatch):
+    async def offline():
+        raise ConnectionError("All connection attempts failed")
+
+    monkeypatch.setattr(ptq, "load_trade_data", offline)
+    link = _link()
+    assert link["ok"] is False and link["error"] == "trade_data_unavailable" and "pathofexile.com" in link["message"]

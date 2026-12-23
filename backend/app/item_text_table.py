@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -160,9 +160,8 @@ class TranslatedLine:
 class ItemTextTable:
     def __init__(self, data: dict[str, Any]):
         self.language = data.get("language", "")
-        self.templates = [_Template(src, en) for src, en in data.get("stats", [])]
-        self.english = [_Template(en, en) for en in data.get("english_only_stats", [])]
-        self.english += [_Template(en, en) for _src, en in data.get("stats", [])]
+        self._stats: list[list[str]] = data.get("stats", [])
+        self._english_only_stats: list[str] = data.get("english_only_stats", [])
         self.item_classes: dict[str, str] = {k.lower(): v for k, v in data.get("item_classes", {}).items()}
         self.base_types: dict[str, str] = {k.lower(): v for k, v in data.get("base_types", {}).items()}
         self.words: dict[str, str] = {k.lower(): v for k, v in data.get("words", {}).items()}
@@ -174,6 +173,16 @@ class ItemTextTable:
         self._cjk_labels_by_length = sorted(
             ((k, v) for k, v in self.labels.items() if _CJK_RE.search(k) and not _HANGUL_RE.search(k)), key=lambda kv: -len(kv[0])
         )
+
+    # Built on first use: most lookups only need the words and labels of a language, and the
+    # stats of all languages together are 270,000 templates.
+    @cached_property
+    def templates(self) -> list[_Template]:
+        return [_Template(source, english) for source, english in self._stats]
+
+    @cached_property
+    def english(self) -> list[_Template]:
+        return [_Template(en, en) for en in (*self._english_only_stats, *(en for _, en in self._stats))]
 
     # -- pieces ---------------------------------------------------------------------------
     def _tags_to_english(self, line: str) -> str:

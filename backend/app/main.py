@@ -31,6 +31,7 @@ from app.app_settings import apply_saved_cli_choices, router as app_settings_rou
 from app.build_guide import MAX_UPLOAD_BYTES, build_level, guide_view, parse_guide, suggest_stage
 from app.build_progress import points, progress_key, snapshot
 from app.cache import cache
+from app.clean_json import CleanJSONRoute
 from app.cli_models import list_cli_models
 from app.cli_quota import cli_quota
 from app.config import CliProvider, get_settings
@@ -131,6 +132,7 @@ app = FastAPI(
     version="1.9.3",
     lifespan=lifespan,
 )
+app.router.route_class = CleanJSONRoute
 
 app.add_middleware(
     CORSMiddleware,

@@ -353,7 +353,11 @@ async def generate_pob_trade_link(
     """Generate the EXACT PoB2 ``TradeQueryGenerator`` query + compact gzipped trade2 URL."""
     pob_slot = resolve_pob_slot(slot)
     stat_weights = parse_stat_weights(weights)
-    data = await load_trade_data()
+    try:
+        data = await load_trade_data()
+    except Exception as exc:  # network / Cloudflare problems
+        message = f"Could not load official trade data from pathofexile.com: {exc}"
+        return {"ok": False, "error": "trade_data_unavailable", "message": message, "slot": pob_slot}
     stats_data = data.get("stats") or []
 
     if audit is None and (auto_constraints or pob_slot.startswith("Weapon")):

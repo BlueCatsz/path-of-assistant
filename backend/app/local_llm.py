@@ -33,6 +33,10 @@ _REACHABILITY_CACHE_TTL_S = 10.0
 _reachability_cache: dict[str, tuple[float, bool]] = {}
 
 
+# A mistyped address is an error of its own in httpx, not an HTTPError
+_NO_CONTACT = (httpx.HTTPError, httpx.InvalidURL, OSError)
+
+
 def normalize_base_url(base_url: str) -> str:
     """Normalize an Ollama or OpenAI-compatible server URL to end with ``/v1``."""
     raw = (base_url or "http://127.0.0.1:11434/v1").strip().rstrip("/")
@@ -139,7 +143,7 @@ def is_local_llm_reachable(base_url: str, timeout: float = 1.5, use_cache: bool 
 def _safe_int(value: Any) -> int:
     try:
         return max(0, int(float(value or 0)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -164,7 +168,7 @@ def get_local_llm_status(
             if resp.status_code != 200:
                 return empty
             data = resp.json()
-    except (httpx.HTTPError, ValueError, OSError):
+    except (*_NO_CONTACT, ValueError):
         return empty
     models = data.get("models") if isinstance(data, dict) else None
     if not isinstance(models, list):
@@ -225,7 +229,7 @@ def unload_local_llm_models(
                             unloaded.append(name)
                         else:
                             errors.append(f"{name}: HTTP {resp.status_code}")
-                    except httpx.HTTPError as exc:
+                    except (httpx.HTTPError, httpx.InvalidURL) as exc:
                         errors.append(f"{name}: {exc}")
         except OSError as exc:
             errors.append(str(exc))
@@ -357,6 +361,16 @@ def _json_object(raw: Any) -> dict[str, Any]:
     return raw if isinstance(raw, dict) else {}
 
 
+def _objects(raw: Any) -> list[dict[str, Any]]:
+    """The objects of a list that may be garbage (then empty)."""
+    return [entry for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
+
+
+def _text(raw: Any) -> str:
+    """Streamed text. Tool arguments may also come as a finished object."""
+    return raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False) if raw and isinstance(raw, dict) else ""
+
+
 class _ServerError(Exception):
     """The server refused the request, or stopped the answer with an error."""
 
@@ -391,12 +405,11 @@ class _OpenAiApi:
             details = counts.get("prompt_tokens_details")
             if isinstance(details, dict):
                 usage["cache_read_tokens"] += _safe_int(details.get("cached_tokens"))
-        choices = chunk.get("choices") or []
-        delta = (choices[0].get("delta") or {}) if choices else {}
-        for part in delta.get("tool_calls") or []:
-            if isinstance(part, dict):
-                self._add_call_part(part, calls)
-        return delta.get("content") or ""
+        choices = _objects(chunk.get("choices"))
+        delta = _json_object(choices[0].get("delta")) if choices else {}
+        for part in _objects(delta.get("tool_calls")):
+            self._add_call_part(part, calls)
+        return _text(delta.get("content"))
 
     @staticmethod
     def _add_call_part(part: dict[str, Any], calls: Calls) -> None:
@@ -404,11 +417,12 @@ class _OpenAiApi:
             _tool_call_index(part, calls), {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
         )
         call["id"] = part.get("id") or call["id"]
-        given, function = part.get("function") or {}, call["function"]
+        given, function = _json_object(part.get("function")), call["function"]
+        name = _text(given.get("name"))
         # Some servers repeat the full name on every fragment: don't double it.
-        if given.get("name") and function["name"] != given["name"]:
-            function["name"] += given["name"]
-        function["arguments"] += given.get("arguments") or ""
+        if function["name"] != name:
+            function["name"] += name
+        function["arguments"] += _text(given.get("arguments"))
 
     def call_message(self, text: str, calls: list[dict[str, Any]]) -> dict[str, Any]:
         return {"role": "assistant", "content": text or None, "tool_calls": calls}
@@ -431,9 +445,9 @@ class _OllamaApi(_OpenAiApi):
         if chunk.get("done"):
             usage["input_tokens"] += _safe_int(chunk.get("prompt_eval_count"))
             usage["output_tokens"] += _safe_int(chunk.get("eval_count"))
-        message = chunk.get("message") or {}
-        for part in message.get("tool_calls") or []:
-            function = part.get("function") or {}
+        message = _json_object(chunk.get("message"))
+        for part in _objects(message.get("tool_calls")):
+            function = _json_object(part.get("function"))
             args = function.get("arguments", {})
             # Ollama sends complete calls, possibly spread over several chunks: always append, or a
             # later chunk overwrites an earlier call.
@@ -446,7 +460,7 @@ class _OllamaApi(_OpenAiApi):
                     "arguments": args if isinstance(args, str) else json.dumps(args, ensure_ascii=False),
                 },
             }
-        return message.get("content") or ""
+        return _text(message.get("content"))
 
     def call_message(self, text: str, calls: list[dict[str, Any]]) -> dict[str, Any]:
         # The calls go back with their arguments as objects, so the model's chat template shows what
@@ -606,7 +620,7 @@ async def run_ollama_turn(
                 if len(seen_calls) == calls_before or round_number == MAX_TOOL_ROUNDS - 1:
                     tools = []
                     conversation.append({"role": "user", "content": _ANSWER_NOW})
-    except (httpx.HTTPError, OSError) as exc:
+    except _NO_CONTACT as exc:
         yield failed(f"Could not reach local LLM at {normalize_base_url(base_url)}: {exc}")
         return
 
