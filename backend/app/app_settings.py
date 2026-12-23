@@ -17,11 +17,12 @@ from typing import Any, Literal, get_args
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 
+from app.clean_json import CleanJSONRoute
 from app.config import CliProvider, get_settings
 from app.local_llm import get_local_llm_status, is_local_llm_reachable, unload_local_llm_models
 from app.tools import trade_price
 
-router = APIRouter()
+router = APIRouter(route_class=CleanJSONRoute)
 
 PRICE_CHECK_RISK_NOTE = (
     "Runs your trade search and reads the cheapest listings through the trade site's undocumented "
