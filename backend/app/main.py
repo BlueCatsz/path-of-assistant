@@ -2309,6 +2309,10 @@ async def overlay_launch_endpoint(request: Request):
     }
 
 
+# The Overlay button asks every few seconds: that would fill the server's log, which is never emptied
+logging.getLogger("uvicorn.access").addFilter(lambda record: "/api/overlay/window" not in record.getMessage())
+
+
 @app.get("/api/overlay/window")
 async def overlay_window_endpoint(request: Request):
     """Whether the overlay runs, and its key: the small part of /api/overlay/state for the Overlay button."""

@@ -339,24 +339,73 @@ class TestRealPob2:
         assert "for weapon set 2" in second[0]["changes"][0]
         assert any("weapon set 2 do not count here" in w for w in second[0]["warnings"])
 
+    def _way(self, nodes, goal, avoid=()):
+        """The shortest way from the start of the class to ``goal``, both included."""
+        ways, seen = [[id_] for id_, node in nodes.items() if node["alloc"]], set(avoid)
+        while ways[0][-1] != goal:
+            way = ways.pop(0)
+            for link in nodes[way[-1]]["links"]:
+                if link in nodes and link not in seen:
+                    seen.add(link)
+                    ways.append([*way, link])
+        return ways[0]
+
+    def _with_tree(self, taken, for_set_2=(), intelligence=()):
+        ids, second, chosen = (",".join(map(str, part)) for part in ([*taken, *for_set_2], for_set_2, intelligence))
+        return SPARK_BUILD.replace("<Tree/>", (
+            f'<Tree activeSpec="1"><Spec classInternalId="{RANGER}" ascendancyInternalId="" nodes="{ids}"><WeaponSet2 nodes="{second}"/>'
+            f'<Overrides><AttributeOverride strNodes="" dexNodes="" intNodes="{chosen}"/></Overrides></Spec></Tree>'
+        ))
+
     def test_the_points_count_the_way_to_a_passive_and_those_behind_it(self, engine):
         nodes = {n["id"]: n for n in engine.tree_state(SPARK_BUILD, 6)["nodes"]}
         notable = next(n["id"] for n in nodes.values() if n["type"] == "Notable" and not n["alloc"])
-        ways = [[id_] for id_, node in nodes.items() if node["alloc"]]
-        while ways[0][-1] != notable:  # breadth first from the start of the class
-            way = ways.pop(0)
-            ways += [[*way, link] for link in nodes[way[-1]]["links"] if link in nodes and link not in way]
-        way = ways[0][1:]
+        way = self._way(nodes, notable)
         result = self._run(engine, changes={"passives": {"add": [str(notable)]}})
-        assert result["passive_points"] == len(way) > 1
+        assert result["passive_points"] == len(way) - 1 > 1
 
-        ids = ",".join(map(str, ways[0]))
-        spec = f'<Spec classInternalId="{RANGER}" ascendancyInternalId="" nodes="{ids}"/>'
-        by_hand = SPARK_BUILD.replace("<Tree/>", f'<Tree activeSpec="1">{spec}</Tree>')
-        back = engine.what_if(by_hand, {}, {"passives": {"remove": [str(way[0])]}})
-        assert back["passive_points"] == len(way)
+        back = engine.what_if(self._with_tree(way), {}, {"passives": {"remove": [str(way[1])]}})
+        assert back["passive_points"] == len(way) - 1
         assert self._dps(back["before"]) == pytest.approx(self._dps(result["after"]))
         assert self._dps(back["after"]) == pytest.approx(self._dps(result["before"]))
+
+    def _travel_way(self, engine):
+        """A way of a start, one passive and four travel passives."""
+        nodes = {n["id"]: n for n in engine.tree_state(SPARK_BUILD, 6)["nodes"]}
+        ways = (self._way(nodes, id_) for id_, node in nodes.items() if not node["alloc"])
+        return next(way for way in ways if len(way) == 6 and all(nodes[i].get("attribute") for i in way[2:]))
+
+    def test_a_way_through_a_weapon_set_counts_its_passives_and_keeps_their_attributes(self, engine):
+        way = self._travel_way(engine)
+        branch, goal = way[2:-1], way[-1]
+        build = self._with_tree(way[:2], for_set_2=branch, intelligence=branch)
+        result = engine.what_if(build, {}, {"passives": {"add": [str(goal)], "attribute": "Strength"}})
+        assert result["passive_points"] == 4
+        assert result["warnings"] == [
+            "The way leads through weapon set 2: its passives on the way (3) become normal ones and cost normal points."
+        ]
+        by_hand = engine.what_if(self._with_tree(way[:-1], intelligence=branch), {}, {})["saved"]["stats"]
+        after = result["after"]["stats"]
+        assert (after["Int"], after["Str"]) == (by_hand["Int"], by_hand["Str"] + 5)
+
+    def test_a_shorter_way_beside_a_weapon_set_is_taken(self, engine):
+        nodes = {n["id"]: n for n in engine.tree_state(SPARK_BUILD, 14)["nodes"]}
+        goal = 97  # on a loop of the tree
+        way = self._way(nodes, goal)
+        detour = self._way(nodes, goal, avoid=way[1:-1])
+        assert len(detour) > len(way)
+        result = engine.what_if(self._with_tree(way[:1], detour[1:-1]), {}, {"passives": {"add": [str(goal)]}})
+        assert result["passive_points"] == len(way) - 1
+        assert not any("leads through" in w for w in result["warnings"])
+
+    @pytest.mark.parametrize(("chosen", "wanted", "gives"), [(0, None, "Strength"), (2, None, "Intelligence"), (2, "dexterity", "Dexterity")])
+    def test_new_attribute_passives_give_what_the_build_has_most_of(self, engine, chosen, wanted, gives):
+        way = self._travel_way(engine)
+        passives = {"add": [str(way[-1])], "attribute": wanted}
+        result = engine.what_if(self._with_tree(way[:2 + chosen], intelligence=way[2:2 + chosen]), {}, {"passives": passives})
+        stat = gives[:3]
+        assert result["after"]["stats"][stat] - result["before"]["stats"][stat] == 5 * (4 - chosen)
+        assert any(f"count as {gives}: run again with --attribute" in w for w in result["warnings"]) == (wanted is None)
 
     def test_the_minion_is_chosen_like_in_the_list_of_pob2(self, engine):
         beast = {"skill": "Companion", "minion": "Hungry Wolf"}

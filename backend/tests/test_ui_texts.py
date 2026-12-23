@@ -12,6 +12,7 @@ from app import live_upgrades, pob_trade_query, weighted_trade
 from app.build_limits import attribute_breaks, spirit_breaks
 from app.item_upgrades import res_cap_warnings
 from app.live_listings import judge_listing
+from app.tools import pob_try
 
 SOURCE = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "messages.ts"
 _CELL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
@@ -42,11 +43,15 @@ def _listing_warning(price: float, dps: float) -> str:
     return verdict["marginal_warning"]
 
 
-def test_the_sentences_of_the_live_search_are_translated(rows):
-    patterns = [
+@pytest.fixture(scope="module")
+def patterns(rows) -> list[re.Pattern]:
+    return [
         re.compile("(.+?)".join(re.escape(part) for part in _VAR_RE.split(cells[0])), re.S)
         for key, cells in rows.items() if key.startswith("srv.")
     ]
+
+
+def test_the_sentences_of_the_live_search_are_translated(patterns):
     build = {
         "FireResist": 75, "Str": 100, "ReqStr": 100, "Spirit": 100, "SpiritUnreserved": 0,
     }
@@ -66,3 +71,14 @@ def test_the_sentences_of_the_live_search_are_translated(rows):
         *(weighted_trade._REASONS[code] for code in ("no_weights", "engine_error", "timeout")),
     ]
     assert [text for text in sent if not any(p.fullmatch(text) for p in patterns)] == []
+
+
+@pytest.mark.parametrize("part", [
+    "does nothing in %s", "cannot support %s", "do not count here", "leads through weapon set", "attribute passives count as",
+    "costs no point", "cannot connect the passive",
+])
+def test_what_pob2_says_about_a_button_is_translated(patterns, part):
+    source = (Path(pob_try.__file__).parents[1] / "pob_engine" / "headless.lua").read_text(encoding="utf-8")
+    sentence = next(text for text in re.findall(r'"((?:[^"\\]|\\.)*)"', source) if part in text)
+    shown = pob_try.for_a_person(re.sub("%[sd]", "7", sentence))
+    assert any(pattern.fullmatch(shown) for pattern in patterns), shown

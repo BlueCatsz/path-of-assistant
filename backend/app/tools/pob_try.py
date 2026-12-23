@@ -231,9 +231,12 @@ def _for_a_button(report: dict[str, Any] | None) -> dict[str, Any]:
     if report is None:
         return {"ok": False, "message": str(pob_engine.last_error or "PoB2 could not calculate this change.")}
     keys = ("dps_of", "dps_before", "dps_after", "dps_pct", "ehp_before", "ehp_after", "ehp_pct", "breaks", "other_stats")
-    # What stands after the colon is a command for the AI
-    warnings = [re.sub(r": run again with --config .*$", ".", warning) for warning in report["warnings"]]
-    return {"ok": True, **{key: report[key] for key in keys}, "warnings": warnings}
+    return {"ok": True, **{key: report[key] for key in keys}, "warnings": [for_a_person(warning) for warning in report["warnings"]]}
+
+
+def for_a_person(warning: str) -> str:
+    """A warning without the command for the AI that may stand after its colon."""
+    return re.sub(r": run again with --.*$", ".", warning)
 
 
 def _is_noticeable(row: dict[str, Any]) -> bool:

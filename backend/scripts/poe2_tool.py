@@ -182,7 +182,7 @@ def add_try_command(sub: argparse._SubParsersAction) -> None:
     p_try.add_argument("--gem", dest="gems", action="append", help=GEM_FORMAT)
     p_try.add_argument("--add-passive", dest="add_passives", action="append", help="Name or id; the way to it is taken too. 'set 2: <name>': for weapon set 2 only")
     p_try.add_argument("--remove-passive", dest="remove_passives", action="append", help="Name or id; passives behind it go too")
-    p_try.add_argument("--attribute", default=None, help="Strength, Dexterity or Intelligence for travel passives on the way")
+    p_try.add_argument("--attribute", default=None, help="Strength, Dexterity or Intelligence for travel passives on the way. Default: what the build has most of")
     p_try.add_argument("--minion", dest="minions", action="append", help=MINION_FORMAT)
     p_try.add_argument("--mod", dest="mods", action="append", help="Extra mod line on the character, e.g. '20%% increased Cold Damage'")
 
