@@ -1635,6 +1635,47 @@ do
 		fail(allocated and "The build has not taken a passive '%s'.%s" or "There is no passive '%s' left to take.%s", name, similar(name, names))
 	end
 
+	-- What new travel passives give: the wanted attribute, else the one that most of the build's travel passives give
+	local function travelAttribute(spec, wanted)
+		local options, count, usual = { }, { }, nil
+		for id, node in pairs(spec.nodes) do
+			if node.isAttribute then
+				if #options == 0 then options = attributeOptions(spec, id) end
+				if node.alloc then count[node.dn] = (count[node.dn] or 0) + 1 end
+			end
+		end
+		for _, option in ipairs(options) do
+			if wanted and same(option.name, wanted) then return option end
+			if not usual or (count[option.name] or 0) > (count[usual.name] or 0) then usual = option end
+		end
+		if wanted then fail("Travel passives give Strength, Dexterity or Intelligence, not '%s'.", wanted) end
+		return usual
+	end
+
+	-- A way that starts at a passive of one weapon set makes PoB2 turn that branch into normal passives, at a normal
+	-- point each. This takes a way without that when it costs no more, and returns the set and how many were turned.
+	local function takePassive(spec, node)
+		local root, way, branch = node.pathRoot, nil, { }
+		local set = spec.allocMode == 0 and root and root.alloc and root.allocMode or 0
+		if set > 0 then
+			local shared = spec:GetAllocationPath(node, 0)
+			if shared and #shared <= #spec:GetEffectiveAllocationPath(node) then way = shared end
+			for id, other in pairs(spec.allocNodes) do
+				if other.allocMode == set then branch[id] = other.isAttribute and spec:GetAttributeIndexForNodeId(id, other.dn) or 0 end
+			end
+		end
+		spec:AllocNode(node, way)
+		local turned = 0
+		for id, attribute in pairs(branch) do
+			if spec.nodes[id].allocMode == 0 then
+				turned = turned + 1
+				spec:SwitchAttributeNode(id, attribute) -- PoB2 gives them the attribute of the new ones
+			end
+		end
+		if turned > 0 then spec:BuildAllDependsAndPaths() end
+		return set, turned
+	end
+
 	-- "set 2: <name>" takes a passive for one weapon set only, like the weapon set mode of PoB2's tree.
 	-- Returns how many points were moved: the way to a passive and those behind it count too.
 	local function changePassives(build, passives, log, warnings, touchedSets)
@@ -1666,16 +1707,8 @@ do
 		end
 		local function weaponSetPoints() return math.max(select(5, spec:CountAllocNodes())) end
 		local pointsBefore = weaponSetPoints()
-		if passives.attribute then
-			spec.attributeIndex = nil
-			for id, node in pairs(spec.nodes) do
-				for _, option in ipairs(node.isAttribute and attributeOptions(spec, id) or { }) do
-					if same(option.name, passives.attribute) then spec.attributeIndex = option.index break end
-				end
-				if spec.attributeIndex then break end
-			end
-			if not spec.attributeIndex then fail("Travel passives give Strength, Dexterity or Intelligence, not '%s'.", passives.attribute) end
-		end
+		local attribute, travels = travelAttribute(spec, passives.attribute), false
+		spec.attributeIndex = attribute and attribute.index
 		for _, wanted in ipairs(passives.add or { }) do
 			local set, name = tostring(wanted):match("^%s*[Ss][Ee][Tt]%s*(%d)%s*:%s*(.+)$")
 			set, name = tonumber(set) or 0, name or wanted
@@ -1688,13 +1721,20 @@ do
 				fail("%s counts for one weapon set only: write 'set 1: %s'.", label, label)
 			end
 			spec.allocMode = set
-			spec:AllocNode(node)
+			local branch, turned = takePassive(spec, node)
 			spec.allocMode = 0
 			local names = difference(before)
-			moved = moved + #names
+			moved = moved + #names + turned
+			for id, other in pairs(spec.allocNodes) do travels = travels or (other.isAttribute and not before[id]) end
+			if turned > 0 then
+				warnings[#warnings + 1] = ("The way leads through weapon set %d: its passives on the way (%d) become normal ones and cost normal points."):format(branch, turned)
+			end
 			if not spec.allocNodes[node.id] then fail("PoB2 cannot connect the passive '%s' to this tree.", label) end
 			if set > 0 then touchedSets[set] = true end
 			log[#log + 1] = ("Take %s%s (%d points: %s)"):format(label, set > 0 and " for weapon set " .. set or "", #names, table.concat(names, ", "))
+		end
+		if travels and not passives.attribute then
+			warnings[#warnings + 1] = ("The new attribute passives count as %s: run again with --attribute for another one."):format(attribute.name)
 		end
 		recalculate(build)
 		local points = weaponSetPoints()

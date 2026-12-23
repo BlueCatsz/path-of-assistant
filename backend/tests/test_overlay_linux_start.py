@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import logging
 import re
 import signal
 import subprocess
@@ -136,3 +137,11 @@ def test_the_app_can_translate_each_reason_of_the_script():
         english = re.search(rf'"srv\.{key}": \["([^"]+)"', messages)[1]
         shown = re.sub(r"\{\w+\}", "{}", english)
         assert shown in said or any(text.startswith(shown.removesuffix("{}")) for text in said), key
+
+
+def test_the_question_of_the_overlay_button_is_not_logged(caplog):
+    log = logging.getLogger("uvicorn.access")
+    with caplog.at_level(logging.INFO, logger=log.name):
+        for path in ("/api/overlay/window", "/api/overlay/state"):
+            log.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", path, "1.1", 200)
+    assert [record.args[2] for record in caplog.records] == ["/api/overlay/state"]

@@ -23,17 +23,18 @@ interface PassiveWhatIfProps {
 /** Around the passive tree: a clicked passive can be taken or refunded on a copy, to see what PoB2 says. */
 export default function PassiveWhatIf(props: PassiveWhatIfProps) {
   const { sessionId, buildId, takenIds, onSelectElement, onAskAI, children } = props;
-  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+  // With its build: in another chat, or after a sync, the card is gone
+  const [picked, setPicked] = useState<{ id: string; name: string; buildId?: string } | null>(null);
   const select = (el: AttachedBuildElement) => {
     onSelectElement(el);
-    setPicked(el.data?.type === "start" ? null : { id: String(el.data?.id), name: el.name });
+    setPicked(el.data?.type === "start" ? null : { id: String(el.data?.id), name: el.name, buildId });
   };
   return (
     <div className="relative">
       {children(select)}
-      {picked && sessionId && buildId && (
+      {picked && sessionId && buildId && picked.buildId === buildId && (
         <PassiveCard
-          key={`${buildId}:${picked.id}`}
+          key={picked.id}
           sessionId={sessionId}
           passive={picked}
           refund={takenIds.has(picked.id)}
