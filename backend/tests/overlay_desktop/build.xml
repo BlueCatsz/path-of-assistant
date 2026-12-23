@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+<Build level="40" className="Ranger" ascendClassName="None" targetVersion="0_1" mainSocketGroup="1">
+<PlayerStat stat="CombinedDPS" value="250"/>
+<PlayerStat stat="TotalEHP" value="1500"/>
+<PlayerStat stat="Life" value="510"/>
+<PlayerStat stat="FireResist" value="20"/>
+<PlayerStat stat="ColdResist" value="20"/>
+<PlayerStat stat="LightningResist" value="20"/>
+<PlayerStat stat="ChaosResist" value="0"/>
+</Build>
+<Skills activeSkillSet="1"><SkillSet id="1">
+<Skill enabled="true"><Gem enabled="true" level="10" quality="0" nameSpec="Lightning Arrow"/></Skill>
+</SkillSet></Skills>
+<Items activeItemSet="1">
+<Item id="1">
+Rarity: RARE
+Test Siege
+Shortbow
+Item Level: 8
+Implicits: 0
+46% increased Physical Damage
++20 to Accuracy Rating
+</Item>
+<ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>
+</Items>
+<Tree/>
+<Config/>
+</PathOfBuilding2>

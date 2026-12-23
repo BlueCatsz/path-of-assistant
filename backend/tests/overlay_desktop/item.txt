@@ -1,0 +1,15 @@
+Item Class: Bows
+Rarity: Rare
+Storm Song
+Dualstring Bow
+--------
+Quality: +20% (augmented)
+Physical Damage: 120-240 (augmented)
+Lightning Damage: 30-110 (augmented)
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.55 (augmented)
+--------
+Item Level: 81
+--------
++32% to Fire Resistance
++110 to maximum Life

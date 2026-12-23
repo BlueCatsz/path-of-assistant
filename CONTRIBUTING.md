@@ -45,6 +45,7 @@ Before opening a pull request, verify that tests pass and the static frontend bu
   ```bash
   cd backend && ./.venv/bin/pytest -v
   ```
+- **Linux overlay**, after a change to it (KDE Plasma 6): see [its checks](backend/tests/overlay_desktop/README.md).
 
 ### Static Frontend Build
 - **Windows:**

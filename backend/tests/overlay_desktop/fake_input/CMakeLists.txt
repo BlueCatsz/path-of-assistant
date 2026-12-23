@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(fake_input CXX)
+set(CMAKE_CXX_STANDARD 20)
+find_package(Qt6 REQUIRED COMPONENTS Gui)
+find_package(KWayland REQUIRED)
+add_executable(fake_input fake_input.cpp)
+target_link_libraries(fake_input Qt6::Gui Plasma::KWaylandClient)
